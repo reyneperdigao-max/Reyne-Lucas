@@ -74,8 +74,9 @@
 @layer base {
   html,
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
     max-width: 100%;
+    min-height: 100dvh;
   }
 
   body {

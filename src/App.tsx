@@ -274,7 +274,7 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 // --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
 const AssetSparkline = () => (
-  <div className="w-full h-14 mt-6 opacity-70 dark:opacity-80">
+  <div className="w-full h-10 sm:h-14 mt-3 sm:mt-6 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
@@ -299,7 +299,7 @@ const AssetSparkline = () => (
 );
 
 const OverdueSparkline = () => (
-  <div className="w-full h-14 mt-4 opacity-70 dark:opacity-80">
+  <div className="w-full h-10 sm:h-14 mt-2.5 sm:mt-4 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="overdueGrad" x1="0" y1="0" x2="0" y2="1">
@@ -324,7 +324,7 @@ const OverdueSparkline = () => (
 );
 
 const LiquidationBars = () => (
-  <div className="w-full h-14 mt-4 opacity-70 dark:opacity-80 flex items-end justify-between px-2 gap-[3px]">
+  <div className="w-full h-10 sm:h-14 mt-2.5 sm:mt-4 opacity-70 dark:opacity-80 flex items-end justify-between px-2 gap-[3px]">
     <div className="w-full bg-emerald-500/20 dark:bg-emerald-500/10 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '35%' }}></div>
     <div className="w-full bg-emerald-500/25 dark:bg-emerald-500/15 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '55%' }}></div>
     <div className="w-full bg-emerald-500/20 dark:bg-emerald-500/10 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '40%' }}></div>
@@ -889,7 +889,6 @@ export default function App() {
   
   // Form State
   const [isAdding, setIsAdding] = useState(false);
-  const [showMobileFabMenu, setShowMobileFabMenu] = useState(false);
   const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
   const [viewingContract, setViewingContract] = useState<Loan[] | null>(null);
@@ -4883,7 +4882,7 @@ export default function App() {
 
   if (!isAuthReady) return (
     <div className={cn(
-      "flex flex-col items-center justify-center h-screen gap-6 transition-colors duration-500",
+      "flex flex-col items-center justify-center min-h-dvh gap-6 transition-colors duration-500",
       theme === 'light' ? "bg-slate-50 text-slate-900" : "bg-black text-white"
     )}>
       <div className="w-12 h-12 border-[1px] border-brand-primary/30 border-t-brand-primary rounded-full animate-spin shadow-[0_0_30px_rgba(255,255,255,0.2)]" />
@@ -5413,7 +5412,7 @@ export default function App() {
   if (user && !userProfile) {
     return (
       <div className={cn(
-        "flex flex-col items-center justify-center h-screen gap-6 transition-colors duration-500",
+        "flex flex-col items-center justify-center min-h-dvh gap-6 transition-colors duration-500",
         theme === 'light' ? "bg-slate-50 text-slate-900" : "bg-black text-white"
       )}>
         <div className="w-12 h-12 border-[1px] border-brand-primary/30 border-t-brand-primary rounded-full animate-spin shadow-[0_0_30px_rgba(255,255,255,0.2)]" />
@@ -5463,7 +5462,7 @@ export default function App() {
   return (
     <div 
       className={cn(
-        "h-dvh flex font-sans selection:bg-brand-primary/20 overflow-x-hidden transition-colors duration-500",
+        "min-h-dvh w-full flex flex-col lg:flex-row lg:h-dvh lg:overflow-hidden font-sans selection:bg-brand-primary/20 overflow-x-clip transition-colors duration-500",
         isDark ? "bg-black text-slate-300" : "bg-slate-50 text-slate-700"
       )}
       style={{ '--color-brand-primary': getAccentColorHex() } as React.CSSProperties}
@@ -5741,7 +5740,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 w-full h-dvh overflow-y-auto overflow-x-hidden pb-[calc(8.5rem+env(safe-area-inset-bottom))] lg:pb-0 relative custom-scrollbar">
+      <div className="flex-1 flex flex-col min-w-0 w-full min-h-dvh lg:h-dvh lg:overflow-y-auto overflow-x-clip pb-[calc(60px+env(safe-area-inset-bottom))] lg:pb-0 relative custom-scrollbar">
       {/* Background Glows */}
       {!isDark && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
@@ -5808,11 +5807,41 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-              <div className="flex items-center gap-1 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingLoanId(null);
+                  setNewLoan({
+                    clientName: '',
+                    clientPhone: '',
+                    clientAddress: '',
+                    clientCpf: '',
+                    clientEmail: '',
+                    asaasBillingType: 'UNDEFINED',
+                    capital: '',
+                    interestRate: '',
+                    date: format(new Date(), 'yyyy-MM-dd'),
+                    dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
+                    status: 'Pendente'
+                  });
+                  setIsAdding(true);
+                }}
+                className={cn(
+                  "lg:hidden p-2 rounded-xl transition-all active:scale-90 border shadow-sm",
+                  isDark
+                    ? "bg-brand-primary text-black border-brand-primary"
+                    : "bg-slate-900 text-white border-slate-900"
+                )}
+                aria-label="Novo Empréstimo"
+                title="Novo Empréstimo"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+              </button>
               <button 
                 onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
-                  "p-2 sm:p-3 rounded-xl sm:rounded-2xl transition-all active:scale-90 border transition-all",
+                  "p-2 sm:p-3 rounded-xl sm:rounded-2xl transition-all active:scale-90 border",
                   privacyMode 
                     ? "bg-brand-primary/10 border-brand-primary/20 text-brand-primary" 
                     : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
@@ -5842,7 +5871,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full px-4 sm:px-6 py-4 sm:py-10 space-y-4 sm:space-y-10 relative z-10 overflow-x-hidden">
+      <main className="w-full max-w-full flex-1 px-4 sm:px-6 pt-4 pb-4 sm:py-10 space-y-4 sm:space-y-10 relative z-10 overflow-x-clip">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -5979,7 +6008,7 @@ export default function App() {
             </div>
               
             {activeTab === 'Empréstimos' && (
-                <div className="flex gap-2 sm:gap-3">
+                <div className="flex gap-2 sm:gap-3 w-full lg:w-auto">
                   <button 
                     onClick={() => {
                       setEditingLoanId(null);
@@ -5998,7 +6027,7 @@ export default function App() {
                       });
                       setIsAdding(true);
                     }}
-                    className="bg-brand-primary text-slate-950 px-6 py-3 rounded-2xl font-black shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] hover:-translate-y-0.5 active:translate-y-1 hover:brightness-105 border border-brand-primary"
+                    className="w-full sm:w-auto justify-center bg-brand-primary text-slate-950 px-5 sm:px-6 py-3 rounded-2xl font-black shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] hover:-translate-y-0.5 active:translate-y-1 hover:brightness-105 border border-brand-primary"
                   >
                     <Plus className="w-5 h-5" />
                     Novo Empréstimo
@@ -6007,7 +6036,7 @@ export default function App() {
               )}
 
             {activeTab === 'Agendados' && (
-                <div className="flex gap-2 sm:gap-3">
+                <div className="flex gap-2 sm:gap-3 w-full lg:w-auto">
                   <button 
                     onClick={() => {
                       setEditingLoanId(null);
@@ -6026,7 +6055,7 @@ export default function App() {
                       });
                       setIsAdding(true);
                     }}
-                    className="bg-brand-primary text-slate-950 px-6 py-3 rounded-2xl font-black shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] hover:-translate-y-0.5 active:translate-y-1 hover:brightness-105 border border-brand-primary"
+                    className="w-full sm:w-auto justify-center bg-brand-primary text-slate-950 px-5 sm:px-6 py-3 rounded-2xl font-black shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] hover:-translate-y-0.5 active:translate-y-1 hover:brightness-105 border border-brand-primary"
                   >
                     <Clock className="w-5 h-5 text-slate-950" />
                     Agendar Empréstimo
@@ -6084,7 +6113,7 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="px-0 pt-0 pb-4 sm:py-8 space-y-4 sm:space-y-10"
+                className="p-0 sm:py-8 space-y-3.5 sm:space-y-10"
               >
                 {/* Welcome Header */}
                 <div className="space-y-0.5 mb-3 sm:mb-6">
@@ -6280,7 +6309,7 @@ export default function App() {
                     </h3>
                   </div>
 
-                  <div className="space-y-2 sm:space-y-3 relative z-10 max-h-[165px] sm:max-h-[190px] overflow-y-auto no-scrollbar pr-0.5 sm:pr-1">
+                  <div className="space-y-2 sm:space-y-3 relative z-10 sm:max-h-[190px] sm:overflow-y-auto no-scrollbar sm:pr-1">
                     {loading ? (
                       Array.from({ length: 3 }).map((_, i) => (
                         <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
@@ -6357,7 +6386,7 @@ export default function App() {
                     </h3>
                   </div>
 
-                  <div className="space-y-2 sm:space-y-3 relative z-10 max-h-[165px] sm:max-h-[190px] overflow-y-auto no-scrollbar pr-0.5 sm:pr-1">
+                  <div className="space-y-2 sm:space-y-3 relative z-10 sm:max-h-[190px] sm:overflow-y-auto no-scrollbar sm:pr-1">
                     {loading ? (
                       Array.from({ length: 3 }).map((_, i) => (
                         <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
@@ -6411,7 +6440,7 @@ export default function App() {
               </div>
 
               <div className={cn(
-                "p-4 sm:p-10 rounded-[22px] sm:rounded-[40px] border transition-all relative overflow-hidden group mb-4 sm:mb-10", 
+                "p-4 sm:p-10 rounded-[22px] sm:rounded-[40px] border transition-all relative overflow-hidden group mb-0 sm:mb-10", 
                 isDark ? "bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.04]" : "bg-white border-slate-100 shadow-xl shadow-slate-200/50"
               )}>
                   <div className="absolute -top-20 -left-20 w-80 h-80 bg-emerald-500/[0.03] rounded-full blur-3xl group-hover:bg-emerald-500/[0.05] transition-colors" />
@@ -11387,7 +11416,7 @@ export default function App() {
 
       {/* Toast flutuante para envio direto do Link Exclusivo do App do Cliente via WhatsApp */}
       {clientAppShareToast && (
-        <div className="fixed bottom-24 lg:bottom-6 right-4 sm:right-6 z-[180] w-[calc(100vw-2rem)] sm:w-96 rounded-[24px] bg-[#0B0B0D]/95 border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl p-4 sm:p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-[180] w-[calc(100vw-2rem)] sm:w-96 rounded-[24px] bg-[#0B0B0D]/95 border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl p-4 sm:p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
@@ -11443,128 +11472,6 @@ export default function App() {
         </div>
       )}
       </div>
-
-      {/* Floating Action Button - Mobile */}
-      {['Principal', 'Empréstimos', 'Clientes'].includes(activeTab) && (
-        <>
-          {/* Backdrop when menu is open */}
-          <AnimatePresence>
-            {showMobileFabMenu && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setShowMobileFabMenu(false)}
-                className="fixed inset-0 bg-black/60 z-[84] backdrop-blur-sm lg:hidden"
-              />
-            )}
-          </AnimatePresence>
-
-          {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 lg:hidden z-[85] flex flex-col items-end gap-2.5">
-            <AnimatePresence>
-              {showMobileFabMenu && (
-                <motion.div
-                  initial={{ opacity: 0, y: 20, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 20, scale: 0.95 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="flex flex-col items-end gap-2.5 mb-1.5"
-                >
-                  {/* Option 1: Agendar Empréstimo */}
-                  <div className="flex items-center gap-2.5">
-                    <span className={cn(
-                      "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-lg border",
-                      isDark ? "bg-[#0f0f0f] text-[#F5F5F7] border-white/10" : "bg-white text-slate-900 border-slate-100"
-                    )}>
-                      Agendar Empréstimo
-                    </span>
-                    <button
-                      onClick={() => {
-                        setEditingLoanId(null);
-                        setNewLoan({
-                          clientName: '',
-                          clientPhone: '',
-                          clientAddress: '',
-                          clientCpf: '',
-                          clientEmail: '',
-                          asaasBillingType: 'UNDEFINED',
-                          capital: '',
-                          interestRate: '',
-                          date: format(new Date(), 'yyyy-MM-dd'),
-                          dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
-                          status: 'Agendado'
-                        });
-                        setIsAdding(true);
-                        setShowMobileFabMenu(false);
-                      }}
-                      className={cn(
-                        "w-11 h-11 rounded-full shadow-lg transition-transform active:scale-95 border flex items-center justify-center",
-                        isDark ? "bg-[#0f0f0f] border-white/10 text-[#F5F5F7]" : "bg-white border-slate-100 text-slate-900"
-                      )}
-                    >
-                      <Clock className="w-5 h-5 stroke-[2.5]" />
-                    </button>
-                  </div>
-
-                  {/* Option 2: Novo Empréstimo */}
-                  <div className="flex items-center gap-2.5">
-                    <span className={cn(
-                      "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-lg border",
-                      isDark ? "bg-[#0f0f0f] text-white border-white/10" : "bg-white text-slate-800 border-slate-100"
-                    )}>
-                      Novo Empréstimo
-                    </span>
-                    <button
-                      onClick={() => {
-                        setEditingLoanId(null);
-                        setNewLoan({
-                          clientName: '',
-                          clientPhone: '',
-                          clientAddress: '',
-                          clientCpf: '',
-                          clientEmail: '',
-                          asaasBillingType: 'UNDEFINED',
-                          capital: '',
-                          interestRate: '',
-                          date: format(new Date(), 'yyyy-MM-dd'),
-                          dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
-                          status: 'Pendente'
-                        });
-                        setIsAdding(true);
-                        setShowMobileFabMenu(false);
-                      }}
-                      className={cn(
-                        "w-11 h-11 rounded-full shadow-lg transition-transform active:scale-95 border flex items-center justify-center",
-                        isDark ? "bg-brand-primary border-transparent text-black" : "bg-slate-900 border-transparent text-white"
-                      )}
-                    >
-                      <Plus className="w-5 h-5 stroke-[2.5]" />
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Main Toggle Button */}
-            <button
-              onClick={() => setShowMobileFabMenu(!showMobileFabMenu)}
-              aria-label="Ações rápidas"
-              className={cn(
-                "w-12 h-12 rounded-full shadow-[0_12px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/15 transition-all active:scale-90 flex items-center justify-center relative overflow-hidden",
-                isDark ? "bg-brand-primary text-black" : "bg-slate-900 text-white"
-              )}
-            >
-              <motion.div
-                animate={{ rotate: showMobileFabMenu ? 45 : 0 }}
-                transition={{ duration: 0.25, ease: "easeInOut" }}
-              >
-                <Plus className="w-5 h-5 stroke-[2.75]" />
-              </motion.div>
-            </button>
-          </div>
-        </>
-      )}
 
       {/* Bottom Navigation - Mobile only */}
       <div className={cn(

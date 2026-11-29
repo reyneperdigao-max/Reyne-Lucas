@@ -326,7 +326,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'loading') {
     return (
-      <div className="min-h-screen bg-[#07080B] text-white flex flex-col items-center justify-center p-6 gap-5">
+      <div className="min-h-dvh w-full bg-[#07080B] text-white flex flex-col items-center justify-center p-6 gap-5">
         <NexusLogo className="w-16 h-16" />
         <div className="w-10 h-10 border-2 border-white/20 border-t-white rounded-full animate-spin" />
         <p className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">
@@ -338,7 +338,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'invalid') {
     return (
-      <div className="min-h-screen bg-[#07080B] text-white flex items-center justify-center p-6">
+      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-[#111319] border border-white/10 rounded-[32px] p-8 sm:p-10 text-center space-y-6 shadow-2xl">
           <div className="flex justify-center">
             <NexusLogo className="w-16 h-16" />
@@ -361,7 +361,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (submittedProtocol && submittedSummary) {
     return (
-      <div className="min-h-screen bg-[#07080B] text-white flex items-center justify-center p-4 sm:p-8">
+      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-4 sm:p-8">
         <div className="max-w-lg w-full bg-[#101218] border border-white/25 rounded-[36px] p-8 sm:p-10 text-center space-y-6 shadow-[0_25px_70px_rgba(0,0,0,0.85)] relative overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_rgba(255,255,255,0.12)_0%,_transparent_65%)] pointer-events-none" />
 
@@ -423,7 +423,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   }
 
   return (
-    <div className="min-h-screen bg-[#07080B] text-white py-6 px-3 sm:py-12 sm:px-6 relative overflow-x-hidden">
+    <div className="min-h-dvh w-full bg-[#07080B] text-white py-6 px-3 sm:py-12 sm:px-6 relative overflow-x-clip">
       {/* Background luxury ambient glow */}
       <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_20%_0%,_rgba(255,255,255,0.08)_0%,_transparent_50%),radial-gradient(circle_at_80%_100%,_rgba(16,185,129,0.06)_0%,_transparent_50%)]" />
 

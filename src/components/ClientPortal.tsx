@@ -123,7 +123,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#07080B] text-slate-200 flex flex-col">
+    <div className="min-h-dvh w-full bg-[#07080B] text-slate-200 flex flex-col overflow-x-clip">
       {/* Top Bar Contract: 3 clean single-row zones */}
       <header className="sticky top-0 z-30 bg-[#07080B]/90 backdrop-blur-md border-b border-white/10 pt-[env(safe-area-inset-top)]">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
