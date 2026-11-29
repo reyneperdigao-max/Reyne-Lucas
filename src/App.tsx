@@ -889,6 +889,7 @@ export default function App() {
   
   // Form State
   const [isAdding, setIsAdding] = useState(false);
+  const [showMobileFabMenu, setShowMobileFabMenu] = useState(false);
   const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
   const [viewingContract, setViewingContract] = useState<Loan[] | null>(null);
@@ -5807,37 +5808,7 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingLoanId(null);
-                  setNewLoan({
-                    clientName: '',
-                    clientPhone: '',
-                    clientAddress: '',
-                    clientCpf: '',
-                    clientEmail: '',
-                    asaasBillingType: 'UNDEFINED',
-                    capital: '',
-                    interestRate: '',
-                    date: format(new Date(), 'yyyy-MM-dd'),
-                    dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
-                    status: 'Pendente'
-                  });
-                  setIsAdding(true);
-                }}
-                className={cn(
-                  "lg:hidden p-2 rounded-xl transition-all active:scale-90 border shadow-sm",
-                  isDark
-                    ? "bg-brand-primary text-black border-brand-primary"
-                    : "bg-slate-900 text-white border-slate-900"
-                )}
-                aria-label="Novo Empréstimo"
-                title="Novo Empréstimo"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" />
-              </button>
+              <div className="flex items-center gap-1 sm:gap-2">
               <button 
                 onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
@@ -6211,14 +6182,14 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-10 mb-4 sm:mb-12">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 2xl:gap-8 mb-4 sm:mb-10">
                 {/* POSTER 1: VISÃO DE ATIVOS (GOLDEN MAJESTY) */}
                 <motion.div 
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5 }}
                   className={cn(
-                    "p-4 sm:p-10 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
+                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
                     isDark ? "bg-[#0d0e12] border-slate-800 hover:border-white/40" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-slate-400"
                   )}
                   whileHover={{ y: -4 }}
@@ -6290,7 +6261,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.1 }}
                   className={cn(
-                    "p-4 sm:p-10 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
+                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
                     isDark ? "bg-[#0d0e12] border-slate-800 hover:border-red-500/50" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-red-500/50"
                   )}
                   whileHover={{ y: -4 }}
@@ -6367,7 +6338,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: 0.2 }}
                   className={cn(
-                    "p-4 sm:p-10 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
+                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer md:col-span-2 xl:col-span-1", 
                     isDark ? "bg-[#0d0e12] border-slate-800 hover:border-emerald-500/50" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-emerald-500/50"
                   )}
                   whileHover={{ y: -4 }}
@@ -6566,16 +6537,16 @@ export default function App() {
                            className="space-y-4"
                          >
                            {/* Desktop Table */}
-                   <div className="hidden lg:block overflow-hidden rounded-[32px] border border-white/[0.05] bg-white/[0.01]">
+                   <div className="hidden lg:block overflow-x-auto rounded-[28px] border border-white/[0.05] bg-white/[0.01]">
                      <table className="w-full text-left border-collapse">
                        <thead>
                          <tr className={cn("border-b transition-colors", isDark ? "bg-white/[0.02] border-white/[0.05]" : "bg-slate-50 border-slate-100")}>
-                           <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Cliente</th>
-                           <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Contratos Ativos</th>
-                           <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Score de Crédito</th>
-                           <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Capital em Aberto</th>
-                           <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Total a Receber</th>
-                           <th className="px-8 py-6 text-[10px] font-black text-brand-primary uppercase tracking-[0.3em] text-right">Ações (Total: {stats.totalClients})</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Cliente</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Contratos Ativos</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Score de Crédito</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Capital em Aberto</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Total a Receber</th>
+                           <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-brand-primary uppercase tracking-[0.2em] text-right">Ações (Total: {stats.totalClients})</th>
                          </tr>
                        </thead>
                        <tbody className={cn("divide-y transition-colors", isDark ? "divide-white/[0.05]" : "divide-slate-100")}>
@@ -6595,9 +6566,9 @@ export default function App() {
                                  isDark ? "hover:bg-brand-primary/[0.03]" : "hover:bg-slate-50"
                                )}
                              >
-                               <td className="px-8 py-6">
-                                 <div className="flex items-center gap-4">
-                                   <div className="w-10 h-10 rounded-xl bg-brand-primary/10 flex items-center justify-center text-brand-primary font-black uppercase text-xs border border-brand-primary/20">
+                               <td className="px-4 xl:px-6 py-4 xl:py-5">
+                                 <div className="flex items-center gap-3 xl:gap-4">
+                                   <div className="w-9 h-9 xl:w-10 xl:h-10 rounded-xl bg-brand-primary/10 flex items-center justify-center text-brand-primary font-black uppercase text-xs border border-brand-primary/20 shrink-0">
                                      {client.name.charAt(0)}
                                    </div>
                                    <span className={cn("font-black tracking-tight text-sm uppercase transition-colors", isDark ? "text-white" : "text-slate-900")}>
@@ -6605,7 +6576,7 @@ export default function App() {
                                    </span>
                                  </div>
                                </td>
-                               <td className="px-8 py-6">
+                               <td className="px-4 xl:px-6 py-4 xl:py-5">
                                  <div className="flex items-center gap-2">
                                    <span className={cn(
                                      "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest",
@@ -6620,7 +6591,7 @@ export default function App() {
                                    )}
                                  </div>
                                </td>
-                               <td className="px-8 py-6">
+                               <td className="px-4 xl:px-6 py-4 xl:py-5">
                                  <div className="flex flex-col gap-1">
                                    <div className="flex items-center gap-2">
                                      <span className={cn("text-sm font-black font-mono tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6644,17 +6615,17 @@ export default function App() {
                                    </div>
                                  </div>
                                </td>
-                               <td className="px-8 py-6">
-                                 <span className={cn("text-xs font-bold font-mono", isDark ? "text-slate-300" : "text-slate-600")}>
+                               <td className="px-4 xl:px-6 py-4 xl:py-5 whitespace-nowrap">
+                                 <span className={cn("text-xs font-bold font-mono tabular-nums", isDark ? "text-slate-300" : "text-slate-600")}>
                                    R$ {client.activeCapital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                  </span>
                                </td>
-                               <td className="px-8 py-6">
-                                 <span className="text-xs font-black text-brand-primary font-mono">
+                               <td className="px-4 xl:px-6 py-4 xl:py-5 whitespace-nowrap">
+                                 <span className="text-xs font-black text-brand-primary font-mono tabular-nums">
                                    R$ {client.activeDebt.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                  </span>
                                </td>
-                               <td className="px-8 py-6 text-right" onClick={(e) => e.stopPropagation()}>
+                               <td className="px-4 xl:px-6 py-4 xl:py-5 text-right" onClick={(e) => e.stopPropagation()}>
                                   <button 
                                     onClick={() => {
                                       setEditingLoanId(null);
@@ -6803,48 +6774,48 @@ export default function App() {
                            className="px-0 py-2 sm:p-0 space-y-5 sm:space-y-10"
                          >
                            {/* Summary Cards */}
-                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                             <div className={cn("p-8 rounded-[32px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
-                               <div className="flex items-center gap-4 mb-4">
-                                 <div className="p-3 bg-brand-primary/10 rounded-2xl">
+                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
+                             <div className={cn("p-5 sm:p-6 xl:p-8 rounded-[24px] sm:rounded-[32px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
+                               <div className="flex items-center gap-3.5 sm:gap-4 mb-3 sm:mb-4">
+                                 <div className="p-2.5 sm:p-3 bg-brand-primary/10 rounded-xl sm:rounded-2xl">
                                    <DollarSign className="w-5 h-5 text-brand-primary" />
                                  </div>
                                  <div>
                                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Total Recebido</p>
-                                   <h4 className={cn("text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>no período</h4>
+                                   <h4 className={cn("text-base sm:text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>no período</h4>
                                  </div>
                                </div>
-                               <p className="text-2xl font-black text-brand-primary">
+                               <p className="text-xl sm:text-2xl font-black text-brand-primary tabular-nums">
                                  {formatCurrency(stats.capitalRecebido + stats.jurosRealizados)}
                                </p>
                              </div>
 
-                             <div className={cn("p-8 rounded-[32px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
-                               <div className="flex items-center gap-4 mb-4">
-                                 <div className="p-3 bg-brand-primary/10 rounded-2xl">
+                             <div className={cn("p-5 sm:p-6 xl:p-8 rounded-[24px] sm:rounded-[32px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
+                               <div className="flex items-center gap-3.5 sm:gap-4 mb-3 sm:mb-4">
+                                 <div className="p-2.5 sm:p-3 bg-brand-primary/10 rounded-xl sm:rounded-2xl">
                                    <TrendingUp className="w-5 h-5 text-brand-primary" />
                                  </div>
                                  <div>
                                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Juros Realizados</p>
-                                   <h4 className={cn("text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>Lucro Líquido</h4>
+                                   <h4 className={cn("text-base sm:text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>Lucro Líquido</h4>
                                  </div>
                                </div>
-                               <p className="text-2xl font-black text-brand-primary">
+                               <p className="text-xl sm:text-2xl font-black text-brand-primary tabular-nums">
                                  {formatCurrency(stats.jurosRealizados)}
                                </p>
                              </div>
 
-                             <div className={cn("p-8 rounded-[32px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
-                               <div className="flex items-center gap-4 mb-4">
-                                 <div className="p-3 bg-brand-accent/10 rounded-2xl">
+                             <div className={cn("p-5 sm:p-6 xl:p-8 rounded-[24px] sm:rounded-[32px] border transition-all sm:col-span-2 lg:col-span-1", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
+                               <div className="flex items-center gap-3.5 sm:gap-4 mb-3 sm:mb-4">
+                                 <div className="p-2.5 sm:p-3 bg-brand-accent/10 rounded-xl sm:rounded-2xl">
                                    <Users className="w-5 h-5 text-brand-accent" />
                                  </div>
                                  <div>
                                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Capital Recuperado</p>
-                                   <h4 className={cn("text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>Amortizações</h4>
+                                   <h4 className={cn("text-base sm:text-lg font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>Amortizações</h4>
                                  </div>
                                </div>
-                               <p className={cn("text-2xl font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                               <p className={cn("text-xl sm:text-2xl font-black transition-colors tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                  {formatCurrency(stats.capitalRecebido)}
                                </p>
                              </div>
@@ -6892,11 +6863,11 @@ export default function App() {
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-white/[0.01] border-b border-white/[0.03]">
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Data/Hora</th>
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Cliente</th>
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Descrição</th>
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Valor Recebido</th>
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em] text-right">Ações</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Data/Hora</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Cliente</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Descrição</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Recebido</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.05]">
@@ -6936,18 +6907,18 @@ export default function App() {
                         ) : (
                           filteredTransactions.slice(0, visibleTransactionsCount).map((action) => (
                             <tr key={action.id} className={cn("group transition-colors", isDark ? "hover:bg-white/[0.01]" : "hover:bg-slate-50")}>
-                              <td className="px-8 py-4 text-slate-400 text-xs font-medium">
+                              <td className="px-4 xl:px-6 py-4 text-slate-400 text-xs font-medium whitespace-nowrap tabular-nums">
                                 {safeFormatDate(action.date, 'dd/MM/yyyy HH:mm')}
                               </td>
-                              <td className={cn("px-8 py-4 font-bold text-xs transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                              <td className={cn("px-4 xl:px-6 py-4 font-bold text-xs transition-colors", isDark ? "text-white" : "text-slate-900")}>
                                 {action.clientName}
                               </td>
-                              <td className="px-8 py-4 text-slate-400 text-xs italic">
+                              <td className="px-4 xl:px-6 py-4 text-slate-400 text-xs italic">
                                 {action.description}
                               </td>
-                              <td className="px-8 py-4">
+                              <td className="px-4 xl:px-6 py-4 whitespace-nowrap">
                                 <div className="flex flex-col gap-1">
-                                  <span className="text-brand-accent font-black text-xs">
+                                  <span className="text-brand-accent font-black text-xs tabular-nums">
                                     R$ {action.amount?.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </span>
                                   {action.paymentMethod && (
@@ -6960,7 +6931,7 @@ export default function App() {
                                   )}
                                 </div>
                               </td>
-                              <td className="px-8 py-4 text-right">
+                              <td className="px-4 xl:px-6 py-4 text-right">
                                 <div className="flex items-center justify-end gap-2">
                                   <button 
                                     onClick={() => setViewingReceipt(action)}
@@ -7186,7 +7157,7 @@ export default function App() {
                            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                            className="px-0 py-2 sm:p-0 space-y-6 sm:space-y-10"
                          >
-                  <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-6 items-center p-8 rounded-[40px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
+                  <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-center p-5 sm:p-6 xl:p-8 rounded-[24px] sm:rounded-[32px] xl:rounded-[40px] border transition-all", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
                     <div className="lg:col-span-4 space-y-4">
                       <div>
                         <h2 className={cn("text-xl font-black tracking-tight uppercase transition-colors", isDark ? "text-white" : "text-slate-900")}>Centro de Performance</h2>
@@ -7293,7 +7264,7 @@ export default function App() {
                       >
                         {!viewingReport ? (
                           <div className={cn(
-                            "p-10 md:p-16 rounded-[40px] border text-center flex flex-col items-center justify-center max-w-3xl mx-auto transition-all duration-300",
+                            "p-5 sm:p-10 md:p-14 rounded-[26px] sm:rounded-[40px] border text-center flex flex-col items-center justify-center max-w-3xl mx-auto transition-all duration-300",
                             isDark 
                               ? "bg-white/[0.01] border-white/5" 
                               : "bg-white border-slate-200 shadow-xl"
@@ -7363,7 +7334,7 @@ export default function App() {
                             </div>
 
                             <div id="printable-report" className="space-y-8 printable-content">
-                              <div className="report-page font-sans shadow-none border-none p-10 rounded-[40px] bg-white text-black">
+                              <div className="report-page font-sans shadow-none border-none p-5 sm:p-10 rounded-[24px] sm:rounded-[40px] bg-white text-black">
                             {/* Clean Professional Header */}
                             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-10 mb-12 gap-8 border-slate-200">
                               <div className="space-y-1">
@@ -7393,7 +7364,7 @@ export default function App() {
                             </div>
 
                             {/* Clean Stats Grid */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
+                            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4 mb-8">
                               {[
                                 { label: 'Capital Liberado', value: monthlyReportStats.totalLent, sub: `${monthlyReportStats.loanCount} Contratos`, color: 'slate-900' },
                                 { label: 'Total Recebido', value: monthlyReportStats.totalPayments, sub: `${monthlyReportStats.paymentCount} Transações`, color: 'emerald-600' },
@@ -7799,7 +7770,7 @@ export default function App() {
                   className="space-y-8"
                 >
                   <div className={cn(
-                    "p-8 sm:p-12 rounded-[40px] flex flex-col sm:flex-row items-center justify-between gap-6",
+                    "p-5 sm:p-8 xl:p-10 rounded-[24px] sm:rounded-[36px] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6",
                     isDark ? "bg-white/5 border border-white/5" : "bg-white shadow-xl shadow-slate-200/50 border border-slate-100"
                   )}>
                     <div className="flex items-center gap-6">
@@ -7857,7 +7828,7 @@ export default function App() {
                           initial={{ opacity: 0, x: -20 }}
                           animate={{ opacity: 1, x: 0 }}
                           className={cn(
-                            "group relative p-8 sm:p-10 rounded-[40px] border transition-all",
+                            "group relative p-5 sm:p-8 xl:p-10 rounded-[24px] sm:rounded-[36px] border transition-all",
                             isDark ? "bg-white/5 border-white/5 hover:bg-white/[0.08]" : "bg-white border-slate-100 hover:shadow-xl hover:shadow-slate-200/50"
                           )}
                         >
@@ -8766,27 +8737,27 @@ export default function App() {
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-white/[0.01] border-b border-white/[0.03]">
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Cliente</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Cliente</th>
                           {activeTab === 'Agendados' ? (
                             <>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Valor Agendado</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Data para Efetuar</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Agendado</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Data para Efetuar</th>
                             </>
                           ) : activeTab === 'Quitados' ? (
                             <>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Valor Pago</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Data</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Pago</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Data</th>
                             </>
                           ) : (
                             <>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Valor Original</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Vencimento</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Juros</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Total</th>
-                              <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Status</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Original</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Vencimento</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Juros</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Total</th>
+                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Status</th>
                             </>
                           )}
-                          <th className="px-8 py-6 text-[10px] font-black text-slate-500 uppercase tracking-[0.3em] text-right">Ações</th>
+                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.05]">
@@ -8844,7 +8815,7 @@ export default function App() {
                               isDark ? "hover:bg-white/[0.01]" : "hover:bg-slate-50",
                               isOverdue(loan) && (isDark ? "bg-brand-danger/[0.03]" : "bg-brand-danger/[0.01]")
                             )}>
-                              <td className="px-8 py-4">
+                              <td className="px-4 xl:px-6 py-4">
                                 {activeTab === 'Quitados' ? (
                                   <span className={cn("font-bold text-left", isDark ? "text-white" : "text-slate-900")}>
                                     {loan.clientName}
@@ -8877,13 +8848,13 @@ export default function App() {
                               </td>
                               {activeTab === 'Agendados' ? (
                                 <>
-                                  <td className={cn("px-8 py-4 text-xs font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                                  <td className={cn("px-4 xl:px-6 py-4 text-xs font-black transition-colors whitespace-nowrap tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                     R$ {loan.capital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </td>
-                                  <td className="px-8 py-4 text-slate-400 text-xs font-medium">
+                                  <td className="px-4 xl:px-6 py-4 text-slate-400 text-xs font-medium whitespace-nowrap">
                                     <div className="flex items-center gap-1.5">
                                       <Clock className="w-3.5 h-3.5 text-slate-500" />
-                                      <span className="text-brand-primary font-black">
+                                      <span className="text-brand-primary font-black tabular-nums">
                                         {safeFormatDate(loan.date, 'dd/MM/yyyy')}
                                       </span>
                                     </div>
@@ -8891,13 +8862,13 @@ export default function App() {
                                 </>
                               ) : activeTab === 'Quitados' ? (
                                 <>
-                                  <td className={cn("px-8 py-4 text-xs font-black transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                                  <td className={cn("px-4 xl:px-6 py-4 text-xs font-black transition-colors whitespace-nowrap tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                     R$ {((loan.capitalPago || 0) + (loan.jurosPagos || 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </td>
-                                  <td className="px-8 py-4 text-slate-400 text-xs font-medium">
+                                  <td className="px-4 xl:px-6 py-4 text-slate-400 text-xs font-medium whitespace-nowrap">
                                     <div className="flex items-center gap-1.5">
                                       <Clock className="w-3.5 h-3.5 text-slate-500" />
-                                      <span className={isDark ? "text-slate-300" : "text-slate-700"}>
+                                      <span className={cn("tabular-nums", isDark ? "text-slate-300" : "text-slate-700")}>
                                         {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                       </span>
                                     </div>
@@ -8905,14 +8876,14 @@ export default function App() {
                                 </>
                               ) : (
                                 <>
-                                  <td className={cn("px-8 py-4 text-xs transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                                  <td className={cn("px-4 xl:px-6 py-4 text-xs transition-colors whitespace-nowrap tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                     R$ {loan.capital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </td>
-                                  <td className="px-8 py-4 text-slate-400 text-xs font-medium">
+                                  <td className="px-4 xl:px-6 py-4 text-slate-400 text-xs font-medium whitespace-nowrap">
                                     <div className="flex flex-col gap-1">
                                       <div className="flex items-center gap-1.5">
                                         <Clock className="w-3.5 h-3.5 text-slate-500" />
-                                        <span className="text-neon-red font-bold">
+                                        <span className="text-neon-red font-bold tabular-nums">
                                           {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                         </span>
                                       </div>
@@ -8928,19 +8899,19 @@ export default function App() {
                                       )}
                                     </div>
                                   </td>
-                                  <td className="px-8 py-4 text-brand-accent/80 text-xs">
+                                  <td className="px-4 xl:px-6 py-4 text-brand-accent/80 text-xs whitespace-nowrap tabular-nums">
                                     {((loan.interestRate || 0) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%
                                   </td>
-                                  <td className={cn("px-8 py-4 font-bold text-sm transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                                  <td className={cn("px-4 xl:px-6 py-4 font-bold text-sm transition-colors whitespace-nowrap tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                     R$ {loan.totalBruto.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </td>
-                                  <td className="px-8 py-4">
+                                  <td className="px-4 xl:px-6 py-4 whitespace-nowrap">
                                     <StatusBadge status={isOverdue(loan) ? 'Atrasado' : loan.status} isDark={isDark} />
                                   </td>
                                 </>
                               )}
                               {true && (
-                                <td className="px-8 py-6 text-right">
+                                <td className="px-4 xl:px-6 py-4 text-right">
                                 <div className="flex items-center justify-end gap-2">
                                   {loan.status !== 'Agendado' && (
                                     <button 
@@ -8994,7 +8965,8 @@ export default function App() {
                                         ) : (
                                           <Smartphone className="w-3.5 h-3.5 shrink-0" />
                                         )}
-                                        <span>{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
+                                        <span className="hidden 2xl:inline">{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
+                                        <span className="2xl:hidden">{copiedClientAppLoanId === loan.id ? 'Copiado!' : 'App Cliente'}</span>
                                       </button>
                                       <button
                                         onClick={() => setAsaasModalLoan(loan)}
@@ -11416,7 +11388,7 @@ export default function App() {
 
       {/* Toast flutuante para envio direto do Link Exclusivo do App do Cliente via WhatsApp */}
       {clientAppShareToast && (
-        <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-[180] w-[calc(100vw-2rem)] sm:w-96 rounded-[24px] bg-[#0B0B0D]/95 border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl p-4 sm:p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="fixed bottom-[calc(132px+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-[180] w-[calc(100vw-2rem)] sm:w-96 rounded-[24px] bg-[#0B0B0D]/95 border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl p-4 sm:p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
@@ -11472,6 +11444,128 @@ export default function App() {
         </div>
       )}
       </div>
+
+      {/* Floating Action Button - Mobile */}
+      {['Principal', 'Empréstimos', 'Clientes'].includes(activeTab) && (
+        <>
+          {/* Backdrop when menu is open */}
+          <AnimatePresence>
+            {showMobileFabMenu && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setShowMobileFabMenu(false)}
+                className="fixed inset-0 bg-black/60 z-[84] backdrop-blur-sm lg:hidden"
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Speed Dial Menu Container */}
+          <div className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] right-4 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+            <AnimatePresence>
+              {showMobileFabMenu && (
+                <motion.div
+                  initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 20, scale: 0.95 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  className="flex flex-col items-end gap-2.5 mb-1.5"
+                >
+                  {/* Option 1: Agendar Empréstimo */}
+                  <div className="flex items-center gap-2.5">
+                    <span className={cn(
+                      "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-lg border",
+                      isDark ? "bg-[#0f0f0f] text-[#F5F5F7] border-white/10" : "bg-white text-slate-900 border-slate-100"
+                    )}>
+                      Agendar Empréstimo
+                    </span>
+                    <button
+                      onClick={() => {
+                        setEditingLoanId(null);
+                        setNewLoan({
+                          clientName: '',
+                          clientPhone: '',
+                          clientAddress: '',
+                          clientCpf: '',
+                          clientEmail: '',
+                          asaasBillingType: 'UNDEFINED',
+                          capital: '',
+                          interestRate: '',
+                          date: format(new Date(), 'yyyy-MM-dd'),
+                          dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
+                          status: 'Agendado'
+                        });
+                        setIsAdding(true);
+                        setShowMobileFabMenu(false);
+                      }}
+                      className={cn(
+                        "w-11 h-11 rounded-full shadow-lg transition-transform active:scale-95 border flex items-center justify-center",
+                        isDark ? "bg-[#0f0f0f] border-white/10 text-[#F5F5F7]" : "bg-white border-slate-100 text-slate-900"
+                      )}
+                    >
+                      <Clock className="w-5 h-5 stroke-[2.5]" />
+                    </button>
+                  </div>
+
+                  {/* Option 2: Novo Empréstimo */}
+                  <div className="flex items-center gap-2.5">
+                    <span className={cn(
+                      "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-lg border",
+                      isDark ? "bg-[#0f0f0f] text-white border-white/10" : "bg-white text-slate-800 border-slate-100"
+                    )}>
+                      Novo Empréstimo
+                    </span>
+                    <button
+                      onClick={() => {
+                        setEditingLoanId(null);
+                        setNewLoan({
+                          clientName: '',
+                          clientPhone: '',
+                          clientAddress: '',
+                          clientCpf: '',
+                          clientEmail: '',
+                          asaasBillingType: 'UNDEFINED',
+                          capital: '',
+                          interestRate: '',
+                          date: format(new Date(), 'yyyy-MM-dd'),
+                          dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
+                          status: 'Pendente'
+                        });
+                        setIsAdding(true);
+                        setShowMobileFabMenu(false);
+                      }}
+                      className={cn(
+                        "w-11 h-11 rounded-full shadow-lg transition-transform active:scale-95 border flex items-center justify-center",
+                        isDark ? "bg-brand-primary border-transparent text-black" : "bg-slate-900 border-transparent text-white"
+                      )}
+                    >
+                      <Plus className="w-5 h-5 stroke-[2.5]" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Main Toggle Button */}
+            <button
+              onClick={() => setShowMobileFabMenu(!showMobileFabMenu)}
+              aria-label="Novo Empréstimo ou Agendamento"
+              className={cn(
+                "w-12 h-12 rounded-full shadow-[0_12px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/15 transition-all active:scale-90 flex items-center justify-center relative overflow-hidden",
+                isDark ? "bg-brand-primary text-black" : "bg-slate-900 text-white"
+              )}
+            >
+              <motion.div
+                animate={{ rotate: showMobileFabMenu ? 45 : 0 }}
+                transition={{ duration: 0.25, ease: "easeInOut" }}
+              >
+                <Plus className="w-5 h-5 stroke-[2.75]" />
+              </motion.div>
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Bottom Navigation - Mobile only */}
       <div className={cn(
