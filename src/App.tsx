@@ -4968,17 +4968,29 @@ export default function App() {
                 className="p-0 sm:py-8 space-y-3.5 sm:space-y-10"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3 sm:mb-6">
-                  <div className="space-y-1">
-                    <h2 className={cn("text-lg sm:text-2xl font-bold tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5 sm:mb-6">
+                  <div className="space-y-1.5">
+                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
                       })()}
                     </h2>
-                    <p className="text-[11px] sm:text-xs font-medium text-slate-500 tracking-wide">
-                      Visão executiva do portfólio e fluxo de capital
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "w-[2px] h-3 rounded-full shrink-0",
+                          isDark ? "bg-gradient-to-b from-white/90 to-white/25" : "bg-slate-900/75"
+                        )}
+                      />
+                      <p className={cn(
+                        "text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
+                        isDark ? "text-zinc-400" : "text-slate-600"
+                      )}>
+                        Gerencie seus Empréstimos
+                      </p>
+                    </div>
                   </div>
                 </div>
 
