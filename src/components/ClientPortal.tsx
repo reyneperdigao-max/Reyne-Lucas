@@ -1,22 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
   LogOut,
-  QrCode,
-  FileText,
-  RefreshCw,
   Clock,
   CheckCircle2,
-  AlertCircle,
-  History,
-  CreditCard,
-  ExternalLink
+  History
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { NexusLogo } from './NexusLogo';
-import { AsaasChargeModal, AsaasLoanLike } from './AsaasChargeModal';
-import { AsaasChargeInfo, getAsaasStatusMeta, syncAsaasCharge } from '../utils/asaasApi';
 
-export interface ClientPortalLoan extends AsaasLoanLike {
+export interface ClientPortalLoan {
+  id: string;
+  clientName: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  dueDate: string;
+  capital: number;
+  totalBruto: number;
   date: string;
   interestRate: number;
   capitalPago: number;
@@ -74,26 +73,15 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   onLogout
 }) => {
   const [activeView, setActiveView] = useState<'ativas' | 'historico'>('ativas');
-  const [selectedChargeLoan, setSelectedChargeLoan] = useState<ClientPortalLoan | null>(null);
-  const [liveOverrides, setLiveOverrides] = useState<Record<string, AsaasChargeInfo>>({});
-  const [syncingLoanId, setSyncingLoanId] = useState<string | null>(null);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-
-  const mergedLoans = useMemo(() => {
-    return loans.map((loan) => {
-      const override = liveOverrides[loan.id];
-      return override ? { ...loan, ...override } : loan;
-    });
-  }, [loans, liveOverrides]);
 
   const activeLoans = useMemo(
-    () => mergedLoans.filter((l) => l.status !== 'Pago'),
-    [mergedLoans]
+    () => loans.filter((l) => l.status !== 'Pago'),
+    [loans]
   );
 
   const settledLoans = useMemo(
-    () => mergedLoans.filter((l) => l.status === 'Pago'),
-    [mergedLoans]
+    () => loans.filter((l) => l.status === 'Pago'),
+    [loans]
   );
 
   const summary = useMemo(() => {
@@ -108,19 +96,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       nextDueDate: nextDueLoan ? formatDateBR(nextDueLoan.dueDate) : 'Nenhum'
     };
   }, [activeLoans, settledLoans]);
-
-  const handleRefreshAsaasStatus = async (loan: ClientPortalLoan) => {
-    if (!loan.asaasChargeId) return;
-    setSyncingLoanId(loan.id);
-    setFeedbackMsg(null);
-    const res = await syncAsaasCharge(loan.asaasChargeId);
-    setSyncingLoanId(null);
-    if (!res.ok || !res.data) {
-      setFeedbackMsg(res.error || 'Não foi possível consultar status no Asaas.');
-      return;
-    }
-    setLiveOverrides((prev) => ({ ...prev, [loan.id]: res.data as AsaasChargeInfo }));
-  };
 
   return (
     <div className="min-h-dvh w-full bg-[#07080B] text-slate-200 flex flex-col overflow-x-clip">
@@ -208,13 +183,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </div>
         </section>
 
-        {feedbackMsg && (
-          <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-medium flex items-center gap-2.5">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{feedbackMsg}</span>
-          </div>
-        )}
-
         {loading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
@@ -235,7 +203,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
                 <p className="text-sm font-semibold text-white">Nenhuma parcela em aberto</p>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Quando um novo empréstimo ou parcela for cadastrado no seu e-mail ({userEmail}), ele aparecerá aqui com as opções de pagamento.
+                  Quando um novo empréstimo ou parcela for cadastrado no seu e-mail ({userEmail}), ele aparecerá aqui.
                 </p>
               </div>
             ) : (
@@ -243,7 +211,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 {activeLoans.map((loan) => {
                   const daysDiff = getDaysRemaining(loan.dueDate);
                   const isLate = loan.status === 'Atrasado' || (daysDiff !== null && daysDiff < 0 && loan.status === 'Pendente');
-                  const asaasMeta = loan.asaasChargeId ? getAsaasStatusMeta(loan.asaasStatus) : null;
 
                   return (
                     <div
@@ -265,14 +232,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                                 : 'Em Aberto'}
                             </span>
                           </div>
-                          {asaasMeta && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="text-slate-400">Cobrança Asaas:</span>
-                              <span className={cn('font-semibold', asaasMeta.isPaid ? 'text-emerald-400' : asaasMeta.isOverdue ? 'text-rose-400' : 'text-[#F5F5F7]')}>
-                                {asaasMeta.label}
-                              </span>
-                            </div>
-                          )}
                         </div>
 
                         <div className="sm:text-right">
@@ -314,50 +273,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                               : `Atrasado ${Math.abs(daysDiff)} dias`}
                           </span>
                         </div>
-                      </div>
-
-                      {/* Payment Action Buttons */}
-                      <div className="flex flex-wrap items-center gap-3 pt-2">
-                        {loan.asaasChargeId ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedChargeLoan(loan)}
-                              className="px-4 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-white text-black text-xs font-bold flex items-center gap-2 transition-all whitespace-nowrap shrink-0"
-                            >
-                              <QrCode className="w-4 h-4" />
-                              Pagar com PIX / Ver QR Code
-                            </button>
-
-                            {(loan.asaasBankSlipUrl || loan.asaasInvoiceUrl) && (
-                              <a
-                                href={loan.asaasBankSlipUrl || loan.asaasInvoiceUrl || '#'}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-semibold flex items-center gap-2 transition-all whitespace-nowrap shrink-0"
-                              >
-                                <FileText className="w-4 h-4 text-[#F5F5F7]" />
-                                Abrir Boleto / Fatura
-                                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
-                              </a>
-                            )}
-
-                            <button
-                              type="button"
-                              disabled={syncingLoanId === loan.id}
-                              onClick={() => handleRefreshAsaasStatus(loan)}
-                              className="px-3.5 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-50 whitespace-nowrap shrink-0"
-                            >
-                              <RefreshCw className={cn('w-3.5 h-3.5', syncingLoanId === loan.id && 'animate-spin')} />
-                              Atualizar Status
-                            </button>
-                          </>
-                        ) : (
-                          <div className="flex items-center gap-2 text-xs text-slate-400">
-                            <CreditCard className="w-4 h-4 text-slate-500" />
-                            <span>Cobrança Asaas pendente de emissão pelo credor.</span>
-                          </div>
-                        )}
                       </div>
                     </div>
                   );
@@ -449,18 +364,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </section>
         )}
       </main>
-
-      {selectedChargeLoan && (
-        <AsaasChargeModal
-          loan={selectedChargeLoan}
-          isDark
-          canGenerate={false}
-          onClose={() => setSelectedChargeLoan(null)}
-          onChargeUpdated={(loanId, info) => {
-            setLiveOverrides((prev) => ({ ...prev, [loanId]: info }));
-          }}
-        />
-      )}
     </div>
   );
 };

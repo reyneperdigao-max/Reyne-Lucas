@@ -50,9 +50,6 @@ import {
   UserPlus,
   KeyRound,
   Link2,
-  CreditCard,
-  RefreshCw,
-  Smartphone,
 } from 'lucide-react';
 import { 
   collection, 
@@ -63,7 +60,6 @@ import {
   updateDoc, 
   doc, 
   deleteDoc,
-  getDoc,
   getDocs,
   setDoc,
   serverTimestamp,
@@ -89,162 +85,18 @@ import { NexusLogo } from './components/NexusLogo';
 import { PublicRegistrationPage } from './components/PublicRegistrationPage';
 import { OnlineRegistrationTab } from './components/OnlineRegistrationTab';
 import { AddressFieldsInput } from './components/AddressFieldsInput';
-import { AsaasChargeModal } from './components/AsaasChargeModal';
 import { ClientPortal } from './components/ClientPortal';
-import { ClientContractPortal } from './components/ClientContractPortal';
-import {
-  AsaasBillingType,
-  AsaasChargeInfo,
-  AsaasServerStatus,
-  UserAsaasConfigView,
-  ackAsaasReconciliation,
-  clearUserAsaasConfig,
-  createAsaasCharge,
-  fetchAsaasServerStatus,
-  fetchPendingAsaasReconciliations,
-  fetchUserAsaasConfig,
-  getAsaasStatusMeta,
-  saveUserAsaasConfig,
-  syncAsaasCharge,
-  syncContractsBillingRegistry,
-  testUserAsaasConfig
-} from './utils/asaasApi';
-import {
-  ClientPortalOperationType,
-  PendingAsaasReconciliation,
-  buildClientPortalUrl,
-  computeNextDueDateISO,
-  generateClientAccessToken
-} from './types/clientPortal';
 import {
   StructuredAddress,
   EMPTY_STRUCTURED_ADDRESS,
   formatStructuredAddress,
   parseStructuredAddress,
-  formatCPF
+  formatCPF,
+  generatePixPayload
 } from './utils/brFormatters';
 import { RegistrationLink, ClientRegistration } from './types/registration';
 // @ts-expect-error - image import from assets without type declaration file
 import luxuryBg from './assets/images/luxury_login_background_1782841009798.jpg';
-
-// --- Highly Realistic 3D Money SVGs for Luxury active tabs ---
-const CurvedDarkLuxuryBanknote = () => (
-  <div 
-    className="absolute right-0 top-0 bottom-0 w-[55%] pointer-events-none select-none z-0 overflow-hidden opacity-45 dark:opacity-60 transition-opacity duration-300"
-    style={{ animation: 'luxuryWaveFlow 6s ease-in-out infinite' }}
-  >
-    <svg className="w-full h-full" viewBox="0 0 160 56" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        {/* Deep, rich dark charcoal background gradient for the banknote body */}
-        <linearGradient id="darkLuxuryBillBg" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#07080a" stopOpacity="0.98" />
-          <stop offset="35%" stopColor="#0d0f14" stopOpacity="0.95" />
-          <stop offset="70%" stopColor="#181a20" stopOpacity="0.98" />
-          <stop offset="100%" stopColor="#0c0d12" stopOpacity="0.95" />
-        </linearGradient>
-
-        {/* Shimmering, high-contrast platinum silver-white gradient for borders and lines */}
-        <linearGradient id="luxuryGoldStroke" x1="0%" y1="100%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#71717A" />
-          <stop offset="50%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#E5E5E5" />
-        </linearGradient>
-
-        {/* Guilloche pattern representing financial security waves */}
-        <linearGradient id="guillocheGold" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#E5E5E5" stopOpacity="0.02" />
-          <stop offset="30%" stopColor="#FFFFFF" stopOpacity="0.25" />
-          <stop offset="70%" stopColor="#E5E5E5" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#71717A" stopOpacity="0.1" />
-        </linearGradient>
-
-        {/* Fine background grid */}
-        <pattern id="securityGrid" width="6" height="6" patternUnits="userSpaceOnUse">
-          <path d="M 6 0 L 0 0 0 6" fill="none" stroke="#E5E5E5" strokeWidth="0.15" strokeOpacity="0.08" />
-        </pattern>
-      </defs>
-
-      {/* Background Security Grid (only inside the bill shape) */}
-      <path 
-        d="M 0 56 Q 35 56 70 38 T 120 18 T 160 6 L 160 56 Z" 
-        fill="url(#securityGrid)" 
-      />
-
-      {/* The main curved banknote body representing a growing financial chart */}
-      <path 
-        d="M 0 56 Q 35 56 70 38 T 120 18 T 160 6 L 160 56 Z" 
-        fill="url(#darkLuxuryBillBg)"
-        stroke="url(#luxuryGoldStroke)"
-        strokeWidth="1.2"
-      />
-
-      {/* Dashed security border just inside the curved edge */}
-      <path 
-        d="M 2 54 Q 35 54 69 36 T 119 16 T 158 5" 
-        fill="none"
-        stroke="#E5E5E5"
-        strokeWidth="0.4"
-        strokeDasharray="2.5 1.5"
-        strokeOpacity="0.5"
-      />
-
-      {/* Wave Guilloche 1 - Engraved wave line */}
-      <path 
-        d="M 0 46 Q 35 46 70 30 T 120 12 T 160 2" 
-        fill="none"
-        stroke="url(#guillocheGold)"
-        strokeWidth="0.45"
-        strokeOpacity="0.6"
-      />
-
-      {/* Wave Guilloche 2 - Lower intersecting wave line */}
-      <path 
-        d="M 0 51 Q 35 48 70 34 T 120 15 T 160 5" 
-        fill="none"
-        stroke="url(#guillocheGold)"
-        strokeWidth="0.3"
-        strokeOpacity="0.4"
-      />
-
-      {/* Wave Guilloche 3 - Very fine background vibration line */}
-      <path 
-        d="M 0 38 Q 35 34 70 24 T 120 8 T 160 1" 
-        fill="none"
-        stroke="url(#guillocheGold)"
-        strokeWidth="0.2"
-        strokeOpacity="0.25"
-      />
-
-      {/* Banknote Watermark Stamp (Luxury Royal Emblem / Central Seal) */}
-      <g transform="translate(122, 28) scale(0.6)">
-        {/* Outer security circle */}
-        <circle cx="12" cy="12" r="11" fill="#0d0f14" stroke="#E5E5E5" strokeWidth="0.8" strokeOpacity="0.8" />
-        <circle cx="12" cy="12" r="9" fill="none" stroke="#E5E5E5" strokeWidth="0.3" strokeDasharray="1.5 0.8" strokeOpacity="0.6" />
-        {/* Central Currency Emblem */}
-        <path d="M12 5.5 L13.5 8.5 L17 9 L14.5 11.5 L15 15 L12 13.5 L9 15 L9.5 11.5 L7 9 L10.5 8.5 Z" fill="#F5F5F7" fillOpacity="0.85" />
-      </g>
-
-      {/* Security Thread - Vertical metal strip cutting through the bill */}
-      <line x1="88" y1="28" x2="88" y2="56" stroke="url(#luxuryGoldStroke)" strokeWidth="0.8" strokeOpacity="0.4" strokeDasharray="3 1.5" />
-
-      {/* Engraved vertical bar codes & borders at the right end */}
-      <line x1="152" y1="8" x2="152" y2="52" stroke="#E5E5E5" strokeWidth="0.3" strokeOpacity="0.4" strokeDasharray="1 1" />
-      <line x1="155" y1="6" x2="155" y2="52" stroke="#E5E5E5" strokeWidth="0.5" strokeOpacity="0.3" />
-
-      {/* Banknote text, numbers, and currency indicators following the design */}
-      <text x="12" y="52" fill="#F5F5F7" fillOpacity="0.8" fontSize="6.5" fontWeight="900" fontFamily="monospace" letterSpacing="0.8">100</text>
-      <text x="142" y="15" fill="#F5F5F7" fillOpacity="0.75" fontSize="4.5" fontWeight="bold" fontFamily="sans-serif" letterSpacing="0.5">USD</text>
-      <text x="52" y="51" fill="#F5F5F7" fillOpacity="0.35" fontSize="3.2" fontWeight="bold" fontFamily="serif" letterSpacing="1.2">SECURE CAPITAL</text>
-      <text x="118" y="51" fill="#F5F5F7" fillOpacity="0.3" fontSize="2.8" fontWeight="bold" fontFamily="monospace">N° 888-2026</text>
-
-      {/* Financial Growth Chart Markers (Vertices on the curve) */}
-      <circle cx="70" cy="38" r="2.2" fill="#FFFFFF" stroke="#07080a" strokeWidth="0.5" />
-      <circle cx="120" cy="18" r="2.2" fill="#FFFFFF" stroke="#07080a" strokeWidth="0.5" />
-      {/* High-growth endpoint indicator */}
-      <circle cx="160" cy="6" r="3.2" fill="#FFFFFF" stroke="#E5E5E5" strokeWidth="0.8" className="animate-pulse" />
-    </svg>
-  </div>
-);
 
 
 
@@ -335,49 +187,6 @@ const LiquidationBars = () => (
   </div>
 );
 
-// --- Constants ---
-const CRC16_POLY = 0x1021;
-const CRC16_INIT = 0xFFFF;
-
-function calculateCRC16(data: string): string {
-  let crc = CRC16_INIT;
-  for (let i = 0; i < data.length; i++) {
-    crc ^= data.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      if ((crc & 0x8000) !== 0) {
-        crc = ((crc << 1) ^ CRC16_POLY) & 0xFFFF;
-      } else {
-        crc = (crc << 1) & 0xFFFF;
-      }
-    }
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-function generatePixPayload(key: string, name: string, city: string, amount: number = 0): string {
-  const formatField = (id: string, value: string) => {
-    return id + value.length.toString().padStart(2, '0') + value;
-  };
-
-  const merchantAccountInfo = formatField('00', 'BR.GOV.BCB.PIX') + formatField('01', key);
-  
-  let payload = '000201'; // Payload Format Indicator
-  payload += formatField('26', merchantAccountInfo);
-  payload += '52040000'; // Merchant Category Code
-  payload += '5303986'; // Transaction Currency (Real)
-  if (amount > 0) {
-    payload += formatField('54', amount.toFixed(2)); // Amount
-  }
-  payload += '5802BR'; // Country Code
-  payload += formatField('59', name.substring(0, 25)); // Merchant Name
-  payload += formatField('60', city.substring(0, 15)); // Merchant City
-  payload += formatField('62', formatField('05', '***')); // Additional Data
-  payload += '6304'; // CRC16 Indicator
-  
-  payload += calculateCRC16(payload);
-  return payload;
-}
-
 // --- Types ---
 interface MonthlyClosure {
   id: string;
@@ -420,18 +229,6 @@ interface Loan {
   status: 'Pendente' | 'Pago' | 'Atrasado' | 'Agendado';
   uid: string;
   createdAt: string;
-  asaasChargeId?: string | null;
-  asaasCustomerId?: string | null;
-  asaasBillingType?: string | null;
-  asaasStatus?: string | null;
-  asaasInvoiceUrl?: string | null;
-  asaasBankSlipUrl?: string | null;
-  asaasPixPayload?: string | null;
-  asaasPixQrCode?: string | null;
-  asaasBoletoLine?: string | null;
-  asaasLastSyncAt?: string | null;
-  clientAccessToken?: string | null;
-  clientPortalEnabled?: boolean | null;
 }
 
 interface SystemAction {
@@ -442,8 +239,7 @@ interface SystemAction {
   capitalAmount?: number;
   interestAmount?: number;
   paymentMethod?: 'DINHEIRO' | 'PIX';
-  operationType?: ClientPortalOperationType | 'PAGAMENTO';
-  asaasChargeId?: string | null;
+  operationType?: 'JUROS' | 'AMORTIZACAO' | 'QUITACAO' | 'PAGAMENTO';
   clientName: string;
   clientEmail?: string;
   clientUid?: string;
@@ -761,10 +557,6 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('cadastro');
   });
-  const [clientPortalToken] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('cliente');
-  });
   const [user, setUser] = useState<User | null>(null);
   const [viewingClientLoans, setViewingClientLoans] = useState<string | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -837,7 +629,7 @@ export default function App() {
       }
     }
   }, []);
-  const [activeSettingsSection, setActiveSettingsSection] = useState<'menu' | 'perfil' | 'recebimentos' | 'asaas' | 'regras' | 'mensagem' | 'aparencia' | 'dados'>('menu');
+  const [activeSettingsSection, setActiveSettingsSection] = useState<'menu' | 'perfil' | 'recebimentos' | 'regras' | 'mensagem' | 'aparencia' | 'dados'>('menu');
   const [loans, setLoans] = useState<Loan[]>([]);
   const [actions, setActions] = useState<SystemAction[]>([]);
   const [monthlyClosures, setMonthlyClosures] = useState<MonthlyClosure[]>([]);
@@ -895,54 +687,6 @@ export default function App() {
   const [viewingContract, setViewingContract] = useState<Loan[] | null>(null);
   const [isEditingDetail, setIsEditingDetail] = useState(false);
   const [editClientData, setEditClientData] = useState({ phone: '', address: '', email: '', cpf: '' });
-  const [asaasModalLoan, setAsaasModalLoan] = useState<Loan | null>(null);
-  const [syncingAsaasId, setSyncingAsaasId] = useState<string | null>(null);
-  const [asaasServerStatus, setAsaasServerStatus] = useState<AsaasServerStatus>({ configured: false, environment: 'sandbox', source: 'none' });
-  const [userAsaasConfig, setUserAsaasConfig] = useState<UserAsaasConfigView | null>(null);
-  const [asaasApiKeyInput, setAsaasApiKeyInput] = useState('');
-  const [showAsaasApiKey, setShowAsaasApiKey] = useState(false);
-  const [asaasEnvInput, setAsaasEnvInput] = useState<'sandbox' | 'production'>('sandbox');
-  const [asaasWebhookTokenInput, setAsaasWebhookTokenInput] = useState('');
-  const [showAsaasWebhookToken, setShowAsaasWebhookToken] = useState(false);
-  const [isSavingAsaasConfig, setIsSavingAsaasConfig] = useState(false);
-  const [isTestingAsaasConfig, setIsTestingAsaasConfig] = useState(false);
-  const [isClearingAsaasConfig, setIsClearingAsaasConfig] = useState(false);
-  const [confirmClearAsaasConfig, setConfirmClearAsaasConfig] = useState(false);
-  const [copiedAsaasWebhookUrl, setCopiedAsaasWebhookUrl] = useState(false);
-  const [asaasConfigFeedback, setAsaasConfigFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [copiedClientAppUrl, setCopiedClientAppUrl] = useState(false);
-  const [copiedClientAppLoanId, setCopiedClientAppLoanId] = useState<string | null>(null);
-  const [clientAppShareToast, setClientAppShareToast] = useState<{
-    loanId: string;
-    clientName: string;
-    clientPhone?: string;
-    url: string;
-  } | null>(null);
-  const reconcilingChargeIdsRef = useRef<Set<string>>(new Set());
-
-  const syncUserAsaasMetadataToFirestore = async (uid: string, cfg: UserAsaasConfigView | null) => {
-    try {
-      const ref = doc(db, 'users', uid, 'integrations', 'asaas');
-      if (!cfg || !cfg.configured || cfg.source !== 'user') {
-        await deleteDoc(ref).catch(() => {});
-        return;
-      }
-      await setDoc(ref, {
-        uid,
-        configured: Boolean(cfg.configured),
-        environment: cfg.environment === 'production' ? 'production' : 'sandbox',
-        apiKeyMasked: (cfg.apiKeyMasked || '••••').slice(0, 40),
-        hasWebhookToken: Boolean(cfg.hasWebhookToken),
-        webhookTokenMasked: cfg.webhookTokenMasked ? cfg.webhookTokenMasked.slice(0, 40) : null,
-        webhookUrl: (cfg.webhookUrl || '').slice(0, 300),
-        lastTestedAt: cfg.lastTestedAt ? cfg.lastTestedAt.slice(0, 50) : null,
-        lastTestOk: cfg.lastTestOk ?? null,
-        updatedAt: (cfg.updatedAt || new Date().toISOString()).slice(0, 50)
-      });
-    } catch (err) {
-      console.warn('Não foi possível sincronizar metadados Asaas no Firestore:', err);
-    }
-  };
   const [loanAddressStruct, setLoanAddressStruct] = useState<StructuredAddress>({ ...EMPTY_STRUCTURED_ADDRESS });
   const [editAddressStruct, setEditAddressStruct] = useState<StructuredAddress>({ ...EMPTY_STRUCTURED_ADDRESS });
   const [selectedLoansForUnified, setSelectedLoansForUnified] = useState<string[]>([]);
@@ -1038,51 +782,6 @@ export default function App() {
     );
     return (picked || 'Credor Autorizado').trim().slice(0, 100);
   }, [userProfile?.displayName, userProfile?.pixName, user?.displayName, user?.email]);
-
-  useEffect(() => {
-    if (cadastroLinkId || clientPortalToken) return;
-    if (!user || !isAuthReady) {
-      setUserAsaasConfig(null);
-      setAsaasApiKeyInput('');
-      setAsaasWebhookTokenInput('');
-      setAsaasConfigFeedback(null);
-      setAsaasServerStatus({ configured: false, environment: 'sandbox', source: 'none' });
-      return;
-    }
-
-    const isClientUser =
-      userProfile?.role === 'client' &&
-      (user.email || '').trim().toLowerCase() !== 'reyneperdigao@gmail.com';
-    if (isClientUser) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const idToken = await user.getIdToken();
-        const [statusRes, configRes] = await Promise.all([
-          fetchAsaasServerStatus(idToken),
-          fetchUserAsaasConfig(idToken)
-        ]);
-        if (cancelled) return;
-        setAsaasServerStatus(statusRes);
-        if (configRes.ok && configRes.data) {
-          setUserAsaasConfig(configRes.data);
-          setAsaasEnvInput(configRes.data.environment);
-          setAsaasServerStatus({
-            configured: configRes.data.configured,
-            environment: configRes.data.environment,
-            source: configRes.data.source
-          });
-        }
-      } catch {
-        // Non-blocking initialization
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user, isAuthReady, userProfile?.role, cadastroLinkId, clientPortalToken]);
   const [theme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('nexus_theme');
     return (saved as 'light' | 'dark') || 'dark';
@@ -1641,7 +1340,6 @@ export default function App() {
     clientAddress: '',
     clientCpf: '',
     clientEmail: '',
-    asaasBillingType: 'UNDEFINED' as AsaasBillingType | 'NONE',
     capital: '',
     interestRate: '', // No default
     date: format(new Date(), 'yyyy-MM-dd'),
@@ -1943,19 +1641,17 @@ export default function App() {
       };
 
       await setDoc(userRef, updateData, { merge: true });
-      if (activeRegistrationLink) {
-        const nextLenderName = (
-          newDisplayName?.trim() ||
-          newPixName?.trim() ||
-          user.displayName ||
-          user.email?.split('@')[0] ||
-          'Credor Autorizado'
-        ).slice(0, 100);
-        if (nextLenderName && activeRegistrationLink.lenderName !== nextLenderName) {
-          await updateDoc(doc(db, 'registration_links', activeRegistrationLink.id), {
-            lenderName: nextLenderName
-          }).catch(() => {});
-        }
+      const nextLenderName = (
+        newDisplayName?.trim() ||
+        newPixName?.trim() ||
+        user.displayName ||
+        user.email?.split('@')[0] ||
+        'Credor Autorizado'
+      ).slice(0, 100);
+      if (activeRegistrationLink && nextLenderName && activeRegistrationLink.lenderName !== nextLenderName) {
+        await updateDoc(doc(db, 'registration_links', activeRegistrationLink.id), {
+          lenderName: nextLenderName
+        }).catch(() => {});
       }
     } catch (err) {
       console.error("Error saving profile:", err);
@@ -2358,14 +2054,14 @@ export default function App() {
 
   // Auto-trigger Face ID biometric scanner immediately upon opening app on mobile with saved account (Banco Inter style)
   useEffect(() => {
-    if (!cadastroLinkId && !clientPortalToken && isMobile && isAuthReady && !user && savedAccount && !useDifferentAccount && !hasAutoTriggeredFaceID.current) {
+    if (!cadastroLinkId && isMobile && isAuthReady && !user && savedAccount && !useDifferentAccount && !hasAutoTriggeredFaceID.current) {
       hasAutoTriggeredFaceID.current = true;
       const timer = setTimeout(() => {
         handleLoginWithFaceID();
       }, 300);
       return () => clearTimeout(timer);
     }
-  }, [cadastroLinkId, clientPortalToken, isMobile, isAuthReady, user, savedAccount, useDifferentAccount]);
+  }, [cadastroLinkId, isMobile, isAuthReady, user, savedAccount, useDifferentAccount]);
 
 
   // Keep payingLoan in sync with loans array
@@ -2385,7 +2081,7 @@ export default function App() {
 
   // --- Firestore Logic ---
   useEffect(() => {
-    if (cadastroLinkId || clientPortalToken || !user || !isAuthReady) {
+    if (cadastroLinkId || !user || !isAuthReady) {
       setLoans([]);
       setActions([]);
       setLoading(false);
@@ -2661,560 +2357,6 @@ export default function App() {
     }
   };
 
-  const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
-
-  const computeLoanPeriodInterest = (loan: Pick<Loan, 'capital' | 'interestRate' | 'totalBruto'>) => {
-    const cap = round2(loan.capital);
-    const bruto = round2(loan.totalBruto);
-    let interest = Math.max(0, round2(bruto - cap));
-    if (interest <= 0 && cap > 0 && (loan.interestRate || 0) > 0) {
-      interest = round2(cap * loan.interestRate);
-    }
-    return interest;
-  };
-
-  const buildPortalPayload = (loan: Loan, token: string) => {
-    const capital = round2(loan.capital);
-    const interestRate = Math.max(0, Number(loan.interestRate) || 0);
-    const periodInterest = computeLoanPeriodInterest(loan);
-    const totalBruto = capital <= 0 ? 0 : round2(Math.max(loan.totalBruto || 0, capital + periodInterest));
-
-    return {
-      token,
-      loanId: loan.id,
-      uid: loan.uid || user?.uid || '',
-      lenderName: (resolvedLenderName || 'Nexus Private').slice(0, 100),
-      clientName: (loan.clientName || 'Cliente').slice(0, 120),
-      capital,
-      interestRate,
-      periodInterest,
-      totalBruto,
-      date: (loan.date || '').slice(0, 20),
-      dueDate: (loan.dueDate || '').slice(0, 20),
-      status: loan.status,
-      capitalPago: round2(loan.capitalPago || 0),
-      jurosPagos: round2(loan.jurosPagos || 0),
-      asaasCustomerId: loan.asaasCustomerId || null,
-      active: loan.clientPortalEnabled !== false,
-      updatedAt: new Date().toISOString()
-    };
-  };
-
-  const syncLoanToPortal = async (
-    loan: Loan,
-    overrideToken?: string,
-    backfillActions = false
-  ): Promise<string | null> => {
-    if (!user) return null;
-    if (loan.status === 'Agendado' && !overrideToken && !loan.clientAccessToken) return null;
-
-    const token = overrideToken || loan.clientAccessToken || generateClientAccessToken();
-    try {
-      if (!loan.clientAccessToken) {
-        await updateDoc(doc(db, 'loans', loan.id), {
-          clientAccessToken: token,
-          clientPortalEnabled: true
-        });
-      }
-
-      const payload = buildPortalPayload({ ...loan, clientAccessToken: token }, token);
-      await setDoc(doc(db, 'client_portals', token), payload);
-
-      if (backfillActions) {
-        const pastPayments = actions.filter(
-          (a) => a.loanId === loan.id && a.type === 'payment_received' && (a.amount || 0) > 0
-        );
-        await Promise.all(
-          pastPayments.map((act) => {
-            const capAmt = round2(act.capitalAmount || 0);
-            const intAmt = round2(act.interestAmount || 0);
-            const inferredOp: ClientPortalOperationType | 'PAGAMENTO' =
-              act.operationType ||
-              (capAmt > 0 && intAmt > 0 && loan.capital <= 0
-                ? 'QUITACAO'
-                : capAmt > 0
-                ? 'AMORTIZACAO'
-                : intAmt > 0
-                ? 'JUROS'
-                : 'PAGAMENTO');
-            return setDoc(doc(db, 'client_portals', token, 'payments', act.id), {
-              id: act.id,
-              token,
-              loanId: loan.id,
-              uid: user.uid,
-              operationType: inferredOp,
-              amount: round2(act.amount || 0),
-              interestAmount: intAmt,
-              amortizedAmount: capAmt,
-              paymentMethod: act.paymentMethod === 'DINHEIRO' ? 'DINHEIRO' : 'PIX',
-              description: (act.description || 'Pagamento registrado').slice(0, 500),
-              asaasChargeId: act.asaasChargeId || null,
-              date: act.date || new Date().toISOString()
-            }).catch(() => {});
-          })
-        );
-      }
-      return token;
-    } catch (err) {
-      console.error('Erro ao sincronizar portal exclusivo do cliente:', err);
-      return null;
-    }
-  };
-
-  const recordPortalPaymentEntry = async (
-    loan: Loan,
-    payment: {
-      id: string;
-      operationType: ClientPortalOperationType | 'PAGAMENTO';
-      amount: number;
-      interestAmount: number;
-      amortizedAmount: number;
-      paymentMethod: 'PIX' | 'DINHEIRO';
-      description: string;
-      asaasChargeId?: string | null;
-      date?: string;
-    }
-  ) => {
-    if (!user || payment.amount <= 0) return;
-    try {
-      const token = await syncLoanToPortal(loan);
-      if (!token) return;
-      await setDoc(doc(db, 'client_portals', token, 'payments', payment.id), {
-        id: payment.id,
-        token,
-        loanId: loan.id,
-        uid: user.uid,
-        operationType: payment.operationType,
-        amount: round2(payment.amount),
-        interestAmount: round2(payment.interestAmount),
-        amortizedAmount: round2(payment.amortizedAmount),
-        paymentMethod: payment.paymentMethod,
-        description: payment.description.slice(0, 500),
-        asaasChargeId: payment.asaasChargeId || null,
-        date: payment.date || new Date().toISOString()
-      });
-    } catch (err) {
-      console.error('Erro ao registrar histórico de pagamento no portal do cliente:', err);
-    }
-  };
-
-  const buildWhatsAppPortalShareHref = (clientName: string, clientPhone: string | undefined, url: string) => {
-    const firstName = (clientName || 'Cliente').trim().split(' ')[0];
-    const message = `Olá ${firstName}! Segue o link exclusivo do seu aplicativo *Nexus Private* para acompanhar seu contrato e realizar pagamentos via PIX (somente juros, amortização ou quitação):\n\n${url}`;
-    const digits = (clientPhone || '').replace(/\D/g, '');
-    if (digits.length >= 10) {
-      const normalized = digits.startsWith('55') ? digits : `55${digits}`;
-      return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
-    }
-    return `https://wa.me/?text=${encodeURIComponent(message)}`;
-  };
-
-  const handleCopyClientAppLink = async (loan: Loan) => {
-    if (!user) return;
-    const isNewToken = !loan.clientAccessToken;
-    const token = loan.clientAccessToken || generateClientAccessToken();
-
-    const ensured = await syncLoanToPortal(loan, token, isNewToken);
-    const activeToken = ensured || token;
-    const url = buildClientPortalUrl(activeToken);
-
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-      }
-    } catch {
-      // Clipboard may be restricted in non-HTTPS contexts; toast provides link & WhatsApp send
-    }
-
-    try {
-      const idToken = await user.getIdToken();
-      await syncContractsBillingRegistry(idToken, [
-        {
-          token: activeToken,
-          loanId: loan.id,
-          lenderName: resolvedLenderName || 'Nexus Private',
-          clientName: loan.clientName,
-          clientCpf: loan.clientCpf,
-          clientPhone: loan.clientPhone,
-          clientEmail: loan.clientEmail,
-          asaasCustomerId: loan.asaasCustomerId || null,
-          capital: round2(loan.capital),
-          interestRate: loan.interestRate || 0,
-          periodInterest: computeLoanPeriodInterest(loan),
-          totalBruto: round2(loan.totalBruto),
-          date: loan.date,
-          dueDate: loan.dueDate,
-          status: loan.status,
-          capitalPago: round2(loan.capitalPago || 0),
-          jurosPagos: round2(loan.jurosPagos || 0)
-        }
-      ]);
-    } catch {
-      // Non-blocking background sync
-    }
-
-    setCopiedClientAppLoanId(loan.id);
-    setTimeout(() => {
-      setCopiedClientAppLoanId((prev) => (prev === loan.id ? null : prev));
-    }, 3000);
-
-    setClientAppShareToast({
-      loanId: loan.id,
-      clientName: loan.clientName,
-      clientPhone: loan.clientPhone,
-      url
-    });
-  };
-
-  // Sync admin contracts + customer Asaas billing metadata to server registry
-  useEffect(() => {
-    if (cadastroLinkId || clientPortalToken || !user || !isAuthReady || !userProfile) return;
-    const isClientUser =
-      userProfile.role === 'client' &&
-      (user.email || '').trim().toLowerCase() !== 'reyneperdigao@gmail.com';
-    if (isClientUser || loans.length === 0) return;
-
-    const timer = setTimeout(async () => {
-      try {
-        const tokenEnabledLoans = loans.filter(
-          (l) => l.status !== 'Agendado' && l.clientAccessToken
-        );
-        if (tokenEnabledLoans.length === 0) return;
-
-        const idToken = await user.getIdToken();
-        await syncContractsBillingRegistry(
-          idToken,
-          tokenEnabledLoans.map((l) => ({
-            token: String(l.clientAccessToken),
-            loanId: l.id,
-            lenderName: resolvedLenderName || 'Nexus Private',
-            clientName: l.clientName,
-            clientCpf: l.clientCpf,
-            clientPhone: l.clientPhone,
-            clientEmail: l.clientEmail,
-            asaasCustomerId: l.asaasCustomerId || null,
-            capital: round2(l.capital),
-            interestRate: l.interestRate || 0,
-            periodInterest: computeLoanPeriodInterest(l),
-            totalBruto: round2(l.totalBruto),
-            date: l.date,
-            dueDate: l.dueDate,
-            status: l.status,
-            capitalPago: round2(l.capitalPago || 0),
-            jurosPagos: round2(l.jurosPagos || 0)
-          }))
-        );
-      } catch {
-        // Silent background registry sync
-      }
-    }, 1200);
-
-    return () => clearTimeout(timer);
-  }, [loans, user, isAuthReady, userProfile, resolvedLenderName, cadastroLinkId, clientPortalToken]);
-
-  // Auto-reconcile Asaas webhook settlements from server ledger into Firestore cleanly and idempotently
-  useEffect(() => {
-    if (cadastroLinkId || clientPortalToken || loading || !user || !isAuthReady || !userProfile) return;
-    const isClientUser =
-      userProfile.role === 'client' &&
-      (user.email || '').trim().toLowerCase() !== 'reyneperdigao@gmail.com';
-    if (isClientUser) return;
-
-    const reconcileFromServer = async () => {
-      try {
-        const idToken = await user.getIdToken();
-        const pending: PendingAsaasReconciliation[] = await fetchPendingAsaasReconciliations(idToken);
-        if (pending.length === 0) return;
-
-        for (const rec of pending) {
-          if (reconcilingChargeIdsRef.current.has(rec.asaasChargeId)) continue;
-          reconcilingChargeIdsRef.current.add(rec.asaasChargeId);
-
-          try {
-            const loan =
-              loans.find((l) => l.id === rec.loanId) ||
-              loans.find((l) => l.clientAccessToken === rec.token);
-
-            if (!loan) {
-              continue;
-            }
-
-            const paymentDocRef = doc(db, 'client_portals', rec.token, 'payments', rec.asaasChargeId);
-            const existingPaymentSnap = await getDoc(paymentDocRef);
-
-            let updatedLoanSnapshot: Loan = loan;
-            if (!existingPaymentSnap.exists()) {
-              const rate = Math.max(0, loan.interestRate || 0);
-              const todayStr = (rec.settledAt || new Date().toISOString()).slice(0, 10);
-              let loanPatch: Record<string, unknown> = {};
-              let description = '';
-              let capDelta = 0;
-              const intDelta = round2(rec.interestAmount);
-
-              if (rec.operationType === 'JUROS') {
-                const nextDue = rec.dueDateAfter || computeNextDueDateISO(loan.dueDate);
-                const newJurosPagos = round2((loan.jurosPagos || 0) + intDelta);
-                const newTotalBruto = round2(loan.capital * (1 + rate));
-                loanPatch = {
-                  date: todayStr,
-                  dueDate: nextDue,
-                  status: 'Pago',
-                  totalBruto: newTotalBruto,
-                  capitalPago: round2(loan.capitalPago || 0),
-                  jurosPagos: newJurosPagos
-                };
-                description = `Renovação com pagamento de juros (${formatCurrency(intDelta)}) via PIX Asaas`;
-              } else if (rec.operationType === 'AMORTIZACAO') {
-                capDelta = round2(Math.min(loan.capital, rec.amortizedAmount));
-                const newCapital = round2(Math.max(0, loan.capital - capDelta));
-                const newCapitalPago = round2((loan.capitalPago || 0) + capDelta);
-                const newJurosPagos = round2((loan.jurosPagos || 0) + intDelta);
-                const nextDue = rec.dueDateAfter || computeNextDueDateISO(loan.dueDate);
-                const newTotalBruto = round2(newCapital * (1 + rate));
-                loanPatch = {
-                  capital: newCapital,
-                  capitalPago: newCapitalPago,
-                  jurosPagos: newJurosPagos,
-                  date: todayStr,
-                  dueDate: nextDue,
-                  totalBruto: newTotalBruto,
-                  status: newCapital === 0 ? 'Pago' : 'Pendente'
-                };
-                description = `Amortização (${formatCurrency(capDelta)}) + Juros (${formatCurrency(intDelta)}) via PIX Asaas`;
-              } else {
-                // QUITACAO
-                capDelta = round2(loan.capital);
-                const newCapitalPago = round2((loan.capitalPago || 0) + capDelta);
-                const newJurosPagos = round2((loan.jurosPagos || 0) + intDelta);
-                loanPatch = {
-                  capital: 0,
-                  totalBruto: 0,
-                  capitalPago: newCapitalPago,
-                  jurosPagos: newJurosPagos,
-                  status: 'Pago'
-                };
-                description = `Quitação Total (${formatCurrency(rec.totalAmount)}) via PIX Asaas`;
-              }
-
-              await updateDoc(doc(db, 'loans', loan.id), loanPatch);
-              updatedLoanSnapshot = { ...loan, ...loanPatch } as Loan;
-
-              const actionData: Record<string, unknown> = {
-                type: 'payment_received',
-                description,
-                clientName: loan.clientName,
-                loanId: loan.id,
-                amount: round2(rec.totalAmount),
-                capitalAmount: capDelta,
-                interestAmount: intDelta,
-                paymentMethod: 'PIX',
-                operationType: rec.operationType,
-                asaasChargeId: rec.asaasChargeId,
-                date: rec.settledAt || new Date().toISOString(),
-                uid: user.uid,
-                confirmed: true
-              };
-              if (loan.clientEmail) {
-                actionData.clientEmail = loan.clientEmail.trim().toLowerCase();
-              }
-              await addDoc(collection(db, 'actions'), actionData);
-
-              await setDoc(paymentDocRef, {
-                id: rec.asaasChargeId,
-                token: rec.token,
-                loanId: loan.id,
-                uid: user.uid,
-                operationType: rec.operationType,
-                amount: round2(rec.totalAmount),
-                interestAmount: intDelta,
-                amortizedAmount: capDelta,
-                paymentMethod: 'PIX',
-                description: description.slice(0, 500),
-                asaasChargeId: rec.asaasChargeId,
-                date: rec.settledAt || new Date().toISOString()
-              });
-
-              await syncLoanToPortal(updatedLoanSnapshot, rec.token);
-
-              const chargeDocRef = doc(db, 'client_portals', rec.token, 'charges', rec.asaasChargeId);
-              const chargeSnap = await getDoc(chargeDocRef);
-              if (chargeSnap.exists()) {
-                await updateDoc(chargeDocRef, {
-                  asaasStatus: rec.asaasStatus,
-                  settled: true,
-                  settledAt: rec.settledAt || new Date().toISOString(),
-                  updatedAt: new Date().toISOString()
-                }).catch(() => {});
-              }
-
-              setAddSuccess(`Pagamento PIX Asaas confirmado para ${loan.clientName} (${formatCurrency(rec.totalAmount)})!`);
-            } else {
-              await syncLoanToPortal(updatedLoanSnapshot, rec.token);
-            }
-
-            await ackAsaasReconciliation(idToken, rec.asaasChargeId);
-          } catch (err) {
-            console.error('Erro na reconciliação Asaas:', err);
-          } finally {
-            reconcilingChargeIdsRef.current.delete(rec.asaasChargeId);
-          }
-        }
-      } catch {
-        // Non-blocking poll
-      }
-    };
-
-    reconcileFromServer();
-    const interval = setInterval(reconcileFromServer, 12000);
-    return () => clearInterval(interval);
-  }, [loans, loading, user, isAuthReady, userProfile, cadastroLinkId, clientPortalToken]);
-
-  const handleAttachAsaasCharge = async (loanId: string, info: AsaasChargeInfo) => {
-    try {
-      await updateDoc(doc(db, 'loans', loanId), { ...info });
-      setAsaasModalLoan((prev) => (prev && prev.id === loanId ? { ...prev, ...info } : prev));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${loanId}`);
-    }
-  };
-
-  const handleQuickSyncAsaas = async (loan: Loan) => {
-    if (!loan.asaasChargeId) return;
-    setSyncingAsaasId(loan.id);
-    try {
-      const idToken = user ? await user.getIdToken() : undefined;
-      const res = await syncAsaasCharge(loan.asaasChargeId, idToken);
-      if (!res.ok || !res.data) {
-        setError(res.error || 'Falha ao consultar status no Asaas.');
-        return;
-      }
-      await handleAttachAsaasCharge(loan.id, res.data);
-      setAddSuccess(`Status Asaas atualizado (${getAsaasStatusMeta(res.data.asaasStatus).label}).`);
-    } finally {
-      setSyncingAsaasId(null);
-    }
-  };
-
-  const handleSaveUserAsaasConfig = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!user) return;
-    setIsSavingAsaasConfig(true);
-    setAsaasConfigFeedback(null);
-    setConfirmClearAsaasConfig(false);
-    try {
-      const idToken = await user.getIdToken();
-      const trimmedKey = asaasApiKeyInput.trim();
-      const trimmedWebhook = asaasWebhookTokenInput.trim();
-      const res = await saveUserAsaasConfig(
-        {
-          apiKey: trimmedKey || undefined,
-          environment: asaasEnvInput,
-          webhookToken: trimmedWebhook || undefined,
-          updateWebhookToken: Boolean(trimmedWebhook)
-        },
-        idToken
-      );
-
-      if (!res.ok || !res.data) {
-        setAsaasConfigFeedback({
-          type: 'error',
-          text: res.error || 'Não foi possível salvar a configuração do Asaas.'
-        });
-        return;
-      }
-
-      setUserAsaasConfig(res.data);
-      setAsaasServerStatus({
-        configured: res.data.configured,
-        environment: res.data.environment,
-        source: res.data.source
-      });
-      setAsaasApiKeyInput('');
-      setAsaasWebhookTokenInput('');
-      setShowAsaasApiKey(false);
-      setShowAsaasWebhookToken(false);
-      await syncUserAsaasMetadataToFirestore(user.uid, res.data);
-      setAsaasConfigFeedback({
-        type: 'success',
-        text: res.message || 'Configuração Asaas salva com segurança!'
-      });
-    } finally {
-      setIsSavingAsaasConfig(false);
-    }
-  };
-
-  const handleTestUserAsaasConfig = async () => {
-    if (!user) return;
-    setIsTestingAsaasConfig(true);
-    setAsaasConfigFeedback(null);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await testUserAsaasConfig(
-        {
-          apiKey: asaasApiKeyInput.trim() || undefined,
-          environment: asaasEnvInput
-        },
-        idToken
-      );
-      if (res.data) {
-        setUserAsaasConfig(res.data);
-        setAsaasServerStatus({
-          configured: res.data.configured,
-          environment: res.data.environment,
-          source: res.data.source
-        });
-        await syncUserAsaasMetadataToFirestore(user.uid, res.data);
-      }
-      if (!res.ok) {
-        setAsaasConfigFeedback({
-          type: 'error',
-          text: res.error || 'Falha na validação com o Asaas. Verifique a API Key e o ambiente.'
-        });
-        return;
-      }
-      setAsaasConfigFeedback({
-        type: 'success',
-        text: res.message || 'Conexão validada com sucesso no Asaas!'
-      });
-    } finally {
-      setIsTestingAsaasConfig(false);
-    }
-  };
-
-  const handleClearUserAsaasConfig = async () => {
-    if (!user) return;
-    setIsClearingAsaasConfig(true);
-    setAsaasConfigFeedback(null);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await clearUserAsaasConfig(idToken);
-      if (!res.ok || !res.data) {
-        setAsaasConfigFeedback({
-          type: 'error',
-          text: res.error || 'Não foi possível limpar a configuração Asaas.'
-        });
-        return;
-      }
-      setUserAsaasConfig(res.data);
-      setAsaasServerStatus({
-        configured: res.data.configured,
-        environment: res.data.environment,
-        source: res.data.source
-      });
-      setAsaasApiKeyInput('');
-      setAsaasWebhookTokenInput('');
-      setAsaasEnvInput('sandbox');
-      setConfirmClearAsaasConfig(false);
-      await syncUserAsaasMetadataToFirestore(user.uid, null);
-      setAsaasConfigFeedback({
-        type: 'success',
-        text: res.message || 'Configuração Asaas removida desta conta.'
-      });
-    } finally {
-      setIsClearingAsaasConfig(false);
-    }
-  };
-
   const handleApproveRegistration = async (
     reg: ClientRegistration,
     approval: {
@@ -3231,7 +2373,6 @@ export default function App() {
       const interestRateDec = approval.interestRatePercent / 100;
       const totalBrutoRounded = Math.round(capitalRounded * (1 + interestRateDec) * 100) / 100;
       const normalizedEmail = reg.email ? reg.email.trim().toLowerCase() : '';
-      const clientAccessToken = generateClientAccessToken();
 
       const newLoanPayload: Record<string, unknown> = {
         clientName: reg.fullName.trim().slice(0, 120),
@@ -3252,9 +2393,7 @@ export default function App() {
         uid: user.uid,
         createdAt: serverTimestamp(),
         capitalPago: 0,
-        jurosPagos: 0,
-        clientAccessToken,
-        clientPortalEnabled: true
+        jurosPagos: 0
       };
 
       const loanRef = await addDoc(collection(db, 'loans'), newLoanPayload);
@@ -3267,16 +2406,6 @@ export default function App() {
       });
 
       const isScheduled = approval.status === 'Agendado';
-      if (!isScheduled) {
-        await syncLoanToPortal(
-          {
-            id: loanRef.id,
-            ...(newLoanPayload as unknown as Omit<Loan, 'id'>),
-            createdAt: new Date().toISOString()
-          } as Loan,
-          clientAccessToken
-        );
-      }
 
       await logAction(
         isScheduled ? 'loan_scheduled' : 'loan_created',
@@ -3290,32 +2419,7 @@ export default function App() {
         normalizedEmail || undefined
       );
 
-      let asaasNote = '';
-      if (!isScheduled) {
-        const idToken = await user.getIdToken();
-        const asaasRes = await createAsaasCharge(
-          {
-            loanId: loanRef.id,
-            clientName: String(newLoanPayload.clientName),
-            clientCpf: reg.cpf,
-            clientPhone: reg.phone,
-            clientEmail: normalizedEmail || undefined,
-            amount: totalBrutoRounded > 0 ? totalBrutoRounded : capitalRounded,
-            dueDate: approval.dueDate,
-            description: `Empréstimo Nexus Private - ${String(newLoanPayload.clientName)}`,
-            billingType: 'UNDEFINED'
-          },
-          idToken
-        );
-        if (asaasRes.ok) {
-          await updateDoc(doc(db, 'loans', loanRef.id), { ...asaasRes.data }).catch(() => {});
-          asaasNote = ' Cobrança Asaas (Pix/Boleto) gerada!';
-        } else if (asaasRes.needsUserConfig) {
-          asaasNote = ' Configure sua chave Asaas em Ajustes > Integração Asaas para emitir cobranças automáticas.';
-        }
-      }
-
-      setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.${asaasNote}`);
+      setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'client_registrations');
     }
@@ -3353,8 +2457,7 @@ export default function App() {
     interestAmount?: number,
     paymentMethod?: 'DINHEIRO' | 'PIX',
     clientEmail?: string,
-    operationType?: ClientPortalOperationType | 'PAGAMENTO',
-    asaasChargeId?: string
+    operationType?: 'JUROS' | 'AMORTIZACAO' | 'QUITACAO' | 'PAGAMENTO'
   ) => {
     if (!user) return null;
     try {
@@ -3374,7 +2477,6 @@ export default function App() {
       if (paymentMethod) actionData.paymentMethod = paymentMethod;
       if (resolvedEmail) actionData.clientEmail = resolvedEmail;
       if (operationType) actionData.operationType = operationType;
-      if (asaasChargeId) actionData.asaasChargeId = asaasChargeId;
       const docRef = await addDoc(collection(db, 'actions'), actionData);
       return { id: docRef.id, ...actionData } as SystemAction;
     } catch (err: unknown) {
@@ -3469,15 +2571,6 @@ export default function App() {
           updateData.status = newLoan.status;
         }
         await updateDoc(doc(db, 'loans', editingLoanId), updateData);
-        if (oldLoan?.clientAccessToken) {
-          await syncLoanToPortal(
-            {
-              ...oldLoan,
-              ...updateData
-            } as Loan,
-            oldLoan.clientAccessToken
-          );
-        }
         await logAction('loan_updated', `Empréstimo atualizado para ${newLoan.clientName}`, newLoan.clientName, editingLoanId, Number(loanData.capital), undefined, undefined, undefined, normalizedClientEmail || undefined);
         
         // If name, phone, address, cpf or email changed, bulk update all other loans for this client
@@ -3499,40 +2592,17 @@ export default function App() {
             })
           );
           await Promise.all(batch);
-          await Promise.all(
-            otherLoans
-              .filter((l) => Boolean(l.clientAccessToken))
-              .map((l) =>
-                syncLoanToPortal(
-                  { ...l, clientName: newLoan.clientName } as Loan,
-                  l.clientAccessToken as string
-                )
-              )
-          );
         }
       } else {
-        const clientAccessToken = generateClientAccessToken();
         const newDocData = {
           ...loanData,
           status: newLoan.status || 'Pendente',
           createdAt: serverTimestamp(),
           capitalPago: 0,
-          jurosPagos: 0,
-          clientAccessToken,
-          clientPortalEnabled: true
+          jurosPagos: 0
         };
         const docRef = await addDoc(collection(db, 'loans'), newDocData);
         const isScheduled = (newLoan.status as string) === 'Agendado';
-        if (!isScheduled) {
-          await syncLoanToPortal(
-            {
-              id: docRef.id,
-              ...(newDocData as unknown as Omit<Loan, 'id'>),
-              createdAt: new Date().toISOString()
-            } as Loan,
-            clientAccessToken
-          );
-        }
         await logAction(
           isScheduled ? 'loan_scheduled' : 'loan_created', 
           `${isScheduled ? 'Agendamento' : 'Novo empréstimo'} para ${newLoan.clientName}`, 
@@ -3547,31 +2617,6 @@ export default function App() {
 
         if (newDocData.status === 'Agendado') {
           setViewingScheduleReceipt({ id: docRef.id, ...newDocData, createdAt: new Date().toISOString() } as unknown as Loan);
-        } else if (newLoan.asaasBillingType !== 'NONE') {
-          const chargeAmount = Number(loanData.totalBruto) > 0 ? Number(loanData.totalBruto) : Number(loanData.capital);
-          const idToken = await user.getIdToken();
-          const asaasRes = await createAsaasCharge(
-            {
-              loanId: docRef.id,
-              clientName: newLoan.clientName,
-              clientCpf: cleanClientCpf || undefined,
-              clientPhone: newLoan.clientPhone || undefined,
-              clientEmail: normalizedClientEmail || undefined,
-              amount: chargeAmount,
-              dueDate: newLoan.dueDate,
-              description: `Empréstimo Nexus Private - ${newLoan.clientName}`,
-              billingType: newLoan.asaasBillingType as AsaasBillingType
-            },
-            idToken
-          );
-          if (asaasRes.ok && asaasRes.data) {
-            await updateDoc(doc(db, 'loans', docRef.id), { ...asaasRes.data }).catch(() => {});
-            setAddSuccess('Empréstimo cadastrado e cobrança Asaas (Pix/Boleto) gerada!');
-          } else if (asaasRes.needsUserConfig) {
-            setAddSuccess('Empréstimo salvo! Para cobranças automáticas, configure sua API Key em Ajustes > Integração Asaas.');
-          } else {
-            setAddSuccess(`Empréstimo salvo! Cobrança Asaas pendente: ${asaasRes.error || 'configure sua chave em Ajustes > Integração Asaas'}`);
-          }
         }
       }
       
@@ -3583,7 +2628,6 @@ export default function App() {
         clientAddress: '',
         clientCpf: '',
         clientEmail: '',
-        asaasBillingType: 'UNDEFINED',
         capital: '',
         interestRate: '',
         date: format(new Date(), 'yyyy-MM-dd'),
@@ -3604,39 +2648,14 @@ export default function App() {
       
       const newStartDate = new Date();
       const newEndDate = addDays(newStartDate, daysDiff);
-      const token = loan.clientAccessToken || generateClientAccessToken();
 
       const activationPatch = {
         status: 'Pendente' as const,
         date: format(newStartDate, 'yyyy-MM-dd'),
-        dueDate: format(newEndDate, 'yyyy-MM-dd'),
-        clientAccessToken: token,
-        clientPortalEnabled: true
+        dueDate: format(newEndDate, 'yyyy-MM-dd')
       };
       await updateDoc(doc(db, 'loans', loan.id), activationPatch);
-      await syncLoanToPortal({ ...loan, ...activationPatch }, token);
       await logAction('loan_activated', `Empréstimo efetivado para ${loan.clientName}`, loan.clientName, loan.id, loan.capital, undefined, undefined, undefined, loan.clientEmail);
-      if (!loan.asaasChargeId && (loan.clientCpf || loan.clientEmail) && user) {
-        const chargeAmount = Number(loan.totalBruto) > 0 ? Number(loan.totalBruto) : Number(loan.capital);
-        const idToken = await user.getIdToken();
-        const asaasRes = await createAsaasCharge(
-          {
-            loanId: loan.id,
-            clientName: loan.clientName,
-            clientCpf: loan.clientCpf || undefined,
-            clientPhone: loan.clientPhone || undefined,
-            clientEmail: loan.clientEmail || undefined,
-            amount: chargeAmount,
-            dueDate: format(newEndDate, 'yyyy-MM-dd'),
-            description: `Empréstimo Nexus Private - ${loan.clientName}`,
-            billingType: 'UNDEFINED'
-          },
-          idToken
-        );
-        if (asaasRes.ok && asaasRes.data) {
-          await updateDoc(doc(db, 'loans', loan.id), { ...asaasRes.data }).catch(() => {});
-        }
-      }
       changeTab('Empréstimos');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`);
@@ -3711,7 +2730,6 @@ export default function App() {
       clientAddress: loan.clientAddress || '',
       clientCpf: loan.clientCpf || '',
       clientEmail: loan.clientEmail || '',
-      asaasBillingType: (loan.asaasBillingType as AsaasBillingType) || 'UNDEFINED',
       capital: loan.capital.toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
       interestRate: (loan.interestRate * 100).toString(),
       date: loan.date,
@@ -3746,26 +2764,6 @@ export default function App() {
       const description = `Amortização de capital: ${formatCurrency(amount)}${methodText}`;
 
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, amount, amount, 0, method, payingLoan.clientEmail, 'AMORTIZACAO');
-
-      await recordPortalPaymentEntry(
-        {
-          ...payingLoan,
-          capital: newCapital,
-          totalBruto: newTotalBruto,
-          capitalPago: newCapitalPago,
-          status: newStatus
-        },
-        {
-          id: action?.id || `pay_${Date.now()}`,
-          operationType: 'AMORTIZACAO',
-          amount,
-          interestAmount: 0,
-          amortizedAmount: amount,
-          paymentMethod: method === 'DINHEIRO' ? 'DINHEIRO' : 'PIX',
-          description,
-          date: action?.date
-        }
-      );
 
       setAmortizationAmount('');
       if (action) setLastAction(action);
@@ -3818,27 +2816,6 @@ export default function App() {
       const description = `Pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
 
-      await recordPortalPaymentEntry(
-        {
-          ...payingLoan,
-          date: formattedDate,
-          dueDate: formattedDueDate,
-          totalBruto: newTotalBruto,
-          jurosPagos: newJurosPagos,
-          status: 'Pago'
-        },
-        {
-          id: action?.id || `pay_${Date.now()}`,
-          operationType: 'JUROS',
-          amount: interestAmount,
-          interestAmount,
-          amortizedAmount: 0,
-          paymentMethod: method === 'DINHEIRO' ? 'DINHEIRO' : 'PIX',
-          description,
-          date: action?.date
-        }
-      );
-
       if (action) setLastAction(action);
     } catch (err) {
       console.error('Error executing interest payment:', err);
@@ -3889,27 +2866,6 @@ export default function App() {
       const description = `Renovação com pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
 
-      await recordPortalPaymentEntry(
-        {
-          ...payingLoan,
-          date: formattedDate,
-          dueDate: formattedDueDate,
-          totalBruto: newTotalBruto,
-          jurosPagos: newJurosPagos,
-          status: 'Pago'
-        },
-        {
-          id: action?.id || `pay_${Date.now()}`,
-          operationType: 'JUROS',
-          amount: interestAmount,
-          interestAmount,
-          amortizedAmount: 0,
-          paymentMethod: method === 'DINHEIRO' ? 'DINHEIRO' : 'PIX',
-          description,
-          date: action?.date
-        }
-      );
-
       if (action) setLastAction(action);
     } catch (err) {
       console.error('Error executing renew loan:', err);
@@ -3939,27 +2895,6 @@ export default function App() {
       const description = `Quitação Total: ${formatCurrency(payoffAmount)} (Capital: ${formatCurrency(capitalAmount)} + Juros: ${formatCurrency(interestAmount)}${methodText})`;
       
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, payoffAmount, capitalAmount, interestAmount, method, payingLoan.clientEmail, 'QUITACAO');
-
-      await recordPortalPaymentEntry(
-        {
-          ...payingLoan,
-          status: 'Pago',
-          capital: 0,
-          totalBruto: 0,
-          capitalPago: newCapitalPago,
-          jurosPagos: newJurosPagos
-        },
-        {
-          id: action?.id || `pay_${Date.now()}`,
-          operationType: 'QUITACAO',
-          amount: payoffAmount,
-          interestAmount,
-          amortizedAmount: capitalAmount,
-          paymentMethod: method === 'DINHEIRO' ? 'DINHEIRO' : 'PIX',
-          description,
-          date: action?.date
-        }
-      );
 
       if (action) setLastAction(action);
     } catch (err) {
@@ -3992,9 +2927,6 @@ export default function App() {
 
           const loanToDelete = loans.find(l => l.id === id);
           await deleteDoc(doc(db, 'loans', id));
-          if (loanToDelete?.clientAccessToken) {
-            await deleteDoc(doc(db, 'client_portals', loanToDelete.clientAccessToken)).catch(() => {});
-          }
           
           // Delete associated actions
           const q = query(
@@ -4041,9 +2973,6 @@ export default function App() {
         try {
           const loanToDelete = loans.find(l => l.id === id);
           await deleteDoc(doc(db, 'loans', id));
-          if (loanToDelete?.clientAccessToken) {
-            await deleteDoc(doc(db, 'client_portals', loanToDelete.clientAccessToken)).catch(() => {});
-          }
           
           // Delete associated actions
           const q = query(
@@ -4097,9 +3026,6 @@ export default function App() {
           // We delete each paid loan and its associated actions in parallel
           await Promise.all(paidLoans.map(async (loan) => {
             await deleteDoc(doc(db, 'loans', loan.id));
-            if (loan.clientAccessToken) {
-              await deleteDoc(doc(db, 'client_portals', loan.clientAccessToken)).catch(() => {});
-            }
             
             // Delete associated actions for this loan
             const q = query(
@@ -4877,10 +3803,6 @@ export default function App() {
     return <PublicRegistrationPage linkId={cadastroLinkId} />;
   }
 
-  if (clientPortalToken) {
-    return <ClientContractPortal token={clientPortalToken} />;
-  }
-
   if (!isAuthReady) return (
     <div className={cn(
       "flex flex-col items-center justify-center min-h-dvh gap-6 transition-colors duration-500",
@@ -4987,7 +3909,7 @@ export default function App() {
             initial={{ opacity: 0, y: 20, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full max-w-[360px] sm:max-w-[440px] p-6 sm:p-14 relative z-10 rounded-[28px] sm:rounded-[48px] bg-transparent sm:bg-black/35 backdrop-blur-none sm:backdrop-blur-xl border-none sm:border sm:border-white/10 shadow-none sm:shadow-[0_25px_60px_rgba(0,0,0,0.7)]"
+            className="w-full max-w-[360px] sm:max-w-[440px] p-6 sm:p-14 relative z-10 rounded-[28px] sm:rounded-[36px] bg-transparent sm:bg-[#090A0D]/75 backdrop-blur-none sm:backdrop-blur-xl border-none sm:border sm:border-white/[0.08] shadow-none sm:shadow-[0_25px_60px_rgba(0,0,0,0.75)]"
           >
             {/* Mobile Header Branding */}
             <div className="lg:hidden flex flex-col items-center mb-6 text-center">
@@ -5525,12 +4447,12 @@ export default function App() {
       <aside className={cn(
         "hidden lg:flex flex-col shrink-0 sticky top-0 h-dvh border-r transition-all duration-300 z-50 overflow-hidden",
         isSidebarCollapsed ? "w-20" : "w-60",
-        isDark ? "bg-black border-surface-border" : "bg-white border-slate-200"
+        isDark ? "bg-[#060709] border-white/[0.07]" : "bg-white border-slate-200/80"
       )}>
         <div className={cn("p-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "p-5 justify-center" : "")}>
           <div className="p-0.5 rounded-2xl shrink-0">
             {userProfile?.profilePicture ? (
-              <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-white/30 shadow-md" alt="Logo" />
+              <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-white/25 shadow-md" alt="Logo" />
             ) : (
               <NexusLogo className="w-10 h-10" />
             )}
@@ -5538,15 +4460,15 @@ export default function App() {
           {!isSidebarCollapsed && (
             <div className="animate-in fade-in slide-in-from-left-2 duration-300">
               <h1 className={cn(
-                "text-lg font-bold tracking-[0.05em] leading-none transition-colors",
+                "text-lg font-bold tracking-[0.04em] leading-none transition-colors",
                 isDark ? "text-white" : "text-slate-900"
               )}>Nexus</h1>
-              <span className="text-[10px] uppercase tracking-[0.3em] text-brand-primary font-black">Private</span>
+              <span className="text-[10px] uppercase tracking-[0.28em] text-brand-primary font-bold opacity-85">Private</span>
             </div>
           )}
         </div>
 
-        <nav className={cn("flex-1 space-y-1 transition-all", isSidebarCollapsed ? "px-2" : "px-4")}>
+        <nav className={cn("flex-1 space-y-1 transition-all", isSidebarCollapsed ? "px-2" : "px-3.5")}>
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -5559,36 +4481,27 @@ export default function App() {
                   setShowOnlyOverdue(false);
                 }}
                 className={cn(
-                  "w-full flex items-center transition-all duration-300 group relative overflow-hidden",
-                  isSidebarCollapsed ? "justify-center p-3.5 rounded-xl" : "gap-4 px-4 py-3.5 rounded-2xl",
+                  "w-full flex items-center transition-all duration-200 group relative overflow-hidden",
+                  isSidebarCollapsed ? "justify-center p-3.5 rounded-xl" : "gap-3.5 px-4 py-3 rounded-xl",
                   isActive 
-                    ? "text-black font-extrabold scale-[1.03]" 
-                    : cn("text-slate-500", isDark ? "hover:text-white hover:bg-white/5" : "hover:text-slate-900 hover:bg-slate-100")
+                    ? "bg-brand-primary text-black font-bold border border-brand-primary shadow-[0_8px_22px_-6px_rgba(255,255,255,0.28)]" 
+                    : cn("text-slate-400", isDark ? "hover:text-white hover:bg-white/[0.04]" : "hover:text-slate-900 hover:bg-slate-100")
                 )}
-                style={isActive ? {
-                  background: 'linear-gradient(135deg, #FFFFFF 0%, #E5E5E5 55%, #D4D4D8 100%)',
-                  border: '1px solid #FFFFFF',
-                  animation: 'luxuryGlow 2.5s ease-in-out infinite alternate',
-                  color: '#000000'
-                } : undefined}
                 title={isSidebarCollapsed ? item.label : ""}
               >
-                {isActive && (
-                  <CurvedDarkLuxuryBanknote />
-                )}
 
                 <Icon className={cn(
-                  "w-5 h-5 shrink-0 transition-transform duration-500", 
-                  isActive ? "text-black scale-110" : "group-hover:text-brand-primary group-hover:scale-110"
+                  "w-[18px] h-[18px] shrink-0 transition-transform duration-200", 
+                  isActive ? "text-black" : "group-hover:text-brand-primary"
                 )} />
                 {!isSidebarCollapsed && (
-                  <span className="text-[10px] font-black uppercase tracking-[0.2em] whitespace-nowrap animate-in fade-in slide-in-from-left-2 duration-300">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] whitespace-nowrap">
                     {item.label}
                   </span>
                 )}
                 {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
                   <span className={cn(
-                    "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none",
+                    "ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold leading-none tabular-nums",
                     isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
                     isActive ? "bg-black text-white" : "bg-brand-primary text-black"
                   )}>
@@ -5596,8 +4509,8 @@ export default function App() {
                   </span>
                 )}
                 {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && (
-                  <div className="absolute right-4 transform translate-x-4 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-300">
-                    <ChevronRight className="w-3 h-3 opacity-50" />
+                  <div className="absolute right-3.5 transform translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-200">
+                    <ChevronRight className="w-3.5 h-3.5 opacity-45" />
                   </div>
                 )}
               </button>
@@ -5605,26 +4518,26 @@ export default function App() {
           })}
         </nav>
 
-        <div className={cn("transition-all", isSidebarCollapsed ? "p-2" : "p-4")}>
+        <div className={cn("transition-all", isSidebarCollapsed ? "p-2" : "p-3.5")}>
           <div className={cn(
             "border transition-colors overflow-hidden",
-            isSidebarCollapsed ? "p-2 rounded-xl" : "p-4 rounded-[24px]",
-            isDark ? "bg-surface-900 border-surface-border" : "bg-slate-50 border-slate-200"
+            isSidebarCollapsed ? "p-2 rounded-xl" : "p-3.5 rounded-2xl",
+            isDark ? "bg-white/[0.025] border-white/[0.07]" : "bg-slate-50 border-slate-200/80"
           )}>
             <div className={cn("flex items-center mb-3", isSidebarCollapsed ? "justify-center mb-0" : "gap-3")}>
-              <div className="w-10 h-10 rounded-xl bg-brand-primary/10 flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-brand-primary/10 border border-white/[0.08] flex items-center justify-center overflow-hidden shrink-0">
                 {userProfile?.profilePicture ? (
                   <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="User" />
                 ) : (
-                  <UserIcon className="w-5 h-5 text-brand-primary" />
+                  <UserIcon className="w-4 h-4 text-brand-primary" />
                 )}
               </div>
               {!isSidebarCollapsed && (
-                <div className="flex flex-col truncate animate-in fade-in slide-in-from-left-2 duration-300">
-                  <span className={cn("text-[10px] font-black uppercase tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex flex-col truncate">
+                  <span className={cn("text-xs font-bold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
                     {userProfile?.displayName || user.displayName || 'Usuário'}
                   </span>
-                  <span className="text-[8px] text-slate-500 font-medium truncate uppercase tracking-tighter">
+                  <span className="text-[10px] text-slate-500 font-medium truncate">
                     {user.email}
                   </span>
                 </div>
@@ -5633,7 +4546,7 @@ export default function App() {
             {!isSidebarCollapsed && (
               <button 
                 onClick={() => auth.signOut()}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] bg-brand-danger/10 text-brand-danger hover:bg-brand-danger/20 transition-all animate-in fade-in slide-in-from-bottom-2 duration-300"
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[10px] font-bold uppercase tracking-[0.14em] bg-brand-danger/10 text-brand-danger border border-brand-danger/15 hover:bg-brand-danger/20 transition-all duration-200"
               >
                 <LogOut className="w-3.5 h-3.5" /> Sair do Sistema
               </button>
@@ -5683,19 +4596,10 @@ export default function App() {
                   className={cn(
                     "w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all relative overflow-hidden min-w-0",
                     activeTab === item.id 
-                      ? "text-black font-black shadow-lg" 
+                      ? "bg-brand-primary text-black font-black border border-brand-primary shadow-lg shadow-brand-primary/20" 
                       : cn("text-slate-500", isDark ? "hover:bg-surface-800 hover:text-white" : "hover:bg-slate-100 hover:text-slate-900")
                   )}
-                  style={activeTab === item.id ? {
-                    background: 'linear-gradient(135deg, #FFFFFF 0%, #E5E5E5 55%, #D4D4D8 100%)',
-                    border: '1px solid #FFFFFF',
-                    animation: 'luxuryGlow 2.5s ease-in-out infinite alternate',
-                    color: '#000000'
-                  } : undefined}
                 >
-                  {activeTab === item.id && (
-                    <CurvedDarkLuxuryBanknote />
-                  )}
                   <item.icon className="w-4 h-4 shrink-0" />
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] truncate">{item.label}</span>
                   {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
@@ -5759,18 +4663,18 @@ export default function App() {
         {/* Header */}
         <header className={cn(
           "sticky top-0 z-40 border-b transition-colors pt-[env(safe-area-inset-top)]",
-          isDark ? "bg-black/95 backdrop-blur-md border-surface-border" : "bg-white/95 backdrop-blur-md border-slate-200"
+          isDark ? "bg-[#050608]/85 backdrop-blur-xl border-white/[0.07]" : "bg-white/90 backdrop-blur-xl border-slate-200/80"
         )}>
-          <div className="w-full px-4 sm:px-6 h-14 sm:h-24 flex items-center justify-between gap-2">
+          <div className="w-full px-4 sm:px-6 h-14 sm:h-20 flex items-center justify-between gap-2">
             {/* Mobile Sidebar Toggle & Live Clock */}
             <div className="flex lg:hidden items-center gap-2.5 min-w-0">
               <button 
                 onClick={() => setIsMobileSidebarOpen(true)}
-                className="p-0.5 text-slate-400 hover:text-brand-primary active:scale-90 transition-all focus:outline-none shrink-0"
+                className="p-0.5 text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
                 aria-label="Abrir menu"
               >
                 {userProfile?.profilePicture ? (
-                  <div className="w-9 h-9 rounded-full overflow-hidden border-2 border-brand-primary/60 shadow-md">
+                  <div className="w-9 h-9 rounded-full overflow-hidden border border-white/25 shadow-md">
                     <img 
                       src={userProfile.profilePicture} 
                       className="w-full h-full object-cover" 
@@ -5783,7 +4687,7 @@ export default function App() {
                 )}
               </button>
               <div className="flex flex-col justify-center min-w-0">
-                <h1 className={cn("text-[11px] sm:text-xs font-black tracking-[0.18em] uppercase leading-none mb-1 truncate", isDark ? "text-white" : "text-slate-900")}>
+                <h1 className={cn("text-[11px] sm:text-xs font-bold tracking-[0.16em] uppercase leading-none mb-1 truncate", isDark ? "text-white" : "text-slate-900")}>
                   Nexus Private
                 </h1>
                 <MobileLiveClock isDark={isDark} />
@@ -5797,48 +4701,51 @@ export default function App() {
                   setIsSidebarCollapsed(newValue);
                   localStorage.setItem('nexus_sidebar_collapsed', String(newValue));
                 }}
-                className="p-3 bg-white/[0.03] border border-white/[0.05] text-slate-400 hover:text-brand-primary hover:border-brand-primary/20 transition-all active:scale-95 rounded-2xl group"
+                className={cn(
+                  "p-2.5 border transition-all duration-200 active:scale-95 rounded-xl group",
+                  isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:border-white/20" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                )}
                 title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
               >
-                <LayoutGrid className={cn("w-5 h-5 transition-transform duration-500", !isSidebarCollapsed ? "rotate-90" : "rotate-0")} />
+                <LayoutGrid className={cn("w-[18px] h-[18px] transition-transform duration-300", !isSidebarCollapsed ? "rotate-90" : "rotate-0")} />
               </button>
 
               {/* Professional Live Clock & Date */}
               <DesktopLiveClock isDark={isDark} />
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
-              <div className="flex items-center gap-1 sm:gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button 
                 onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
-                  "p-2 sm:p-3 rounded-xl sm:rounded-2xl transition-all active:scale-90 border",
+                  "p-2 sm:p-2.5 rounded-xl transition-all duration-200 active:scale-95 border",
                   privacyMode 
-                    ? "bg-brand-primary/10 border-brand-primary/20 text-brand-primary" 
-                    : "bg-white/5 border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
+                    ? "bg-brand-primary/15 border-brand-primary/30 text-brand-primary" 
+                    : isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.07]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                 )}
                 title={privacyMode ? "Desativar Modo Privado" : "Ativar Modo Privado"}
               >
-                {privacyMode ? <EyeOff className="w-4 h-4 sm:w-5 sm:h-5" /> : <Eye className="w-4 h-4 sm:w-5 sm:h-5" />}
+                {privacyMode ? <EyeOff className="w-4 h-4 sm:w-[18px] sm:h-[18px]" /> : <Eye className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />}
               </button>
 
               <div className="relative">
                 <button 
                   onClick={() => changeTab('Notificações')}
                   className={cn(
-                    "p-2 sm:p-3 hover:bg-brand-primary/10 rounded-xl sm:rounded-2xl transition-all active:scale-90 border border-transparent hover:border-brand-primary/20 relative group",
-                    activeTab === 'Notificações' ? "text-brand-primary bg-brand-primary/10 border-brand-primary/20" : "text-slate-400"
+                    "p-2 sm:p-2.5 rounded-xl transition-all duration-200 active:scale-95 border relative group",
+                    activeTab === 'Notificações'
+                      ? "text-brand-primary bg-brand-primary/15 border-brand-primary/30"
+                      : isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.07]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                   )}
                   title="Notificações"
                 >
-                  <Bell className={cn("w-4 h-4 sm:w-5 sm:h-5 transition-transform", activeTab === 'Notificações' && "rotate-12")} />
+                  <Bell className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
                   {notifications.length > 0 && (
-                    <span className="absolute top-2 right-2 w-2 h-2 bg-brand-danger rounded-full border-2 border-white dark:border-black animate-pulse" />
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-danger rounded-full ring-2 ring-black" />
                   )}
                 </button>
               </div>
             </div>
-          </div>
         </div>
       </header>
 
@@ -5896,7 +4803,6 @@ export default function App() {
                          <span className="text-brand-primary">
                            {activeSettingsSection === 'perfil' && 'Perfil'}
                            {activeSettingsSection === 'recebimentos' && 'Receber'}
-                           {activeSettingsSection === 'asaas' && 'Integração Asaas'}
                            {activeSettingsSection === 'regras' && 'Regras'}
                            {activeSettingsSection === 'mensagem' && 'Mensagem'}
                            {activeSettingsSection === 'aparencia' && 'Aparência'}
@@ -5989,7 +4895,6 @@ export default function App() {
                         clientAddress: '',
                         clientCpf: '',
                         clientEmail: '',
-                        asaasBillingType: 'UNDEFINED',
                         capital: '',
                         interestRate: '',
                         date: format(new Date(), 'yyyy-MM-dd'),
@@ -6017,7 +4922,6 @@ export default function App() {
                         clientAddress: '',
                         clientCpf: '',
                         clientEmail: '',
-                        asaasBillingType: 'UNDEFINED',
                         capital: '',
                         interestRate: '',
                         date: format(new Date(), 'yyyy-MM-dd'),
@@ -6036,29 +4940,6 @@ export default function App() {
 
             {activeTab === 'Clientes' && (
               <div className="flex flex-wrap gap-2 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = typeof window !== 'undefined' ? window.location.origin : '';
-                    if (url) {
-                      navigator.clipboard.writeText(url);
-                      setCopiedClientAppUrl(true);
-                      setTimeout(() => setCopiedClientAppUrl(false), 2500);
-                    }
-                  }}
-                  className={cn(
-                    "px-4 py-3 rounded-2xl font-black transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] border",
-                    copiedClientAppUrl
-                      ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                      : isDark
-                      ? "bg-white/5 text-slate-200 border-white/10 hover:border-brand-primary/40 hover:text-brand-primary"
-                      : "bg-white text-slate-800 border-slate-200 hover:border-brand-primary"
-                  )}
-                  title="Copiar link do aplicativo para o cliente acessar as cobranças"
-                >
-                  {copiedClientAppUrl ? <Check className="w-4 h-4" /> : <CreditCard className={cn("w-4 h-4", isDark ? "text-[#F5F5F7]" : "text-slate-900")} />}
-                  <span>{copiedClientAppUrl ? 'Link Copiado!' : 'App do Cliente'}</span>
-                </button>
                 <button
                   onClick={() => changeTab('Cadastro Online')}
                   className="bg-brand-primary text-slate-950 px-5 py-3 rounded-2xl font-black shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 transition-all flex items-center gap-2 text-[10px] uppercase tracking-[0.18em] hover:-translate-y-0.5 active:translate-y-1 hover:brightness-105 border border-brand-primary"
@@ -6087,16 +4968,18 @@ export default function App() {
                 className="p-0 sm:py-8 space-y-3.5 sm:space-y-10"
               >
                 {/* Welcome Header */}
-                <div className="space-y-0.5 mb-3 sm:mb-6">
-                  <h2 className={cn("text-base sm:text-xl font-black tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
-                    Olá, {(() => {
-                      const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
-                      return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
-                    })()}
-                  </h2>
-                  <p className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.25em] text-slate-500 leading-none">
-                    gerencie seus empréstimos
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3 sm:mb-6">
+                  <div className="space-y-1">
+                    <h2 className={cn("text-lg sm:text-2xl font-bold tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                      Olá, {(() => {
+                        const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
+                        return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+                      })()}
+                    </h2>
+                    <p className="text-[11px] sm:text-xs font-medium text-slate-500 tracking-wide">
+                      Visão executiva do portfólio e fluxo de capital
+                    </p>
+                  </div>
                 </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
@@ -6182,105 +5065,95 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 2xl:gap-8 mb-4 sm:mb-10">
-                {/* POSTER 1: VISÃO DE ATIVOS (GOLDEN MAJESTY) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 mb-4 sm:mb-8">
+                {/* CARD 1: VISÃO DE ATIVOS */}
                 <motion.div 
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5 }}
+                  transition={{ duration: 0.35 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
-                    isDark ? "bg-[#0d0e12] border-slate-800 hover:border-white/40" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-slate-400"
+                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    isDark
+                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
+                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
                   )}
-                  whileHover={{ y: -4 }}
                 >
-                  {/* Subtle Corner Accents */}
-                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
+                  <div className="absolute top-4 right-4 opacity-15 group-hover:opacity-30 transition-opacity">
                     <RealisticCoin className="w-5 h-5 sm:w-6 sm:h-6" />
                   </div>
 
-                  {/* Header Badge */}
-                  <div className="relative z-10 flex flex-col mb-3 sm:mb-6">
-                    <div className={cn("text-[8px] font-black uppercase tracking-[0.35em] mb-0.5 sm:mb-1", isDark ? "text-[#E5E5E5]" : "text-slate-600")}>REAL ASSETS & CAPITAL</div>
-                    <h3 className={cn("text-[11px] sm:text-[13px] font-black uppercase tracking-[0.2em] sm:tracking-[0.25em] flex items-center gap-2.5 sm:gap-3", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>
-                      <span className={cn("w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full", isDark ? "bg-[#F5F5F7] shadow-[0_0_8px_#FFFFFF]" : "bg-slate-900")} />
+                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
+                    <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
+                    <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                       Visão de Ativos
                     </h3>
                   </div>
 
-                  <div className="space-y-2.5 sm:space-y-6 relative z-10">
-                    <div className="flex justify-between items-end pb-2 sm:pb-3 border-b border-slate-100 dark:border-slate-800/60">
+                  <div className="space-y-3 sm:space-y-5 relative z-10">
+                    <div className={cn("flex justify-between items-end pb-2.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col">
-                         <span className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5 sm:mb-1">Base Ativa</span>
-                         <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">Clientes</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
+                         <span className="text-xs font-medium text-slate-500">Clientes</span>
                        </div>
                        {loading ? (
                          <div className="h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-black tracking-tighter tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
                        )}
                     </div>
-                    <div className="flex justify-between items-end pb-2 sm:pb-3 border-b border-slate-100 dark:border-slate-800/60">
+                    <div className={cn("flex justify-between items-end pb-2.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col">
-                         <span className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5 sm:mb-1">Capilaridade</span>
-                         <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">Contratos</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
+                         <span className="text-xs font-medium text-slate-500">Contratos</span>
                        </div>
                        {loading ? (
                          <div className="h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-black tracking-tighter tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
                        )}
                     </div>
                     <div className="flex justify-between items-end pb-0.5 sm:pb-1">
                        <div className="flex flex-col text-left">
-                         <span className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-0.5 sm:mb-1">Score de Risco</span>
-                         <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">Inadimplência</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
+                         <span className="text-xs font-medium text-slate-500">Inadimplência</span>
                        </div>
                        {loading ? (
                          <div className="h-6 w-16 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className="text-lg sm:text-2xl font-black tracking-tighter text-red-500 tabular-nums">
+                         <span className="text-lg sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums">
                            {((loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length / (loans.filter(l => l.status !== 'Pago' || l.capital > 0).length || 1)) * 100).toFixed(1)}%
                          </span>
                        )}
                     </div>
                   </div>
 
-                  {/* Sparkline Graphic */}
                   <AssetSparkline />
-
-                  {/* Aesthetic Footer Watermark */}
-                  <div className="hidden sm:block absolute bottom-2 right-4 text-[7px] font-black tracking-[0.3em] text-slate-400/20 uppercase pointer-events-none">
-                    SECURE LEDGER
-                  </div>
                 </motion.div>
 
-                {/* POSTER 2: ALERTA DE ATRASOS (ROYAL CRIMSON) */}
+                {/* CARD 2: ALERTA DE ATRASOS */}
                 <motion.div 
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, delay: 0.1 }}
+                  transition={{ duration: 0.35, delay: 0.06 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer", 
-                    isDark ? "bg-[#0d0e12] border-slate-800 hover:border-red-500/50" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-red-500/50"
+                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    isDark
+                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-red-500/35"
+                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-red-500/40"
                   )}
-                  whileHover={{ y: -4 }}
                 >
-                  {/* Subtle Stamp Overlay */}
-                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
-                    <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 text-red-500" />
+                  <div className="absolute top-4 right-4 opacity-20 group-hover:opacity-40 transition-opacity">
+                    <AlertTriangle className="w-5 h-5 text-red-500" />
                   </div>
 
-                  {/* Header Badge */}
-                  <div className="relative z-10 flex flex-col mb-3 sm:mb-6">
-                    <div className="text-[8px] font-black text-red-500 uppercase tracking-[0.35em] mb-0.5 sm:mb-1">CRITICAL RISK & AUDIT</div>
-                    <h3 className="text-[11px] sm:text-[13px] font-black uppercase tracking-[0.2em] sm:tracking-[0.25em] text-red-600 dark:text-red-400 flex items-center gap-2.5 sm:gap-3">
-                      <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-red-500 rounded-full shadow-[0_0_8px_#EF4444]" />
+                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
+                    <span className="text-[10px] font-semibold text-red-400 uppercase tracking-[0.18em] mb-1">Monitor de Risco</span>
+                    <h3 className="text-sm sm:text-base font-bold tracking-tight text-red-600 dark:text-red-400">
                       Alerta de Atrasos
                     </h3>
                   </div>
 
-                  <div className="space-y-2 sm:space-y-3 relative z-10 sm:max-h-[190px] sm:overflow-y-auto no-scrollbar sm:pr-1">
+                  <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
                     {loading ? (
                       Array.from({ length: 3 }).map((_, i) => (
                         <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
@@ -6298,66 +5171,63 @@ export default function App() {
                           .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
                           .slice(0, 3)
                           .map(loan => (
-                            <div key={`overdue-dash-${loan.id}`} className={cn(
-                              "flex items-center justify-between gap-2 p-2.5 sm:p-3.5 rounded-xl border border-slate-100 dark:border-slate-800/40 hover:bg-red-500/[0.03] transition-all",
-                              isDark ? "bg-red-500/[0.01]" : "bg-red-50/20"
-                            )}>
+                            <button
+                              type="button"
+                              key={`overdue-dash-${loan.id}`}
+                              onClick={() => setViewingClientLoans(loan.clientName)}
+                              className={cn(
+                                "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                isDark ? "bg-red-500/[0.03] border-white/[0.05] hover:bg-red-500/[0.07]" : "bg-red-50/40 border-red-100 hover:bg-red-50"
+                              )}
+                            >
                               <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs font-bold uppercase tracking-tight truncate", isDark ? "text-slate-200" : "text-slate-800")}>{loan.clientName}</span>
-                                <span className="text-[9px] text-red-500 font-bold tracking-wider mt-0.5 sm:mt-1">
-                                  ATRASO {Math.abs(getDaysDiff(loan.dueDate))} DIAS
+                                <span className={cn("text-xs font-semibold truncate", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
+                                <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
+                                  Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
                                 </span>
                               </div>
-                              <span className="text-xs sm:text-sm font-bold text-red-500 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                            </div>
+                              <span className="text-xs sm:text-sm font-bold text-red-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                            </button>
                           ))}
                         {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
-                          <div className="flex flex-col items-center justify-center py-3.5 sm:py-6 gap-2 sm:gap-3 text-center opacity-70">
-                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/15">
-                               <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-500" />
+                          <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
+                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
+                               <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
                              </div>
-                             <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-500">Portfólio em Conformidade</p>
+                             <p className="text-xs font-medium text-emerald-400">Portfólio em conformidade</p>
                           </div>
                         )}
                       </>
                     )}
                   </div>
 
-                  {/* Sparkline graphic inside */}
                   <OverdueSparkline />
-
-                  {/* Aesthetic Footer Watermark */}
-                  <div className="hidden sm:block absolute bottom-2 right-4 text-[7px] font-black tracking-[0.3em] text-slate-400/20 uppercase pointer-events-none">
-                    OVERDUE MONITOR
-                  </div>
                 </motion.div>
 
-                {/* POSTER 3: PRÓXIMAS LIQUIDAÇÕES (EMERALD JADE) */}
+                {/* CARD 3: PRÓXIMAS LIQUIDAÇÕES */}
                 <motion.div 
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, delay: 0.2 }}
+                  transition={{ duration: 0.35, delay: 0.12 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-8 rounded-[22px] sm:rounded-[32px] border transition-all duration-300 relative overflow-hidden group cursor-pointer md:col-span-2 xl:col-span-1", 
-                    isDark ? "bg-[#0d0e12] border-slate-800 hover:border-emerald-500/50" : "bg-white border-slate-200/80 shadow-md shadow-slate-100/40 hover:border-emerald-500/50"
+                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group md:col-span-2 xl:col-span-1", 
+                    isDark
+                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-emerald-500/35"
+                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-emerald-500/40"
                   )}
-                  whileHover={{ y: -4 }}
                 >
-                  {/* Subtle Stamp Overlay */}
-                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
-                    <Calendar className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500" />
+                  <div className="absolute top-4 right-4 opacity-20 group-hover:opacity-40 transition-opacity">
+                    <Calendar className="w-5 h-5 text-emerald-500" />
                   </div>
 
-                  {/* Header Badge */}
-                  <div className="relative z-10 flex flex-col mb-3 sm:mb-6">
-                    <div className="text-[8px] font-black text-emerald-500 uppercase tracking-[0.35em] mb-0.5 sm:mb-1">LIQUIDITY & MATURITY</div>
-                    <h3 className="text-[11px] sm:text-[13px] font-black uppercase tracking-[0.2em] sm:tracking-[0.25em] text-emerald-600 dark:text-emerald-400 flex items-center gap-2.5 sm:gap-3">
-                      <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-emerald-500 rounded-full shadow-[0_0_8px_#10B981]" />
+                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
+                    <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-[0.18em] mb-1">Liquidez & Vencimentos</span>
+                    <h3 className="text-sm sm:text-base font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
                       Próximas Liquidações
                     </h3>
                   </div>
 
-                  <div className="space-y-2 sm:space-y-3 relative z-10 sm:max-h-[190px] sm:overflow-y-auto no-scrollbar sm:pr-1">
+                  <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
                     {loading ? (
                       Array.from({ length: 3 }).map((_, i) => (
                         <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
@@ -6375,57 +5245,65 @@ export default function App() {
                           .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
                           .slice(0, 3)
                           .map(loan => (
-                            <div key={`upcoming-dash-${loan.id}`} className={cn(
-                              "flex items-center justify-between gap-2 p-2.5 sm:p-3.5 rounded-xl border border-slate-100 dark:border-slate-800/40 hover:bg-emerald-500/[0.03] transition-all",
-                              isDark ? "bg-emerald-500/[0.01]" : "bg-emerald-50/20"
-                            )}>
+                            <button
+                              type="button"
+                              key={`upcoming-dash-${loan.id}`}
+                              onClick={() => setViewingClientLoans(loan.clientName)}
+                              className={cn(
+                                "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                isDark ? "bg-emerald-500/[0.03] border-white/[0.05] hover:bg-emerald-500/[0.07]" : "bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50"
+                              )}
+                            >
                               <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs font-bold uppercase tracking-tight truncate", isDark ? "text-slate-200" : "text-slate-800")}>{loan.clientName}</span>
-                                <span className="text-[9px] text-slate-400 font-bold tracking-wider mt-0.5 sm:mt-1">
-                                  VENCE {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
+                                <span className={cn("text-xs font-semibold truncate", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
+                                <span className="text-[10px] text-slate-400 font-medium mt-0.5 tabular-nums">
+                                  Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                 </span>
                               </div>
                               <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-emerald-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                            </div>
+                            </button>
                           ))}
                         {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
-                          <div className="flex flex-col items-center justify-center py-3.5 sm:py-6 gap-2 sm:gap-3 text-center opacity-70">
-                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200/50 dark:border-white/10">
-                               <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-slate-500" />
+                          <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
+                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] flex items-center justify-center border border-slate-200/50 dark:border-white/[0.08]">
+                               <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400" />
                              </div>
-                             <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Sem Vencimentos Imediatos</p>
+                             <p className="text-xs font-medium text-slate-500">Sem vencimentos imediatos</p>
                           </div>
                         )}
                       </>
                     )}
                   </div>
 
-                  {/* Sparkline/Bar Graphic */}
                   <LiquidationBars />
-
-                  {/* Aesthetic Footer Watermark */}
-                  <div className="hidden sm:block absolute bottom-2 right-4 text-[7px] font-black tracking-[0.3em] text-slate-400/20 uppercase pointer-events-none">
-                    LIQUIDITY STATUS
-                  </div>
                 </motion.div>
               </div>
 
               <div className={cn(
-                "p-4 sm:p-10 rounded-[22px] sm:rounded-[40px] border transition-all relative overflow-hidden group mb-0 sm:mb-10", 
-                isDark ? "bg-white/[0.02] border-white/[0.05] hover:bg-white/[0.04]" : "bg-white border-slate-100 shadow-xl shadow-slate-200/50"
+                "p-4 sm:p-7 rounded-[22px] sm:rounded-[28px] border transition-all relative overflow-hidden mb-0 sm:mb-8", 
+                isDark
+                  ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
+                  : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
               )}>
-                  <div className="absolute -top-20 -left-20 w-80 h-80 bg-emerald-500/[0.03] rounded-full blur-3xl group-hover:bg-emerald-500/[0.05] transition-colors" />
-                  <div className="flex items-center justify-between mb-3.5 sm:mb-10 pb-2.5 sm:pb-4 border-b border-white/[0.03] relative z-10">
-                      <h3 className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.4em] text-slate-500 flex items-center gap-2.5 sm:gap-4">
-                        <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-emerald-500 rounded-full shadow-[0_0_10px_rgba(16,185,129,0.4)]" />
-                        Linha do Tempo
-                      </h3>
-                      <span className="text-[8px] font-bold text-slate-600 uppercase tracking-widest hidden sm:block">Últimas Operações</span>
+                  <div className={cn("flex items-center justify-between mb-4 sm:mb-6 pb-3 sm:pb-4 border-b relative z-10", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                      <div>
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 block mb-0.5">Histórico Recente</span>
+                        <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                          Linha do Tempo
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => changeTab('Transações')}
+                        className="text-[11px] font-semibold text-slate-400 hover:text-brand-primary transition-colors hidden sm:inline-flex items-center gap-1"
+                      >
+                        Ver todas <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                   </div>
-                  <div className="space-y-1.5 sm:space-y-2 relative z-10">
+                  <div className="space-y-1 relative z-10">
                       {loading ? (
                         Array.from({ length: 4 }).map((_, i) => (
-                          <div key={`timeline-ske-${i}`} className="flex justify-between items-center p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-500/5 animate-pulse">
+                          <div key={`timeline-ske-${i}`} className="flex justify-between items-center p-3 sm:p-3.5 rounded-xl bg-slate-500/5 animate-pulse">
                             <div className="space-y-2 w-1/2">
                               <div className="h-4 bg-slate-500/10 rounded w-2/3" />
                               <div className="h-3 bg-slate-500/10 rounded w-1/3" />
@@ -6436,24 +5314,38 @@ export default function App() {
                             </div>
                           </div>
                         ))
+                      ) : actions.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-slate-500 font-medium">
+                          Nenhuma movimentação registrada ainda.
+                        </div>
                       ) : (
                         actions.slice(0, 6).map((action) => (
                           <div key={action.id} className={cn(
-                            "flex items-center justify-between gap-3 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl transition-all group/item border border-transparent",
-                            isDark ? "hover:bg-white/[0.02] hover:border-white/[0.03]" : "hover:bg-slate-50 hover:border-slate-100"
+                            "flex items-center justify-between gap-3 p-2.5 sm:px-3.5 sm:py-3 rounded-xl transition-colors border border-transparent",
+                            isDark ? "hover:bg-white/[0.03] hover:border-white/[0.06]" : "hover:bg-slate-50 hover:border-slate-100"
                           )}>
                             <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className={cn(
+                                "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border",
+                                action.type === 'payment_received'
+                                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                                  : action.type === 'loan_deleted'
+                                  ? "bg-red-500/10 border-red-500/20 text-red-400"
+                                  : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
+                              )}>
+                                {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
+                                 action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
+                                 <FileText className="w-3.5 h-3.5" />}
+                              </div>
                               <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs sm:text-sm font-black uppercase tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
-                                <span className={cn("text-[10px] font-bold uppercase tracking-tight mt-0.5 truncate", isDark ? "text-slate-500" : "text-slate-400")}>{action.description}</span>
+                                <span className={cn("text-xs sm:text-sm font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
+                                <span className={cn("text-[11px] truncate", isDark ? "text-slate-400" : "text-slate-500")}>{action.description}</span>
                               </div>
                             </div>
                             <div className="text-right shrink-0">
-                              <span className="text-[10px] font-black text-slate-400 block mb-0.5 sm:mb-1 font-mono uppercase tracking-tighter">{safeFormatDate(action.date, 'dd/MM HH:mm')}</span>
-                              <div className="flex items-center justify-end gap-1 opacity-20">
-                                <div className="w-1 h-1 rounded-full bg-slate-500" />
-                                <div className="w-1 h-1 rounded-full bg-slate-500" />
-                              </div>
+                              <span className="text-[11px] font-medium text-slate-400 font-mono tabular-nums">
+                                {safeFormatDate(action.date, 'dd/MM · HH:mm')}
+                              </span>
                             </div>
                           </div>
                         ))
@@ -6635,7 +5527,6 @@ export default function App() {
                                         clientAddress: client.address || '',
                                         clientCpf: client.cpf || '',
                                         clientEmail: client.email || '',
-                                        asaasBillingType: 'UNDEFINED',
                                         capital: '',
                                         interestRate: '',
                                         date: format(new Date(), 'yyyy-MM-dd'),
@@ -6743,7 +5634,6 @@ export default function App() {
                                      clientAddress: client.address || '',
                                      clientCpf: client.cpf || '',
                                      clientEmail: client.email || '',
-                                     asaasBillingType: 'UNDEFINED',
                                      capital: '',
                                      interestRate: '',
                                      date: format(new Date(), 'yyyy-MM-dd'),
@@ -7906,22 +6796,12 @@ export default function App() {
                       {[
                         { id: 'perfil', title: 'Perfil', subtitle: 'Identidade e Branding', icon: <UserIcon className="w-5 h-5" /> },
                         { id: 'recebimentos', title: 'Financeiro', subtitle: 'PIX e Instituição', icon: <Wallet className="w-5 h-5" /> },
-                        {
-                          id: 'asaas',
-                          title: 'Integração Asaas',
-                          subtitle: 'API Key, Ambiente & Webhook',
-                          icon: <CreditCard className="w-5 h-5" />,
-                          badge: asaasServerStatus.configured ? 'Ativo' : 'Pendente',
-                          badgeOk: asaasServerStatus.configured
-                        },
                         { id: 'mensagem', title: 'Cobrança', subtitle: 'Template WhatsApp', icon: <MessageCircle className="w-5 h-5" /> },
                         { id: 'dados', title: 'Ecossistema', subtitle: 'Backup e Segurança', icon: <Database className="w-5 h-5" /> },
                       ].map((item) => (
                         <button
                           key={item.id}
                           onClick={() => {
-                            setAsaasConfigFeedback(null);
-                            setConfirmClearAsaasConfig(false);
                             setActiveSettingsSection(item.id as typeof activeSettingsSection);
                           }}
                           className="flex flex-col items-start gap-4 p-6 rounded-3xl transition-all border border-white/5 bg-white/[0.02] hover:bg-white/[0.04] hover:border-brand-primary/30 group relative"
@@ -7930,18 +6810,6 @@ export default function App() {
                             <div className="p-3 rounded-xl bg-white/5 text-slate-400 group-hover:text-brand-primary transition-colors">
                               {item.icon}
                             </div>
-                            {'badge' in item && item.badge && (
-                              <span
-                                className={cn(
-                                  'px-2.5 py-1 rounded-lg border text-[9px] font-black uppercase tracking-wider',
-                                  item.badgeOk
-                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                                    : 'bg-white/10 text-[#E5E5E5] border-white/25'
-                                )}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
                           </div>
                           <div className="text-left">
                             <h4 className="text-[10px] font-black uppercase tracking-widest text-white">{item.title}</h4>
@@ -8055,355 +6923,7 @@ export default function App() {
                                 ))}
                               </div>
                             </div>
-
-
-                            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-4">
-                              <div className="flex items-center justify-between gap-3">
-                                <div>
-                                  <h4 className="text-[10px] font-black uppercase tracking-widest text-[#F5F5F7]">
-                                    Integração Asaas (PIX &amp; Boleto)
-                                  </h4>
-                                  <p className="text-xs text-slate-400 mt-1">
-                                    {asaasServerStatus.configured
-                                      ? `Sua conta está conectada (${asaasServerStatus.environment === 'production' ? 'Produção' : 'Sandbox'}). Cobranças e portal do cliente utilizam a sua chave Asaas.`
-                                      : 'Configure sua própria API Key do Asaas em Ajustes > Integração Asaas para emitir PIX e boletos nesta conta.'}
-                                  </p>
-                                </div>
-                                <span
-                                  className={cn(
-                                    "px-2.5 py-1 rounded-lg border text-[10px] font-bold shrink-0",
-                                    asaasServerStatus.configured
-                                      ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                                      : "bg-white/10 text-[#E5E5E5] border-white/25"
-                                  )}
-                                >
-                                  {asaasServerStatus.configured ? 'Ativo' : 'Chave Pendente'}
-                                </span>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() => setActiveSettingsSection('asaas')}
-                                className="w-full py-2.5 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] font-black uppercase tracking-widest text-[#F5F5F7] flex items-center justify-center gap-2 transition-all"
-                              >
-                                <Settings2 className="w-3.5 h-3.5" />
-                                <span>Gerenciar Integração Asaas da Conta</span>
-                              </button>
-
-                              <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="min-w-0">
-                                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
-                                    Portal Exclusivo do Cliente
-                                  </span>
-                                  <p className="text-xs text-slate-400 mt-0.5 truncate">
-                                    Envie este link para o cliente acessar com o e-mail do contrato em &ldquo;1º Acesso (Cliente)&rdquo;.
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const url = typeof window !== 'undefined' ? window.location.origin : '';
-                                    if (url) {
-                                      navigator.clipboard.writeText(url);
-                                      setCopiedClientAppUrl(true);
-                                      setTimeout(() => setCopiedClientAppUrl(false), 2500);
-                                    }
-                                  }}
-                                  className="px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-black text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shrink-0 hover:bg-[#E5E5E5] transition-all"
-                                >
-                                  {copiedClientAppUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                                  {copiedClientAppUrl ? 'Link Copiado!' : 'Copiar Link do App'}
-                                </button>
-                              </div>
-                            </div>
                           </div>
-                        )}
-                        {activeSettingsSection === 'asaas' && (
-                          <form onSubmit={handleSaveUserAsaasConfig} className="space-y-6">
-                            {/* Account isolation & live status header */}
-                            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="space-y-1">
-                                  <h4 className="text-xs font-black uppercase tracking-widest text-[#F5F5F7] flex items-center gap-2">
-                                    <ShieldCheck className="w-4 h-4 text-[#F5F5F7]" />
-                                    Conta Asaas Exclusiva
-                                  </h4>
-                                  <p className="text-xs text-slate-400 leading-relaxed">
-                                    As credenciais salvas aqui pertencem exclusivamente ao seu usuário e são usadas nas cobranças dos seus contratos e no Portal do Cliente.
-                                  </p>
-                                </div>
-                                <span
-                                  className={cn(
-                                    'px-2.5 py-1 rounded-lg border text-[10px] font-bold shrink-0',
-                                    asaasServerStatus.configured
-                                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                                      : 'bg-white/10 text-[#E5E5E5] border-white/25'
-                                  )}
-                                >
-                                  {asaasServerStatus.configured
-                                    ? asaasServerStatus.environment === 'production'
-                                      ? 'Produção Ativa'
-                                      : 'Sandbox Ativo'
-                                    : 'Não Configurado'}
-                                </span>
-                              </div>
-
-                              {userAsaasConfig?.configured && userAsaasConfig.apiKeyMasked && (
-                                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-slate-400">
-                                  <span>
-                                    Chave atual:{' '}
-                                    <code className="font-mono text-slate-200 bg-black/40 px-2 py-0.5 rounded-md">
-                                      {userAsaasConfig.apiKeyMasked}
-                                    </code>
-                                  </span>
-                                  {userAsaasConfig.lastTestedAt && (
-                                    <span
-                                      className={cn(
-                                        'font-semibold',
-                                        userAsaasConfig.lastTestOk ? 'text-emerald-400' : 'text-rose-400'
-                                      )}
-                                    >
-                                      {userAsaasConfig.lastTestOk ? 'Conexão validada' : 'Falha no último teste'}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-
-                            {!asaasServerStatus.configured && (
-                              <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/15 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
-                                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#F5F5F7]" />
-                                <div>
-                                  <p className="font-bold text-white">Chave Asaas ainda não cadastrada</p>
-                                  <p className="text-slate-400 mt-0.5">
-                                    Insira sua API Key do Asaas abaixo e clique em Salvar Configuração para habilitar cobranças PIX/Boleto e o checkout automático do Portal do Cliente.
-                                  </p>
-                                </div>
-                              </div>
-                            )}
-
-                            {/* Environment Selector */}
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 block">
-                                Ambiente Asaas
-                              </label>
-                              <div className="grid grid-cols-2 gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => setAsaasEnvInput('sandbox')}
-                                  className={cn(
-                                    'p-3.5 rounded-2xl border text-left transition-all',
-                                    asaasEnvInput === 'sandbox'
-                                      ? 'bg-white/10 border-[#F5F5F7] text-white'
-                                      : 'bg-white/[0.02] border-white/10 text-slate-400 hover:border-white/25'
-                                  )}
-                                >
-                                  <span className="text-xs font-black uppercase tracking-wider block">Sandbox</span>
-                                  <span className="text-[10px] text-slate-400 block mt-0.5">Ambiente de testes</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setAsaasEnvInput('production')}
-                                  className={cn(
-                                    'p-3.5 rounded-2xl border text-left transition-all',
-                                    asaasEnvInput === 'production'
-                                      ? 'bg-white/10 border-[#F5F5F7] text-white'
-                                      : 'bg-white/[0.02] border-white/10 text-slate-400 hover:border-white/25'
-                                  )}
-                                >
-                                  <span className="text-xs font-black uppercase tracking-wider block">Produção</span>
-                                  <span className="text-[10px] text-slate-400 block mt-0.5">Cobranças reais PIX/Boleto</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Asaas API Key */}
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 block">
-                                API Key do Asaas {userAsaasConfig?.configured && userAsaasConfig.source === 'user' ? '(Opcional para manter atual)' : ''}
-                              </label>
-                              <div className="relative">
-                                <input
-                                  type={showAsaasApiKey ? 'text' : 'password'}
-                                  value={asaasApiKeyInput}
-                                  onChange={(e) => setAsaasApiKeyInput(e.target.value)}
-                                  autoComplete="off"
-                                  spellCheck={false}
-                                  placeholder={
-                                    userAsaasConfig?.configured && userAsaasConfig.source === 'user'
-                                      ? `Chave salva (${userAsaasConfig.apiKeyMasked}) · Cole nova chave para substituir`
-                                      : '$aact_... (cole sua API Key do painel Asaas)'
-                                  }
-                                  className="w-full bg-white/5 border border-white/10 rounded-2xl pl-5 pr-12 py-4 text-xs font-mono text-white focus:border-[#F5F5F7] focus:outline-none transition-all placeholder:text-slate-600"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setShowAsaasApiKey((v) => !v)}
-                                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-xl text-slate-400 hover:text-white transition-colors"
-                                  aria-label={showAsaasApiKey ? 'Ocultar API Key' : 'Mostrar API Key'}
-                                >
-                                  {showAsaasApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Webhook Token */}
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between gap-2 ml-1">
-                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                                  Webhook Token (Segurança)
-                                </label>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const bytes = new Uint8Array(16);
-                                    crypto.getRandomValues(bytes);
-                                    const token =
-                                      'nxwh_' +
-                                      Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-                                    setAsaasWebhookTokenInput(token);
-                                    setShowAsaasWebhookToken(true);
-                                  }}
-                                  className="text-[10px] font-bold text-[#F5F5F7] hover:underline flex items-center gap-1"
-                                >
-                                  <KeyRound className="w-3 h-3" />
-                                  Gerar Token
-                                </button>
-                              </div>
-                              <div className="relative">
-                                <input
-                                  type={showAsaasWebhookToken ? 'text' : 'password'}
-                                  value={asaasWebhookTokenInput}
-                                  onChange={(e) => setAsaasWebhookTokenInput(e.target.value)}
-                                  autoComplete="off"
-                                  spellCheck={false}
-                                  placeholder={
-                                    userAsaasConfig?.hasWebhookToken
-                                      ? `Token configurado (${userAsaasConfig.webhookTokenMasked}) · Cole para substituir`
-                                      : 'Opcional · Defina um token para validar webhooks no Asaas'
-                                  }
-                                  className="w-full bg-white/5 border border-white/10 rounded-2xl pl-5 pr-12 py-4 text-xs font-mono text-white focus:border-[#F5F5F7] focus:outline-none transition-all placeholder:text-slate-600"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setShowAsaasWebhookToken((v) => !v)}
-                                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-xl text-slate-400 hover:text-white transition-colors"
-                                  aria-label={showAsaasWebhookToken ? 'Ocultar Token' : 'Mostrar Token'}
-                                >
-                                  {showAsaasWebhookToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Dedicated Webhook URL */}
-                            <div className="space-y-2">
-                              <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 block">
-                                Sua URL Exclusiva de Webhook (Cole no Painel do Asaas)
-                              </label>
-                              <div className="flex gap-2">
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={
-                                    userAsaasConfig?.webhookUrl ||
-                                    (typeof window !== 'undefined' && user
-                                      ? `${window.location.origin}/api/asaas/webhook/${user.uid}`
-                                      : '')
-                                  }
-                                  className="flex-1 bg-black/40 border border-white/10 rounded-2xl px-4 py-3.5 text-[11px] font-mono text-slate-300 outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const urlToCopy =
-                                      userAsaasConfig?.webhookUrl ||
-                                      (typeof window !== 'undefined' && user
-                                        ? `${window.location.origin}/api/asaas/webhook/${user.uid}`
-                                        : '');
-                                    if (!urlToCopy) return;
-                                    navigator.clipboard.writeText(urlToCopy);
-                                    setCopiedAsaasWebhookUrl(true);
-                                    setTimeout(() => setCopiedAsaasWebhookUrl(false), 2500);
-                                  }}
-                                  className="px-4 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-[10px] font-black uppercase tracking-wider text-white flex items-center gap-1.5 shrink-0 transition-all"
-                                >
-                                  {copiedAsaasWebhookUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                                  <span>{copiedAsaasWebhookUrl ? 'Copiado' : 'Copiar'}</span>
-                                </button>
-                              </div>
-                              <p className="text-[10px] text-slate-500 ml-1 leading-relaxed">
-                                No Asaas, acesse <strong className="text-slate-300">Integrações &gt; Webhooks</strong> e cadastre esta URL com o mesmo token acima (cabeçalho <code className="text-slate-300">asaas-access-token</code>) para dar baixa automática em pagamentos PIX.
-                              </p>
-                            </div>
-
-                            {asaasConfigFeedback && (
-                              <div
-                                className={cn(
-                                  'p-4 rounded-2xl border text-xs font-semibold flex items-start gap-2.5',
-                                  asaasConfigFeedback.type === 'success'
-                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                                )}
-                              >
-                                {asaasConfigFeedback.type === 'success' ? (
-                                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                                ) : (
-                                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                                )}
-                                <span>{asaasConfigFeedback.text}</span>
-                              </div>
-                            )}
-
-                            {/* Action Buttons */}
-                            <div className="space-y-3 pt-2">
-                              <button
-                                type="submit"
-                                disabled={isSavingAsaasConfig || isTestingAsaasConfig || isClearingAsaasConfig}
-                                className="w-full py-4 bg-brand-primary text-black rounded-2xl font-black text-[10px] uppercase tracking-[0.25em] hover:brightness-110 active:scale-[0.99] transition-all shadow-lg shadow-brand-primary/20 disabled:opacity-50"
-                              >
-                                {isSavingAsaasConfig ? 'Salvando Configuração...' : 'Salvar Configuração Asaas'}
-                              </button>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <button
-                                  type="button"
-                                  disabled={isSavingAsaasConfig || isTestingAsaasConfig || isClearingAsaasConfig}
-                                  onClick={handleTestUserAsaasConfig}
-                                  className="py-3.5 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] font-black uppercase tracking-widest text-white flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                                >
-                                  <RefreshCw className={cn('w-3.5 h-3.5', isTestingAsaasConfig && 'animate-spin')} />
-                                  <span>{isTestingAsaasConfig ? 'Testando...' : 'Testar Conexão'}</span>
-                                </button>
-
-                                {confirmClearAsaasConfig ? (
-                                  <button
-                                    type="button"
-                                    disabled={isClearingAsaasConfig}
-                                    onClick={handleClearUserAsaasConfig}
-                                    className="py-3.5 px-4 rounded-2xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[10px] font-black uppercase tracking-widest text-rose-300 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>{isClearingAsaasConfig ? 'Removendo...' : 'Confirmar Remoção'}</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      isSavingAsaasConfig ||
-                                      isTestingAsaasConfig ||
-                                      isClearingAsaasConfig ||
-                                      userAsaasConfig?.source !== 'user'
-                                    }
-                                    onClick={() => setConfirmClearAsaasConfig(true)}
-                                    className="py-3.5 px-4 rounded-2xl bg-white/[0.03] hover:bg-rose-500/10 border border-white/10 hover:border-rose-500/30 text-[10px] font-black uppercase tracking-widest text-slate-300 hover:text-rose-300 flex items-center justify-center gap-2 transition-all disabled:opacity-40"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Limpar Configuração</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </form>
                         )}
 
                         {activeSettingsSection === 'mensagem' && (
@@ -8560,29 +7080,19 @@ export default function App() {
                           </div>
                         )}
 
-                        {activeSettingsSection === 'asaas' ? (
-                          <button
-                            type="button"
-                            onClick={() => setActiveSettingsSection('menu')}
-                            className="w-full mt-4 py-4 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 rounded-2xl font-black text-[10px] uppercase tracking-[0.25em] transition-all"
-                          >
-                            Voltar aos Ajustes
-                          </button>
-                        ) : (
-                          <button 
-                            onClick={() => {
-                              if (activeSettingsSection === 'perfil' || activeSettingsSection === 'recebimentos') {
-                                handleSaveProfile();
-                              } else if (activeSettingsSection === 'regras' || activeSettingsSection === 'mensagem' || activeSettingsSection === 'aparencia') {
-                                handleSaveSystemSettings(systemSettings);
-                              }
-                              setActiveSettingsSection('menu');
-                            }}
-                            className="w-full mt-8 py-5 bg-brand-primary text-black rounded-2xl font-black text-[10px] uppercase tracking-[0.3em] hover:brightness-110 active:scale-[0.98] transition-all shadow-lg shadow-brand-primary/20"
-                          >
-                            Salvar Alterações e Voltar
-                          </button>
-                        )}
+                        <button 
+                          onClick={() => {
+                            if (activeSettingsSection === 'perfil' || activeSettingsSection === 'recebimentos') {
+                              handleSaveProfile();
+                            } else if (activeSettingsSection === 'regras' || activeSettingsSection === 'mensagem' || activeSettingsSection === 'aparencia') {
+                              handleSaveSystemSettings(systemSettings);
+                            }
+                            setActiveSettingsSection('menu');
+                          }}
+                          className="w-full mt-8 py-5 bg-brand-primary text-black rounded-2xl font-black text-[10px] uppercase tracking-[0.3em] hover:brightness-110 active:scale-[0.98] transition-all shadow-lg shadow-brand-primary/20"
+                        >
+                          Salvar Alterações e Voltar
+                        </button>
                       </div>
                     </motion.div>
                   )}
@@ -8736,28 +7246,28 @@ export default function App() {
                   <div className="hidden lg:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="bg-white/[0.01] border-b border-white/[0.03]">
-                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Cliente</th>
+                        <tr className={cn("border-b", isDark ? "bg-white/[0.025] border-white/[0.06]" : "bg-slate-50/90 border-slate-200/80")}>
+                          <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Cliente</th>
                           {activeTab === 'Agendados' ? (
                             <>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Agendado</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Data para Efetuar</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Valor Agendado</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Data para Efetuar</th>
                             </>
                           ) : activeTab === 'Quitados' ? (
                             <>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Pago</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Data</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Valor Pago</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Data</th>
                             </>
                           ) : (
                             <>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Valor Original</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Vencimento</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Juros</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Total</th>
-                              <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Status</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Valor Original</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Vencimento</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Juros</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Total</th>
+                              <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">Status</th>
                             </>
                           )}
-                          <th className="px-4 xl:px-6 py-4 xl:py-5 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] text-right">Ações</th>
+                          <th className="px-4 xl:px-6 py-3.5 text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em] text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.05]">
@@ -8812,8 +7322,8 @@ export default function App() {
                           filteredLoans.map((loan) => (
                             <tr key={loan.id} className={cn(
                               "group transition-colors relative", 
-                              isDark ? "hover:bg-white/[0.01]" : "hover:bg-slate-50",
-                              isOverdue(loan) && (isDark ? "bg-brand-danger/[0.03]" : "bg-brand-danger/[0.01]")
+                              isDark ? "hover:bg-white/[0.025]" : "hover:bg-slate-50/80",
+                              isOverdue(loan) && (isDark ? "bg-brand-danger/[0.03]" : "bg-brand-danger/[0.015]")
                             )}>
                               <td className="px-4 xl:px-6 py-4">
                                 {activeTab === 'Quitados' ? (
@@ -8830,19 +7340,6 @@ export default function App() {
                                       {loan.clientName}
                                     </button>
                                     {loan.clientPhone && <div className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">{loan.clientPhone}</div>}
-                                    {loan.asaasChargeId && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setAsaasModalLoan(loan)}
-                                        className={cn(
-                                          "mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-bold transition-all hover:brightness-110",
-                                          getAsaasStatusMeta(loan.asaasStatus).badgeClass
-                                        )}
-                                      >
-                                        <CreditCard className="w-2.5 h-2.5" />
-                                        {getAsaasStatusMeta(loan.asaasStatus).label}
-                                      </button>
-                                    )}
                                   </>
                                 )}
                               </td>
@@ -8949,47 +7446,6 @@ export default function App() {
                                   )}
                                   {loan.status !== 'Agendado' && (
                                     <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCopyClientAppLink(loan)}
-                                        className={cn(
-                                          "flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[9px] font-black uppercase tracking-wider transition-all active:scale-95 whitespace-nowrap",
-                                          copiedClientAppLoanId === loan.id
-                                            ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                                            : "bg-white/10 text-[#F5F5F7] border-white/20 hover:bg-[#F5F5F7] hover:text-black"
-                                        )}
-                                        title="Copiar link exclusivo do aplicativo do cliente para envio via WhatsApp"
-                                      >
-                                        {copiedClientAppLoanId === loan.id ? (
-                                          <Check className="w-3.5 h-3.5 shrink-0" />
-                                        ) : (
-                                          <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                                        )}
-                                        <span className="hidden 2xl:inline">{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
-                                        <span className="2xl:hidden">{copiedClientAppLoanId === loan.id ? 'Copiado!' : 'App Cliente'}</span>
-                                      </button>
-                                      <button
-                                        onClick={() => setAsaasModalLoan(loan)}
-                                        className={cn(
-                                          "p-2 rounded-xl border transition-all active:scale-95",
-                                          loan.asaasChargeId
-                                            ? "bg-white/15 text-[#F5F5F7] border-white/30 hover:bg-[#F5F5F7] hover:text-black"
-                                            : "bg-white/5 text-slate-400 border-white/10 hover:bg-white/15 hover:text-[#F5F5F7]"
-                                        )}
-                                        title={loan.asaasChargeId ? "Ver Cobrança Asaas (Pix/Boleto)" : "Gerar Cobrança Asaas"}
-                                      >
-                                        <CreditCard className="w-4 h-4" />
-                                      </button>
-                                      {loan.asaasChargeId && (
-                                        <button
-                                          onClick={() => handleQuickSyncAsaas(loan)}
-                                          disabled={syncingAsaasId === loan.id}
-                                          className="p-2 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white rounded-xl border border-white/10 transition-all disabled:opacity-50"
-                                          title="Sincronizar Status Asaas"
-                                        >
-                                          <RefreshCw className={cn("w-4 h-4", syncingAsaasId === loan.id && "animate-spin")} />
-                                        </button>
-                                      )}
                                       <button 
                                         onClick={() => setViewingContract([loan])}
                                         className="p-2 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white rounded-xl border border-emerald-500/20"
@@ -9125,23 +7581,6 @@ export default function App() {
                                   <span>Amortizar</span>
                                 </button>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyClientAppLink(loan)}
-                                className={cn(
-                                  "w-full flex items-center justify-center gap-2 py-3 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
-                                  copiedClientAppLoanId === loan.id
-                                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                                    : "bg-white/10 text-[#F5F5F7] border-white/15 hover:bg-[#F5F5F7] hover:text-black"
-                                )}
-                              >
-                                {copiedClientAppLoanId === loan.id ? (
-                                  <Check className="w-4 h-4" />
-                                ) : (
-                                  <Smartphone className="w-4 h-4" />
-                                )}
-                                <span>{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
-                              </button>
                             </>
                           ) : (
                             <>
@@ -9154,19 +7593,6 @@ export default function App() {
                                 {loan.clientName}
                               </button>
                               <p className="text-slate-500 text-[10px] font-medium mt-1 uppercase tracking-widest">{loan.clientPhone || 'Sem Telefone'}</p>
-                              {loan.asaasChargeId && (
-                                <button
-                                  type="button"
-                                  onClick={() => setAsaasModalLoan(loan)}
-                                  className={cn(
-                                    "mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-bold transition-all active:scale-95",
-                                    getAsaasStatusMeta(loan.asaasStatus).badgeClass
-                                  )}
-                                >
-                                  <CreditCard className="w-2.5 h-2.5" />
-                                  {getAsaasStatusMeta(loan.asaasStatus).label}
-                                </button>
-                              )}
                             </div>
                             <StatusBadge status={isOverdue(loan) ? 'Atrasado' : loan.status} isDark={isDark} />
                           </div>
@@ -9253,18 +7679,6 @@ export default function App() {
                               )}
                               {loan.status !== 'Agendado' && (
                                 <>
-                                  <button
-                                    onClick={() => setAsaasModalLoan(loan)}
-                                    className={cn(
-                                      "p-2.5 sm:p-3.5 rounded-xl border active:scale-95 transition-all shrink-0",
-                                      loan.asaasChargeId
-                                        ? "bg-white/15 text-[#F5F5F7] border-white/30"
-                                        : "bg-white/5 text-slate-300 border-white/10"
-                                    )}
-                                    title={loan.asaasChargeId ? "Ver Cobrança Asaas" : "Gerar Cobrança Asaas"}
-                                  >
-                                    <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
-                                  </button>
                                   <button 
                                     onClick={() => setViewingContract([loan])}
                                     className="p-2.5 sm:p-3.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all shrink-0"
@@ -9304,25 +7718,6 @@ export default function App() {
                                   )}
                                 </button>
                           </div>
-                          {loan.status !== 'Agendado' && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyClientAppLink(loan)}
-                              className={cn(
-                                "w-full flex items-center justify-center gap-2 py-3 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all active:scale-95",
-                                copiedClientAppLoanId === loan.id
-                                  ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                                  : "bg-white/10 text-[#F5F5F7] border-white/15 hover:bg-[#F5F5F7] hover:text-black"
-                              )}
-                            >
-                              {copiedClientAppLoanId === loan.id ? (
-                                <Check className="w-4 h-4" />
-                              ) : (
-                                <Smartphone className="w-4 h-4" />
-                              )}
-                              <span>{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
-                            </button>
-                          )}
                             </>
                           )}
                         </div>
@@ -9367,7 +7762,6 @@ export default function App() {
                       clientAddress: '',
                       clientCpf: '',
                       clientEmail: '',
-                      asaasBillingType: 'UNDEFINED',
                       capital: '',
                       interestRate: '',
                       date: format(new Date(), 'yyyy-MM-dd'),
@@ -9436,7 +7830,7 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">CPF do Cliente (Asaas)</label>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">CPF do Cliente</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -9448,7 +7842,7 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">E-mail do Cliente (Portal &amp; Asaas)</label>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">E-mail do Cliente (Portal)</label>
                     <input
                       type="email"
                       placeholder="cliente@email.com"
@@ -9555,37 +7949,6 @@ export default function App() {
                         value={newLoan.dueDate || ""}
                         onChange={(e) => setNewLoan({...newLoan, dueDate: e.target.value})}
                       />
-                    </div>
-                  )}
-                  {!editingLoanId && newLoan.status !== 'Agendado' && (
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Cobrança Asaas Automática</label>
-                      <select
-                        className="w-full glass-input py-3 sm:py-4 bg-[#14161c] text-white"
-                        value={newLoan.asaasBillingType}
-                        onChange={(e) => setNewLoan({...newLoan, asaasBillingType: e.target.value as AsaasBillingType | 'NONE'})}
-                      >
-                        <option value="UNDEFINED">Pix e Boleto (Gerar Automático)</option>
-                        <option value="PIX">Somente PIX (Gerar Automático)</option>
-                        <option value="BOLETO">Somente Boleto (Gerar Automático)</option>
-                        <option value="NONE">Não gerar cobrança agora</option>
-                      </select>
-                      {!asaasServerStatus.configured && newLoan.asaasBillingType !== 'NONE' && (
-                        <p className="text-[11px] text-slate-400 px-1 leading-relaxed">
-                          Sua chave Asaas ainda não está cadastrada. O empréstimo será salvo normalmente e você poderá ativar o Asaas em{' '}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAdding(false);
-                              changeTab('Configurações');
-                              setActiveSettingsSection('asaas');
-                            }}
-                            className="text-[#F5F5F7] font-bold underline"
-                          >
-                            Ajustes &gt; Integração Asaas
-                          </button>.
-                        </p>
-                      )}
                     </div>
                   )}
                 </div>
@@ -9903,28 +8266,9 @@ export default function App() {
                   >
                     {/* Loan Summary Section */}
                     <div className="glass-card p-6 bg-white/[0.02] border-white/[0.05] space-y-4">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <div className="w-1 h-4 bg-brand-primary rounded-full shadow-[0_0_8px_rgba(255,255,255,0.4)]" />
-                          <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Resumo do Empréstimo</h3>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyClientAppLink(payingLoan)}
-                          className={cn(
-                            "flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[9px] font-black uppercase tracking-wider transition-all active:scale-95",
-                            copiedClientAppLoanId === payingLoan.id
-                              ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                              : "bg-white/10 text-[#F5F5F7] border-white/20 hover:bg-[#F5F5F7] hover:text-black"
-                          )}
-                        >
-                          {copiedClientAppLoanId === payingLoan.id ? (
-                            <Check className="w-3 h-3" />
-                          ) : (
-                            <Smartphone className="w-3 h-3" />
-                          )}
-                          <span>{copiedClientAppLoanId === payingLoan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
-                        </button>
+                      <div className="flex items-center gap-2 mb-2">
+                        <div className="w-1 h-4 bg-brand-primary rounded-full shadow-[0_0_8px_rgba(255,255,255,0.4)]" />
+                        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Resumo do Empréstimo</h3>
                       </div>
                       
                       <div className="grid grid-cols-2 gap-4">
@@ -10159,7 +8503,6 @@ export default function App() {
                         clientAddress: clientMatch?.address || '',
                         clientCpf: clientMatch?.cpf || '',
                         clientEmail: clientMatch?.email || '',
-                        asaasBillingType: 'UNDEFINED',
                         capital: '',
                         interestRate: '',
                         date: format(new Date(), 'yyyy-MM-dd'),
@@ -10263,24 +8606,6 @@ export default function App() {
                           </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleCopyClientAppLink(loan)}
-                                className={cn(
-                                  "flex items-center gap-1.5 px-2.5 py-2 rounded-xl transition-all active:scale-95 border text-[9px] font-black uppercase tracking-wider whitespace-nowrap",
-                                  copiedClientAppLoanId === loan.id
-                                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                                    : "bg-white/10 text-[#F5F5F7] border-white/20 hover:bg-[#F5F5F7] hover:text-black"
-                                )}
-                                title="Copiar link exclusivo do aplicativo do cliente para envio via WhatsApp"
-                              >
-                                {copiedClientAppLoanId === loan.id ? (
-                                  <Check className="w-3.5 h-3.5 shrink-0" />
-                                ) : (
-                                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                                )}
-                                <span>{copiedClientAppLoanId === loan.id ? 'Link Copiado!' : 'Copiar Link do App do Cliente'}</span>
-                              </button>
                               <button 
                                 onClick={() => {
                                   setViewingClientLoans(null);
@@ -10291,21 +8616,6 @@ export default function App() {
                                 title="Pagamento"
                               >
                                 <DollarSign className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setViewingClientLoans(null);
-                                  setAsaasModalLoan(loan);
-                                }}
-                                className={cn(
-                                  "p-2 rounded-xl transition-all active:scale-95 border",
-                                  loan.asaasChargeId
-                                    ? "bg-white/15 text-[#F5F5F7] border-white/30 hover:bg-[#F5F5F7] hover:text-black"
-                                    : "bg-white/5 text-slate-400 border-white/10 hover:bg-white/15 hover:text-[#F5F5F7]"
-                                )}
-                                title={loan.asaasChargeId ? "Ver Cobrança Asaas (Pix/Boleto)" : "Gerar Cobrança Asaas"}
-                              >
-                                <CreditCard className="w-4 h-4" />
                               </button>
                               {loan.status !== 'Pago' && (
                                  <button 
@@ -10611,7 +8921,7 @@ export default function App() {
                         )}
                       </div>
                       <div className={cn("p-4 rounded-2xl border", isDark ? "bg-white/5 border-white/5" : "bg-white border-slate-100 shadow-sm")}>
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">E-mail (Portal do Cliente &amp; Asaas)</span>
+                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">E-mail (Portal do Cliente)</span>
                         {isEditingDetail ? (
                           <input 
                             type="email"
@@ -10728,7 +9038,6 @@ export default function App() {
                           clientAddress: viewingClientDetail.address || '',
                           clientCpf: viewingClientDetail.cpf || '',
                           clientEmail: viewingClientDetail.email || '',
-                          asaasBillingType: 'UNDEFINED',
                           capital: '',
                           interestRate: '',
                           date: format(new Date(), 'yyyy-MM-dd'),
@@ -11368,81 +9677,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Modal de Confirmação de PIX */}
-      {asaasModalLoan && (
-        <AsaasChargeModal
-          loan={asaasModalLoan}
-          isDark={isDark}
-          canGenerate={true}
-          asaasConfigured={asaasServerStatus.configured}
-          onOpenAsaasSettings={() => {
-            setAsaasModalLoan(null);
-            changeTab('Configurações');
-            setActiveSettingsSection('asaas');
-          }}
-          onClose={() => setAsaasModalLoan(null)}
-          onChargeUpdated={handleAttachAsaasCharge}
-        />
-      )}
-
-      {/* Toast flutuante para envio direto do Link Exclusivo do App do Cliente via WhatsApp */}
-      {clientAppShareToast && (
-        <div className="fixed bottom-[calc(132px+env(safe-area-inset-bottom))] lg:bottom-6 right-4 sm:right-6 z-[180] w-[calc(100vw-2rem)] sm:w-96 rounded-[24px] bg-[#0B0B0D]/95 border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl p-4 sm:p-5 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-white uppercase tracking-wider truncate">
-                  Link do App do Cliente copiado!
-                </p>
-                <p className="text-[11px] text-slate-400 truncate">
-                  Contrato exclusivo de {clientAppShareToast.clientName}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setClientAppShareToast(null)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-white hover:bg-white/10 transition-colors"
-              title="Fechar"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-[10px] font-mono text-slate-300 truncate">
-            {clientAppShareToast.url}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <a
-              href={buildWhatsAppPortalShareHref(
-                clientAppShareToast.clientName,
-                clientAppShareToast.clientPhone,
-                clientAppShareToast.url
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-[10px] font-black uppercase tracking-widest transition-all active:scale-95"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Enviar via WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(clientAppShareToast.url).catch(() => {});
-              }}
-              className="px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[10px] font-black uppercase tracking-widest border border-white/10 transition-all"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
       </div>
 
       {/* Floating Action Button - Mobile */}
@@ -11489,7 +9723,6 @@ export default function App() {
                           clientAddress: '',
                           clientCpf: '',
                           clientEmail: '',
-                          asaasBillingType: 'UNDEFINED',
                           capital: '',
                           interestRate: '',
                           date: format(new Date(), 'yyyy-MM-dd'),
@@ -11511,8 +9744,8 @@ export default function App() {
                   {/* Option 2: Novo Empréstimo */}
                   <div className="flex items-center gap-2.5">
                     <span className={cn(
-                      "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-lg border",
-                      isDark ? "bg-[#0f0f0f] text-white border-white/10" : "bg-white text-slate-800 border-slate-100"
+                      "px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-wider shadow-lg border",
+                      isDark ? "bg-[#111318] text-white border-white/[0.08]" : "bg-white text-slate-800 border-slate-200/80"
                     )}>
                       Novo Empréstimo
                     </span>
@@ -11525,7 +9758,6 @@ export default function App() {
                           clientAddress: '',
                           clientCpf: '',
                           clientEmail: '',
-                          asaasBillingType: 'UNDEFINED',
                           capital: '',
                           interestRate: '',
                           date: format(new Date(), 'yyyy-MM-dd'),
@@ -11570,7 +9802,7 @@ export default function App() {
       {/* Bottom Navigation - Mobile only */}
       <div className={cn(
         "fixed bottom-0 left-0 right-0 lg:hidden z-[90] border-t backdrop-blur-xl transition-colors pb-[env(safe-area-inset-bottom)] px-1.5 overflow-hidden",
-        isDark ? "bg-black/92 border-white/10" : "bg-white/92 border-slate-200"
+        isDark ? "bg-[#07080A]/92 border-white/[0.08]" : "bg-white/94 border-slate-200/90"
       )}>
         <div className="grid grid-cols-6 gap-0.5 items-center h-[60px] w-full max-w-full">
           {menuItems.slice(0, 5).map((item) => {
@@ -11595,19 +9827,9 @@ export default function App() {
                 <div 
                   className={cn(
                     "p-1.5 rounded-xl transition-colors relative overflow-visible shrink-0",
-                    isActive ? "shadow-md" : ""
+                    isActive ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
                   )}
-                  style={isActive ? {
-                    background: 'linear-gradient(135deg, #FFFFFF 0%, #E5E5E5 55%, #D4D4D8 100%)',
-                    border: '1px solid #FFFFFF',
-                    boxShadow: '0 4px 12px rgba(255, 255, 255, 0.25)',
-                  } : undefined}
                 >
-                  {isActive && (
-                    <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-                      <CurvedDarkLuxuryBanknote />
-                    </div>
-                  )}
                   <Icon className={cn("w-4 h-4 relative z-10", isActive ? "text-black" : "text-slate-400")} />
                   {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
                     <span className="absolute -top-1.5 -right-2 z-20 px-1 py-0.5 rounded-full bg-brand-primary text-black text-[8px] font-black leading-none border border-black/20">
@@ -11631,17 +9853,9 @@ export default function App() {
             <div 
               className={cn(
                 "p-1.5 rounded-xl transition-colors relative overflow-hidden shrink-0",
-                activeTab === 'Configurações' ? "shadow-md" : ""
+                activeTab === 'Configurações' ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
               )}
-              style={activeTab === 'Configurações' ? {
-                background: 'linear-gradient(135deg, #FFFFFF 0%, #E5E5E5 55%, #D4D4D8 100%)',
-                border: '1px solid #FFFFFF',
-                boxShadow: '0 4px 12px rgba(255, 255, 255, 0.25)',
-              } : undefined}
             >
-              {activeTab === 'Configurações' && (
-                <CurvedDarkLuxuryBanknote />
-              )}
               <Settings className={cn("w-4 h-4 relative z-10", activeTab === 'Configurações' ? "text-black" : "text-slate-400")} />
             </div>
             <span className={cn("text-[8.5px] leading-none font-bold tracking-[-0.02em] w-full text-center truncate px-0.5 mt-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-65")}>
@@ -11657,60 +9871,69 @@ export default function App() {
 // --- Sub-components ---
 
 function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, loading }: { title: string, value: string, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, loading?: boolean }) {
-  const colors = {
-    primary: 'text-brand-primary bg-brand-primary/5 border-brand-primary/10',
-    secondary: cn(isDark ? 'text-white bg-white/5 border-white/10' : 'text-black bg-slate-100 border-slate-200'),
-    accent: 'text-brand-accent bg-brand-accent/5 border-brand-accent/10',
-    danger: 'text-brand-danger bg-brand-danger/5 border-brand-danger/10',
-    success: cn(isDark ? 'text-brand-success bg-brand-success/5 border-brand-success/10 shadow-[0_0_15px_rgba(57,255,20,0.1)]' : 'text-emerald-500 bg-emerald-500/5 border-emerald-500/10'),
+  const iconColors = {
+    primary: isDark ? 'text-brand-primary bg-brand-primary/10 border-white/[0.09]' : 'text-slate-900 bg-slate-100 border-slate-200',
+    secondary: isDark ? 'text-white bg-white/[0.06] border-white/[0.1]' : 'text-black bg-slate-100 border-slate-200',
+    accent: isDark ? 'text-brand-accent bg-white/[0.05] border-white/[0.08]' : 'text-slate-700 bg-slate-100 border-slate-200',
+    danger: 'text-red-400 bg-red-500/10 border-red-500/20',
+    success: isDark ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-emerald-600 bg-emerald-50 border-emerald-200',
+  };
+
+  const trendTextColors = {
+    primary: isDark ? 'text-slate-400' : 'text-slate-500',
+    secondary: isDark ? 'text-slate-400' : 'text-slate-500',
+    accent: isDark ? 'text-slate-400' : 'text-slate-500',
+    danger: 'text-red-400',
+    success: isDark ? 'text-emerald-400' : 'text-emerald-600',
   };
 
   return (
     <div 
       onClick={onClick}
       className={cn(
-        "glass-card group relative overflow-hidden transition-all duration-500 flex flex-col justify-between !rounded-[20px] sm:!rounded-[32px]",
-        isMini ? "p-3 sm:p-5 space-y-2 sm:space-y-3 h-full" : "px-4 py-3 sm:p-7 space-y-2 sm:space-y-5",
-        isDark ? "bg-black border-white/5 shadow-2xl" : "bg-white border-slate-200 shadow-xl shadow-slate-200/50",
-        onClick && "cursor-pointer active:scale-[0.98] lg:hover:scale-[1.02] lg:hover:border-brand-primary/30 lg:hover:shadow-[0_20px_50px_rgba(0,0,0,0.1)]"
+        "group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[20px] sm:rounded-[26px] border",
+        isMini ? "p-3 sm:p-5 space-y-2 sm:space-y-3 h-full" : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
+        isDark
+          ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
+          : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
+        onClick && (isDark ? "cursor-pointer active:scale-[0.99] hover:border-white/[0.18]" : "cursor-pointer active:scale-[0.99] hover:border-slate-300")
       )}
     >
-      <div className={cn(
-        "absolute -inset-1 bg-gradient-to-tr from-brand-primary/0 via-brand-primary/0 to-brand-primary/10 opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none",
-      )} />
-      
-      <div className={cn(
-        "absolute top-0 right-0 w-24 sm:w-32 h-24 sm:h-32 bg-brand-primary/5 -mr-12 sm:-mr-16 -mt-12 sm:-mt-16 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-700 blur-3xl",
-        !isDark && "bg-brand-primary/10"
-      )} />
-      
       <div className="flex items-center justify-between relative z-10">
-        <div className={cn("rounded-xl sm:rounded-[20px] transition-all duration-500", 
-          isMini ? "p-1.5 sm:p-2.5" : "p-2 sm:p-3.5",
-          colors[color])}>
-          {React.cloneElement(icon as React.ReactElement, { className: isMini ? "w-4 h-4 sm:w-5 sm:h-5" : "w-4 h-4 sm:w-6 sm:h-6" })}
+        <div className={cn(
+          "rounded-xl border transition-colors duration-200", 
+          isMini ? "p-1.5 sm:p-2" : "p-2 sm:p-2.5",
+          iconColors[color]
+        )}>
+          {React.cloneElement(icon as React.ReactElement, { className: isMini ? "w-4 h-4" : "w-4 h-4 sm:w-5 sm:h-5" })}
         </div>
         {trend && (
           loading ? (
-            <div className="h-4 w-12 bg-slate-500/15 rounded-md animate-pulse" />
+            <div className="h-3.5 w-12 bg-slate-500/15 rounded animate-pulse" />
           ) : (
-            <span className={cn("font-black uppercase border", 
-              isMini ? "text-[7px] sm:text-[8px] tracking-widest px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md sm:rounded-lg" : "text-[8px] sm:text-[9px] tracking-[0.1em] sm:tracking-[0.2em] px-2 sm:px-3 py-0.5 sm:py-1.5 rounded-lg sm:rounded-xl",
-              colors[color])}>
+            <span className={cn(
+              "font-semibold uppercase tracking-[0.14em]", 
+              isMini ? "text-[9px]" : "text-[10px]",
+              trendTextColors[color]
+            )}>
               {trend}
             </span>
           )
         )}
       </div>
       <div className="relative z-10 min-w-0">
-        <span className={cn("font-bold text-slate-500 uppercase block transition-colors truncate",
-          isMini ? "text-[8px] tracking-[0.12em] sm:tracking-[0.15em] mb-0.5 sm:mb-1" : "text-[9px] sm:text-[10px] tracking-[0.16em] sm:tracking-[0.3em] mb-0.5 sm:mb-1.5")}>{title}</span>
+        <span className={cn(
+          "font-semibold text-slate-400 uppercase block truncate",
+          isMini ? "text-[9px] tracking-[0.12em] mb-0.5" : "text-[10px] tracking-[0.14em] mb-1"
+        )}>{title}</span>
         {loading ? (
           <div className="h-6 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
         ) : (
-          <div className={cn("font-black tracking-tight group-hover:text-brand-primary transition-colors duration-500 tabular-nums truncate", 
-            isMini ? "text-base sm:text-lg" : "text-lg sm:text-2xl",
-            isDark ? "text-white" : "text-black")}>{value}</div>
+          <div className={cn(
+            "font-bold tracking-tight transition-colors duration-200 tabular-nums truncate", 
+            isMini ? "text-base sm:text-xl" : "text-lg sm:text-[26px] leading-tight",
+            isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
+          )}>{value}</div>
         )}
       </div>
     </div>
@@ -11720,19 +9943,19 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, l
 function StatusBadge({ status, isDark }: { status: Loan['status'], isDark?: boolean }) {
   const config = {
     'Pendente': {
-      classes: 'bg-slate-500/10 text-slate-500 border-slate-500/20 shadow-slate-500/5',
+      classes: isDark ? 'bg-white/[0.05] text-slate-300 border-white/10' : 'bg-slate-100 text-slate-700 border-slate-200',
       icon: Clock
     },
     'Pago': {
-      classes: cn(isDark ? 'bg-brand-success/10 text-brand-success border-brand-success/20 shadow-brand-success/5' : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20 shadow-emerald-500/5'),
+      classes: isDark ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-emerald-50 text-emerald-700 border-emerald-200',
       icon: Check
     },
     'Atrasado': {
-      classes: 'bg-brand-danger/10 text-brand-danger border-brand-danger/20 shadow-brand-danger/5 animate-pulse',
+      classes: isDark ? 'bg-red-500/10 text-red-400 border-red-500/20' : 'bg-red-50 text-red-700 border-red-200',
       icon: AlertCircle
     },
     'Agendado': {
-      classes: cn(isDark ? 'bg-white/10 text-[#F5F5F7] border-white/25 shadow-white/5' : 'bg-slate-100 text-slate-800 border-slate-300 shadow-slate-500/5'),
+      classes: isDark ? 'bg-white/10 text-[#F5F5F7] border-white/20' : 'bg-slate-100 text-slate-800 border-slate-300',
       icon: Calendar
     },
   };
@@ -11742,7 +9965,7 @@ function StatusBadge({ status, isDark }: { status: Loan['status'], isDark?: bool
   return (
     <div 
       className={cn(
-        "px-4 py-2 rounded-2xl text-[9px] font-black uppercase tracking-[0.15em] border inline-flex items-center gap-2 shadow-sm backdrop-blur-[2px]",
+        "px-2.5 py-1 rounded-lg text-[10px] font-semibold tracking-wide border inline-flex items-center gap-1.5",
         classes
       )}
     >

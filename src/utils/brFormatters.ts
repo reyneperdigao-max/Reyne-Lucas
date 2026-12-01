@@ -234,3 +234,56 @@ export const lookupAddressByCEP = async (rawCep: string): Promise<CepLookupResul
   return null;
 };
 
+const CRC16_POLY = 0x1021;
+const CRC16_INIT = 0xffff;
+
+function calculateCRC16(data: string): string {
+  let crc = CRC16_INIT;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ CRC16_POLY) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+export function generatePixPayload(
+  key: string,
+  name: string,
+  city: string = 'SAO PAULO',
+  amount: number = 0
+): string {
+  const cleanKey = (key || '').trim();
+  if (!cleanKey) return '';
+  const cleanName = (name || 'Nexus Private').trim().substring(0, 25) || 'Nexus Private';
+  const cleanCity = (city || 'SAO PAULO').trim().substring(0, 15) || 'SAO PAULO';
+
+  const formatField = (id: string, value: string) => {
+    return id + value.length.toString().padStart(2, '0') + value;
+  };
+
+  const merchantAccountInfo = formatField('00', 'BR.GOV.BCB.PIX') + formatField('01', cleanKey);
+
+  let payload = '000201';
+  payload += formatField('26', merchantAccountInfo);
+  payload += '52040000';
+  payload += '5303986';
+  if (amount > 0) {
+    payload += formatField('54', amount.toFixed(2));
+  }
+  payload += '5802BR';
+  payload += formatField('59', cleanName);
+  payload += formatField('60', cleanCity);
+  payload += formatField('62', formatField('05', '***'));
+  payload += '6304';
+
+  payload += calculateCRC16(payload);
+  return payload;
+}
+
+
