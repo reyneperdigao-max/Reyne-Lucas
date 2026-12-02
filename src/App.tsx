@@ -3994,7 +3994,7 @@ export default function App() {
   if (!user) {
     return (
       <div 
-        className="relative flex min-h-dvh overflow-hidden transition-all duration-700 bg-[#04040a] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        className="relative flex min-h-dvh overflow-y-auto overflow-x-clip transition-all duration-700 bg-[#04040a] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         style={{
           backgroundImage: `linear-gradient(to right, rgba(2, 2, 8, 0.45) 0%, rgba(2, 2, 8, 0.85) 100%), url(${luxuryBg})`,
           backgroundSize: 'cover',
@@ -4563,7 +4563,7 @@ export default function App() {
   return (
     <div 
       className={cn(
-        "min-h-dvh w-full flex flex-col lg:flex-row lg:h-dvh lg:overflow-hidden font-sans selection:bg-brand-primary/20 overflow-x-clip transition-colors duration-500",
+        "h-dvh w-full flex flex-col lg:flex-row overflow-hidden font-sans selection:bg-brand-primary/20 transition-colors duration-500",
         isDark ? "bg-black text-slate-300" : "bg-slate-50 text-slate-700"
       )}
       style={{ '--color-brand-primary': getAccentColorHex() } as React.CSSProperties}
@@ -4823,7 +4823,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 w-full min-h-dvh lg:h-dvh lg:overflow-y-auto overflow-x-clip pb-[calc(60px+env(safe-area-inset-bottom))] lg:pb-0 relative custom-scrollbar">
+      <div className="flex-1 flex flex-col min-w-0 w-full h-full overflow-hidden relative">
       {/* Background Glows */}
       {!isDark && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
@@ -4840,10 +4840,10 @@ export default function App() {
 
         {/* Header */}
         <header className={cn(
-          "sticky top-0 z-40 border-b transition-colors pt-[env(safe-area-inset-top)]",
-          isDark ? "bg-[#050608]/85 backdrop-blur-xl border-white/[0.07]" : "bg-white/90 backdrop-blur-xl border-slate-200/80"
+          "shrink-0 relative z-40 border-b transition-colors pt-[env(safe-area-inset-top)]",
+          isDark ? "bg-[#050608] border-white/[0.08]" : "bg-white border-slate-200"
         )}>
-          <div className="w-full px-4 sm:px-6 h-14 sm:h-20 flex items-center justify-between gap-2">
+          <div className="w-full px-3.5 sm:px-6 h-[52px] sm:h-20 flex items-center justify-between gap-2">
             {/* Mobile Sidebar Toggle & Live Clock */}
             <div className="flex lg:hidden items-center gap-2.5 min-w-0">
               <button 
@@ -4852,7 +4852,7 @@ export default function App() {
                 aria-label="Abrir menu"
               >
                 {userProfile?.profilePicture ? (
-                  <div className="w-9 h-9 rounded-full overflow-hidden border border-white/25 shadow-md">
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/25 shadow-md">
                     <img 
                       src={userProfile.profilePicture} 
                       className="w-full h-full object-cover" 
@@ -4861,11 +4861,11 @@ export default function App() {
                     />
                   </div>
                 ) : (
-                  <NexusLogo className="w-9 h-9" />
+                  <NexusLogo className="w-8 h-8" />
                 )}
               </button>
               <div className="flex flex-col justify-center min-w-0">
-                <h1 className={cn("text-[11px] sm:text-xs font-bold tracking-[0.16em] uppercase leading-none mb-1 truncate", isDark ? "text-white" : "text-slate-900")}>
+                <h1 className={cn("text-xs font-extrabold tracking-[0.14em] uppercase leading-none mb-1", isDark ? "text-white" : "text-slate-900")}>
                   Nexus Private
                 </h1>
                 <MobileLiveClock isDark={isDark} />
@@ -4927,7 +4927,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 px-4 sm:px-6 pt-4 pb-4 sm:py-10 space-y-4 sm:space-y-10 relative z-10 overflow-x-clip">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-3 pb-24 lg:py-10 space-y-3 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -4954,7 +4954,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="space-y-6">
+        <div className="space-y-3 sm:space-y-6">
           {activeTab !== 'Principal' && (
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 no-print">
               <div className="flex items-center gap-4 flex-1">
@@ -5143,12 +5143,12 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="p-0 sm:py-8 space-y-3.5 sm:space-y-10"
+                className="p-0 sm:py-8 space-y-3 sm:space-y-8"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3.5 sm:mb-6">
-                  <div className="space-y-1.5">
-                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-2 sm:mb-6">
+                  <div className="space-y-1">
+                    <h2 className={cn("text-lg sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
@@ -5172,7 +5172,7 @@ export default function App() {
                   </div>
                 </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
                 <StatCard 
                   title="Capital Liberado" 
                   value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)} 
@@ -5181,6 +5181,7 @@ export default function App() {
                   trend="Ativo"
                   isDark={isDark}
                   loading={loading}
+                  className="col-span-2 md:col-span-1"
                 />
                 <StatCard 
                   title="Capital Recebido" 
@@ -5189,6 +5190,7 @@ export default function App() {
                   color="success"
                   trend="Liquidado"
                   isDark={isDark}
+                  compact
                   loading={loading}
                   onClick={() => {
                     changeTab('Transações');
@@ -5207,6 +5209,7 @@ export default function App() {
                   color="primary"
                   trend="Lucro"
                   isDark={isDark}
+                  compact
                   loading={loading}
                   onClick={() => {
                     changeTab('Transações');
@@ -5219,7 +5222,7 @@ export default function App() {
                   }}
                 />
                 
-                <div className="md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2.5 sm:gap-6">
+                <div className="col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2.5 sm:gap-6">
                   <StatCard 
                     title="Atrasados" 
                     value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
@@ -10515,7 +10518,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] right-4 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -10619,11 +10622,11 @@ export default function App() {
       )}
 
       {/* Bottom Navigation - Mobile only */}
-      <div className={cn(
-        "fixed bottom-0 left-0 right-0 lg:hidden z-[90] border-t backdrop-blur-xl transition-colors pb-[env(safe-area-inset-bottom)] px-1.5 overflow-hidden",
-        isDark ? "bg-[#07080A]/92 border-white/[0.08]" : "bg-white/94 border-slate-200/90"
+      <nav className={cn(
+        "shrink-0 lg:hidden relative z-[90] border-t transition-colors pb-[env(safe-area-inset-bottom)] px-1.5 overflow-hidden",
+        isDark ? "bg-[#07080A] border-white/[0.08]" : "bg-white border-slate-200"
       )}>
-        <div className="grid grid-cols-6 gap-0.5 items-center h-[60px] w-full max-w-full">
+        <div className="grid grid-cols-6 gap-0.5 items-center h-[56px] w-full max-w-full">
           {menuItems.slice(0, 5).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -10656,7 +10659,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <span className={cn("text-[8.5px] leading-none font-bold tracking-[-0.02em] w-full text-center truncate px-0.5 mt-0.5 transition-all", isActive ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-65")}>
+                <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 mt-0.5 transition-all", isActive ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
                   {shortLabel}
                 </span>
               </button>
@@ -10677,19 +10680,19 @@ export default function App() {
             >
               <Settings className={cn("w-4 h-4 relative z-10", activeTab === 'Configurações' ? "text-black" : "text-slate-400")} />
             </div>
-            <span className={cn("text-[8.5px] leading-none font-bold tracking-[-0.02em] w-full text-center truncate px-0.5 mt-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-65")}>
+            <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 mt-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
               Ajustes
             </span>
           </button>
         </div>
-      </div>
+      </nav>
     </div>
   );
 }
 
 // --- Sub-components ---
 
-function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, loading }: { title: string, value: string, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, loading?: boolean }) {
+function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, compact, className, loading }: { title: string, value: string, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, compact?: boolean, className?: string, loading?: boolean }) {
   const iconColors = {
     primary: isDark ? 'text-brand-primary bg-brand-primary/10 border-white/[0.09]' : 'text-slate-900 bg-slate-100 border-slate-200',
     secondary: isDark ? 'text-white bg-white/[0.06] border-white/[0.1]' : 'text-black bg-slate-100 border-slate-200',
@@ -10711,28 +10714,33 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, l
       onClick={onClick}
       className={cn(
         "group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[20px] sm:rounded-[26px] border",
-        isMini ? "p-3 sm:p-5 space-y-2 sm:space-y-3 h-full" : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
+        isMini
+          ? "p-3 sm:p-5 space-y-1.5 sm:space-y-3 h-full"
+          : compact
+            ? "p-3 sm:p-6 space-y-2 sm:space-y-4 h-full"
+            : "px-4 py-3 sm:p-6 space-y-2 sm:space-y-4",
         isDark
           ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
-        onClick && (isDark ? "cursor-pointer active:scale-[0.99] hover:border-white/[0.18]" : "cursor-pointer active:scale-[0.99] hover:border-slate-300")
+        onClick && (isDark ? "cursor-pointer active:scale-[0.99] hover:border-white/[0.18]" : "cursor-pointer active:scale-[0.99] hover:border-slate-300"),
+        className
       )}
     >
-      <div className="flex items-center justify-between relative z-10">
+      <div className="flex items-center justify-between gap-1.5 relative z-10">
         <div className={cn(
-          "rounded-xl border transition-colors duration-200", 
-          isMini ? "p-1.5 sm:p-2" : "p-2 sm:p-2.5",
+          "rounded-xl border transition-colors duration-200 shrink-0", 
+          (isMini || compact) ? "p-1.5 sm:p-2.5" : "p-2 sm:p-2.5",
           iconColors[color]
         )}>
-          {React.cloneElement(icon as React.ReactElement, { className: isMini ? "w-4 h-4" : "w-4 h-4 sm:w-5 sm:h-5" })}
+          {React.cloneElement(icon as React.ReactElement, { className: (isMini || compact) ? "w-4 h-4 sm:w-5 sm:h-5" : "w-4 h-4 sm:w-5 sm:h-5" })}
         </div>
         {trend && (
           loading ? (
             <div className="h-3.5 w-12 bg-slate-500/15 rounded animate-pulse" />
           ) : (
             <span className={cn(
-              "font-semibold uppercase tracking-[0.14em]", 
-              isMini ? "text-[9px]" : "text-[10px]",
+              "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right", 
+              (isMini || compact) ? "text-[9px] sm:text-[10px]" : "text-[10px]",
               trendTextColors[color]
             )}>
               {trend}
@@ -10743,14 +10751,18 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, l
       <div className="relative z-10 min-w-0">
         <span className={cn(
           "font-semibold text-slate-400 uppercase block break-words leading-snug",
-          isMini ? "text-[9px] tracking-[0.12em] mb-0.5" : "text-[10px] tracking-[0.14em] mb-1"
+          (isMini || compact) ? "text-[9px] sm:text-[10px] tracking-[0.1em] sm:tracking-[0.14em] mb-0.5 sm:mb-1" : "text-[10px] tracking-[0.14em] mb-1"
         )}>{title}</span>
         {loading ? (
           <div className="h-6 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
         ) : (
           <div className={cn(
             "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
-            isMini ? "text-base sm:text-xl" : "text-lg sm:text-[26px] leading-tight",
+            isMini
+              ? "text-base sm:text-xl"
+              : compact
+                ? "text-[15px] sm:text-[26px] leading-tight"
+                : "text-xl sm:text-[26px] leading-tight",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
         )}

@@ -516,7 +516,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     <div className="min-w-0">
                       <h4
                         className={cn(
-                          "text-base font-black uppercase tracking-tight truncate",
+                          "text-base font-black uppercase tracking-tight break-words leading-snug",
                           isDark ? "text-white" : "text-slate-900"
                         )}
                       >
@@ -596,7 +596,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <p
                         className={cn(
-                          "text-xs font-black font-mono truncate",
+                          "text-xs font-black font-mono break-all",
                           isDark ? "text-slate-200" : "text-slate-800"
                         )}
                       >
