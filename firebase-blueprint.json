@@ -51,6 +51,37 @@
           "maxLength": 128,
           "description": "Optional reference to the online registration document."
         },
+        "originalClientName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Original borrower name before responsibility transfer."
+        },
+        "transferredFromName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Previous borrower name from the most recent transfer."
+        },
+        "transferredFromPhone": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Previous borrower phone number."
+        },
+        "transferredFromCpf": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Previous borrower CPF."
+        },
+        "transferredAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 50,
+          "description": "Timestamp of the most recent loan transfer."
+        },
+        "transferReason": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Reason or note explaining the debt transfer."
+        },
         "date": {
           "type": "string",
           "format": "date",

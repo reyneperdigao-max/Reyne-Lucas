@@ -50,6 +50,7 @@ import {
   UserPlus,
   KeyRound,
   Link2,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { 
   collection, 
@@ -219,6 +220,12 @@ interface Loan {
   clientMonthlyIncome?: number;
   clientReceivingDetails?: string;
   registrationId?: string;
+  originalClientName?: string;
+  transferredFromName?: string;
+  transferredFromPhone?: string;
+  transferredFromCpf?: string;
+  transferredAt?: string;
+  transferReason?: string;
   date: string;
   dueDate: string;
   capital: number;
@@ -233,7 +240,7 @@ interface Loan {
 
 interface SystemAction {
   id: string;
-  type: 'loan_created' | 'payment_received' | 'loan_deleted' | 'loan_updated' | 'loan_activated' | 'loan_scheduled' | 'loan_renewed';
+  type: 'loan_created' | 'payment_received' | 'loan_deleted' | 'loan_updated' | 'loan_activated' | 'loan_scheduled' | 'loan_renewed' | 'loan_transferred';
   description: string;
   amount?: number;
   capitalAmount?: number;
@@ -669,6 +676,7 @@ export default function App() {
       setShowOnlyPayoff(false);
       setViewingClientLoans(null);
       setPayingLoan(null);
+      setTransferringLoan(null);
       setEditingLoanId(null);
       setIsAdding(false);
       setVisibleTransactionsCount(50);
@@ -684,6 +692,20 @@ export default function App() {
   const [showMobileFabMenu, setShowMobileFabMenu] = useState(false);
   const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
+  const [transferringLoan, setTransferringLoan] = useState<Loan | null>(null);
+  const [transferMode, setTransferMode] = useState<'existing' | 'new'>('existing');
+  const [transferClientSearch, setTransferClientSearch] = useState('');
+  const [transferForm, setTransferForm] = useState({
+    clientName: '',
+    clientPhone: '',
+    clientCpf: '',
+    clientEmail: '',
+    clientAddress: '',
+    dueDate: '',
+    reason: ''
+  });
+  const [isTransferring, setIsTransferring] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
   const [viewingContract, setViewingContract] = useState<Loan[] | null>(null);
   const [isEditingDetail, setIsEditingDetail] = useState(false);
   const [editClientData, setEditClientData] = useState({ phone: '', address: '', email: '', cpf: '' });
@@ -2737,6 +2759,117 @@ export default function App() {
       status: loan.status,
     });
     setIsAdding(true);
+  };
+
+  const openTransferModal = (loan: Loan) => {
+    const hasOtherClients = fullClients.some(
+      (c) => c.name.trim().toLowerCase() !== loan.clientName.trim().toLowerCase()
+    );
+    setPayingLoan(null);
+    setViewingClientLoans(null);
+    setTransferringLoan(loan);
+    setTransferMode(hasOtherClients ? 'existing' : 'new');
+    setTransferClientSearch('');
+    setTransferError(null);
+    setTransferForm({
+      clientName: '',
+      clientPhone: '',
+      clientCpf: '',
+      clientEmail: '',
+      clientAddress: '',
+      dueDate: loan.dueDate,
+      reason: ''
+    });
+  };
+
+  const handleTransferLoan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !transferringLoan || isTransferring) return;
+
+    const cleanName = transferForm.clientName.trim().slice(0, 120);
+    if (!cleanName || cleanName.length < 2) {
+      setTransferError('Informe o nome completo do novo responsável.');
+      return;
+    }
+
+    if (cleanName.toLowerCase() === transferringLoan.clientName.trim().toLowerCase()) {
+      setTransferError('O novo responsável deve ser diferente do titular atual.');
+      return;
+    }
+
+    const cleanPhone = transferForm.clientPhone.trim().slice(0, 50);
+    const cleanCpf = transferForm.clientCpf.trim().slice(0, 20);
+    const cleanEmail = transferForm.clientEmail.trim().toLowerCase().slice(0, 256);
+    const cleanAddress = transferForm.clientAddress.trim().slice(0, 300);
+    const cleanReason = transferForm.reason.trim().slice(0, 300);
+    const finalDueDate = (transferForm.dueDate || transferringLoan.dueDate).slice(0, 20);
+
+    let nextStatus: Loan['status'] = transferringLoan.status;
+    if (transferringLoan.status !== 'Agendado' && transferringLoan.status !== 'Pago') {
+      const parsedDue = parseISO(finalDueDate);
+      if (!isNaN(parsedDue.getTime())) {
+        nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+      }
+    }
+
+    const matchedExistingClient = fullClients.find(
+      (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+
+    setIsTransferring(true);
+    setTransferError(null);
+
+    try {
+      const transferTimestamp = new Date().toISOString();
+      const updatePayload: Record<string, unknown> = {
+        clientName: cleanName,
+        clientPhone: cleanPhone,
+        clientAddress: cleanAddress,
+        clientCpf: cleanCpf,
+        clientEmail: cleanEmail || null,
+        clientUid: null,
+        clientProfession: (matchedExistingClient?.profession || '').slice(0, 100),
+        clientMonthlyIncome: typeof matchedExistingClient?.monthlyIncome === 'number' ? matchedExistingClient.monthlyIncome : 0,
+        clientReceivingDetails: (matchedExistingClient?.receivingDetails || '').slice(0, 500),
+        dueDate: finalDueDate,
+        status: nextStatus,
+        originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
+        transferredFromName: transferringLoan.clientName.slice(0, 120),
+        transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+        transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+        transferredAt: transferTimestamp.slice(0, 50),
+        transferReason: cleanReason
+      };
+
+      await updateDoc(doc(db, 'loans', transferringLoan.id), updatePayload);
+      await logAction(
+        'loan_transferred',
+        `Transferência de dívida: ${transferringLoan.clientName} → ${cleanName}${cleanReason ? ` (${cleanReason})` : ''}`,
+        cleanName,
+        transferringLoan.id,
+        transferringLoan.capital,
+        undefined,
+        undefined,
+        undefined,
+        cleanEmail || undefined
+      );
+
+      setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName}!`);
+      setTransferringLoan(null);
+      setTransferForm({
+        clientName: '',
+        clientPhone: '',
+        clientCpf: '',
+        clientEmail: '',
+        clientAddress: '',
+        dueDate: '',
+        reason: ''
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${transferringLoan.id}`);
+    } finally {
+      setIsTransferring(false);
+    }
   };
 
   const handleAmortization = async (customAmount?: number, method?: 'DINHEIRO' | 'PIX') => {
@@ -5343,10 +5476,13 @@ export default function App() {
                                   ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
                                   : action.type === 'loan_deleted'
                                   ? "bg-red-500/10 border-red-500/20 text-red-400"
+                                  : action.type === 'loan_transferred'
+                                  ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
                                   : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
                               )}>
                                 {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
                                  action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
+                                 action.type === 'loan_transferred' ? <ArrowLeftRight className="w-3.5 h-3.5" /> :
                                  <FileText className="w-3.5 h-3.5" />}
                               </div>
                               <div className="flex flex-col min-w-0">
@@ -7352,6 +7488,12 @@ export default function App() {
                                       {loan.clientName}
                                     </button>
                                     {loan.clientPhone && <div className="text-[10px] text-slate-500 font-medium uppercase tracking-widest">{loan.clientPhone}</div>}
+                                    {loan.transferredFromName && (
+                                      <div className="mt-1 inline-flex items-center gap-1 text-[9px] font-semibold text-amber-400/90 uppercase tracking-wider">
+                                        <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                        <span>Transf. de {loan.transferredFromName}</span>
+                                      </div>
+                                    )}
                                   </>
                                 )}
                               </td>
@@ -7458,6 +7600,15 @@ export default function App() {
                                   )}
                                   {loan.status !== 'Agendado' && (
                                     <>
+                                      {loan.status !== 'Pago' && (
+                                        <button
+                                          onClick={() => openTransferModal(loan)}
+                                          className="p-2 bg-amber-500/10 text-amber-400 hover:bg-amber-500 hover:text-black rounded-xl border border-amber-500/20 transition-all active:scale-95"
+                                          title="Transferir Empréstimo"
+                                        >
+                                          <ArrowLeftRight className="w-4 h-4" />
+                                        </button>
+                                      )}
                                       <button 
                                         onClick={() => setViewingContract([loan])}
                                         className="p-2 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white rounded-xl border border-emerald-500/20"
@@ -7605,6 +7756,12 @@ export default function App() {
                                 {loan.clientName}
                               </button>
                               <p className="text-slate-500 text-[10px] font-medium mt-1 uppercase tracking-widest">{loan.clientPhone || 'Sem Telefone'}</p>
+                              {loan.transferredFromName && (
+                                <p className="mt-1 inline-flex items-center gap-1 text-[9px] font-semibold text-amber-400/90 uppercase tracking-wider">
+                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Transf. de {loan.transferredFromName}</span>
+                                </p>
+                              )}
                             </div>
                             <StatusBadge status={isOverdue(loan) ? 'Atrasado' : loan.status} isDark={isDark} />
                           </div>
@@ -7691,9 +7848,19 @@ export default function App() {
                               )}
                               {loan.status !== 'Agendado' && (
                                 <>
+                                  {loan.status !== 'Pago' && (
+                                    <button
+                                      onClick={() => openTransferModal(loan)}
+                                      className="p-2.5 sm:p-3.5 bg-amber-500/10 text-amber-400 rounded-xl border border-amber-500/20 active:scale-95 transition-all shrink-0"
+                                      title="Transferir Empréstimo"
+                                    >
+                                      <ArrowLeftRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  )}
                                   <button 
                                     onClick={() => setViewingContract([loan])}
                                     className="p-2.5 sm:p-3.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all shrink-0"
+                                    title="Emitir Comprovante"
                                   >
                                     <FileText className="w-4 h-4 sm:w-5 sm:h-5" />
                                   </button>
@@ -8370,9 +8537,340 @@ export default function App() {
                         </button>
                       </div>
                     </div>
+
+                    {payingLoan.status !== 'Pago' && (
+                      <div className="pt-2 border-t border-white/[0.06]">
+                        <button
+                          type="button"
+                          onClick={() => openTransferModal(payingLoan)}
+                          className="w-full py-3.5 px-4 rounded-2xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-400 border border-amber-500/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
+                        >
+                          <ArrowLeftRight className="w-4 h-4" />
+                          <span>Transferir Responsabilidade</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Transfer Loan Modal */}
+        {transferringLoan && (
+          <div key="modal-transfer-loan" className="fixed inset-0 z-[155] flex items-center justify-center p-0 sm:p-4">
+            <div
+              onClick={() => !isTransferring && setTransferringLoan(null)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <div
+              className={cn(
+                "relative w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-xl glass-card p-6 sm:p-8 overflow-y-auto custom-scrollbar sm:rounded-[32px] rounded-none shadow-2xl space-y-6",
+                !isDark && "bg-white border-slate-200 text-slate-900"
+              )}
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                    <ArrowLeftRight className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className={cn("text-lg sm:text-xl font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                      Transferir Empréstimo
+                    </h2>
+                    <p className="text-slate-400 text-xs font-medium mt-0.5 truncate">
+                      Assunção de dívida por responsável ou fiador
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isTransferring}
+                  onClick={() => setTransferringLoan(null)}
+                  className="p-2.5 hover:bg-white/5 rounded-xl transition-colors text-slate-400 hover:text-white shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Current Contract Summary */}
+              <div className={cn(
+                "p-4 rounded-2xl border space-y-3",
+                isDark ? "bg-white/[0.025] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+              )}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Titular Atual</span>
+                  <span className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                    {transferringLoan.clientName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+                  <div>
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Capital</span>
+                    <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                      {formatCurrency(transferringLoan.capital)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Total Bruto</span>
+                    <span className="text-xs font-bold text-brand-accent tabular-nums">
+                      {formatCurrency(transferringLoan.totalBruto)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Vencimento</span>
+                    <span className="text-xs font-bold text-neon-red tabular-nums">
+                      {safeFormatDate(transferringLoan.dueDate, 'dd/MM/yyyy')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mode Switcher */}
+              <div className={cn(
+                "grid grid-cols-2 gap-1.5 p-1 rounded-2xl border",
+                isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+              )}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferMode('existing');
+                    setTransferError(null);
+                  }}
+                  className={cn(
+                    "py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all",
+                    transferMode === 'existing'
+                      ? "bg-brand-primary text-black shadow-sm"
+                      : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  Cliente Cadastrado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransferMode('new');
+                    setTransferError(null);
+                    setTransferForm((prev) => ({
+                      ...prev,
+                      clientName: '',
+                      clientPhone: '',
+                      clientCpf: '',
+                      clientEmail: '',
+                      clientAddress: ''
+                    }));
+                  }}
+                  className={cn(
+                    "py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all",
+                    transferMode === 'new'
+                      ? "bg-brand-primary text-black shadow-sm"
+                      : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  Novo Responsável
+                </button>
+              </div>
+
+              <form onSubmit={handleTransferLoan} className="space-y-4">
+                {transferMode === 'existing' ? (
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Buscar cliente ou fiador cadastrado..."
+                        value={transferClientSearch}
+                        onChange={(e) => setTransferClientSearch(e.target.value)}
+                        className="w-full glass-input pl-10 py-3 text-xs"
+                      />
+                    </div>
+                    <div className={cn(
+                      "max-h-44 overflow-y-auto custom-scrollbar rounded-2xl border divide-y",
+                      isDark ? "border-white/[0.08] divide-white/[0.05] bg-black/30" : "border-slate-200 divide-slate-100 bg-slate-50"
+                    )}>
+                      {(() => {
+                        const candidates = fullClients.filter((c) => {
+                          if (c.name.trim().toLowerCase() === transferringLoan.clientName.trim().toLowerCase()) return false;
+                          const q = transferClientSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            c.name.toLowerCase().includes(q) ||
+                            (c.phone || '').toLowerCase().includes(q) ||
+                            (c.cpf || '').toLowerCase().includes(q)
+                          );
+                        });
+                        if (candidates.length === 0) {
+                          return (
+                            <div className="p-4 text-center space-y-2">
+                              <p className="text-xs text-slate-400">Nenhum outro cliente encontrado.</p>
+                              <button
+                                type="button"
+                                onClick={() => setTransferMode('new')}
+                                className="text-[11px] font-bold text-brand-primary hover:underline"
+                              >
+                                Cadastrar novo responsável
+                              </button>
+                            </div>
+                          );
+                        }
+                        return candidates.map((c) => {
+                          const isSelected = transferForm.clientName === c.name;
+                          return (
+                            <button
+                              key={c.name}
+                              type="button"
+                              onClick={() => {
+                                setTransferError(null);
+                                setTransferForm((prev) => ({
+                                  ...prev,
+                                  clientName: c.name,
+                                  clientPhone: c.phone || '',
+                                  clientCpf: c.cpf || '',
+                                  clientEmail: c.email || '',
+                                  clientAddress: c.address || ''
+                                }));
+                              }}
+                              className={cn(
+                                "w-full px-4 py-3 text-left flex items-center justify-between gap-3 transition-colors",
+                                isSelected
+                                  ? isDark ? "bg-brand-primary/15" : "bg-slate-200/80"
+                                  : isDark ? "hover:bg-white/[0.04]" : "hover:bg-white"
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <div className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                                  {c.name}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                  {[c.phone, c.cpf].filter(Boolean).join(' · ') || 'Sem contato'}
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <CheckCircle2 className="w-4 h-4 text-brand-primary shrink-0" />
+                              )}
+                            </button>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Nome do Novo Responsável *</label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="Nome completo de quem vai assumir"
+                        className="w-full glass-input py-3 text-xs"
+                        value={transferForm.clientName}
+                        onChange={(e) => {
+                          setTransferError(null);
+                          setTransferForm((prev) => ({ ...prev, clientName: e.target.value }));
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Telefone (WhatsApp)</label>
+                      <input
+                        type="text"
+                        placeholder="+55 (00) 00000-0000"
+                        className="w-full glass-input py-3 text-xs"
+                        value={transferForm.clientPhone}
+                        onChange={(e) => setTransferForm((prev) => ({ ...prev, clientPhone: formatPhoneInput(e.target.value) }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">CPF</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="000.000.000-00"
+                        className="w-full glass-input py-3 text-xs"
+                        value={transferForm.clientCpf}
+                        onChange={(e) => setTransferForm((prev) => ({ ...prev, clientCpf: formatCPF(e.target.value) }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Endereço</label>
+                      <input
+                        type="text"
+                        placeholder="Rua, número, bairro, cidade"
+                        className="w-full glass-input py-3 text-xs"
+                        value={transferForm.clientAddress}
+                        onChange={(e) => setTransferForm((prev) => ({ ...prev, clientAddress: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Vencimento</label>
+                    <input
+                      type="date"
+                      required
+                      className="w-full glass-input py-3 text-xs"
+                      value={transferForm.dueDate}
+                      onChange={(e) => setTransferForm((prev) => ({ ...prev, dueDate: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Motivo da Transferência</label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Titular não pagou; fiador assumiu"
+                      className="w-full glass-input py-3 text-xs"
+                      value={transferForm.reason}
+                      onChange={(e) => setTransferForm((prev) => ({ ...prev, reason: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                {transferForm.clientName.trim() && (
+                  <div className={cn(
+                    "p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs",
+                    isDark ? "bg-amber-500/[0.06] border-amber-500/20" : "bg-amber-50 border-amber-200"
+                  )}>
+                    <span className={cn("font-medium truncate", isDark ? "text-slate-300" : "text-slate-700")}>
+                      {transferringLoan.clientName}
+                    </span>
+                    <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className={cn("font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                      {transferForm.clientName}
+                    </span>
+                  </div>
+                )}
+
+                {transferError && (
+                  <div className="p-3 rounded-xl bg-brand-danger/10 border border-brand-danger/25 text-brand-danger text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{transferError}</span>
+                  </div>
+                )}
+
+                <div className="flex gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={isTransferring}
+                    onClick={() => setTransferringLoan(null)}
+                    className={cn(
+                      "flex-1 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest border transition-all",
+                      isDark ? "bg-white/5 hover:bg-white/10 text-slate-400 border-white/10" : "bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200"
+                    )}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isTransferring || !transferForm.clientName.trim()}
+                    className="flex-1 py-3.5 rounded-2xl bg-brand-primary text-black font-black text-xs uppercase tracking-widest shadow-lg shadow-brand-primary/20 hover:brightness-105 transition-all active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {isTransferring ? 'Transferindo...' : 'Confirmar Transferência'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
@@ -8629,15 +9127,24 @@ export default function App() {
                               >
                                 <DollarSign className="w-4 h-4" />
                               </button>
-                              {loan.status !== 'Pago' && (
-                                 <button 
-                                   onClick={() => sendWhatsAppCollection(loan)}
-                                   className="p-2 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white rounded-xl transition-all active:scale-95 border border-emerald-500/20"
-                                   title="Cobrança WhatsApp"
-                                 >
-                                   <MessageCircle className="w-4 h-4" />
-                                 </button>
+                               {loan.status !== 'Pago' && (
+                                  <button
+                                    onClick={() => openTransferModal(loan)}
+                                    className="p-2 bg-amber-500/10 text-amber-400 hover:bg-amber-500 hover:text-black rounded-xl transition-all active:scale-95 border border-amber-500/20"
+                                    title="Transferir Empréstimo"
+                                  >
+                                    <ArrowLeftRight className="w-4 h-4" />
+                                  </button>
                                )}
+                               {loan.status !== 'Pago' && (
+                                  <button 
+                                    onClick={() => sendWhatsAppCollection(loan)}
+                                    className="p-2 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white rounded-xl transition-all active:scale-95 border border-emerald-500/20"
+                                    title="Cobrança WhatsApp"
+                                  >
+                                    <MessageCircle className="w-4 h-4" />
+                                  </button>
+                                )}
                               <button 
                                 onClick={() => {
                                   setViewingClientLoans(null);
