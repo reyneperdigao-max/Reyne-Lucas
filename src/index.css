@@ -283,8 +283,8 @@
 }
 
 .printable-content .text-xs,
-.printable-content .text-[10px],
-.printable-content .text-[9px] {
+.printable-content .text-\[10px\],
+.printable-content .text-\[9px\] {
   font-family: inherit !important;
   letter-spacing: 0.1em !important;
 }

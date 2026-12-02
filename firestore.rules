@@ -98,7 +98,81 @@ service cloud.firestore {
              (!('transferredFromPhone' in data) || (data.transferredFromPhone == null || (data.transferredFromPhone is string && data.transferredFromPhone.size() <= 50))) &&
              (!('transferredFromCpf' in data) || (data.transferredFromCpf == null || (data.transferredFromCpf is string && data.transferredFromCpf.size() <= 20))) &&
              (!('transferredAt' in data) || (data.transferredAt == null || (data.transferredAt is string && data.transferredAt.size() <= 50))) &&
-             (!('transferReason' in data) || (data.transferReason == null || (data.transferReason is string && data.transferReason.size() <= 300)));
+             (!('transferReason' in data) || (data.transferReason == null || (data.transferReason is string && data.transferReason.size() <= 300))) &&
+             (!('transferSnapshot' in data) || isValidTransferSnapshot(data.transferSnapshot));
+    }
+
+    function isValidTransferSnapshot(snap) {
+      let requiredSnapFields = [
+        'mode', 'actionId', 'transferredAt', 'sourceLoanId', 'addedCapital',
+        'sourceClientName', 'sourceDate', 'sourceDueDate', 'sourceCapital',
+        'sourceInterestRate', 'sourceTotalBruto', 'sourceStatus'
+      ];
+      let allowedSnapFields = [
+        'mode', 'actionId', 'transferredAt', 'sourceLoanId', 'addedCapital',
+        'sourceClientName', 'sourceClientPhone', 'sourceClientAddress', 'sourceClientCpf',
+        'sourceClientEmail', 'sourceClientUid', 'sourceClientProfession',
+        'sourceClientMonthlyIncome', 'sourceClientReceivingDetails', 'sourceRegistrationId',
+        'sourceDate', 'sourceDueDate', 'sourceCapital', 'sourceInterestRate',
+        'sourceTotalBruto', 'sourceCapitalPago', 'sourceJurosPagos', 'sourceStatus',
+        'sourceOriginalClientName', 'sourceTransferredFromName', 'sourceTransferredFromPhone',
+        'sourceTransferredFromCpf', 'sourceTransferredAt', 'sourceTransferReason',
+        'targetPrevCapital', 'targetPrevInterestRate', 'targetPrevTotalBruto',
+        'targetPrevDate', 'targetPrevDueDate', 'targetPrevCapitalPago',
+        'targetPrevJurosPagos', 'targetPrevStatus', 'targetPrevOriginalClientName',
+        'targetPrevTransferredFromName', 'targetPrevTransferredFromPhone',
+        'targetPrevTransferredFromCpf', 'targetPrevTransferredAt', 'targetPrevTransferReason',
+        'previousSnapshotJson'
+      ];
+      return snap == null || (
+        snap is map &&
+        snap.keys().hasAll(requiredSnapFields) &&
+        snap.keys().hasOnly(allowedSnapFields) &&
+        snap.mode in ['merged', 'direct'] &&
+        snap.actionId is string && snap.actionId.size() <= 128 &&
+        snap.transferredAt is string && snap.transferredAt.size() <= 50 &&
+        snap.sourceLoanId is string && snap.sourceLoanId.size() > 0 && snap.sourceLoanId.size() <= 128 &&
+        snap.addedCapital is number && snap.addedCapital >= 0 &&
+        snap.sourceClientName is string && snap.sourceClientName.size() > 0 && snap.sourceClientName.size() <= 120 &&
+        (!('sourceClientPhone' in snap) || (snap.sourceClientPhone is string && snap.sourceClientPhone.size() <= 50)) &&
+        (!('sourceClientAddress' in snap) || (snap.sourceClientAddress is string && snap.sourceClientAddress.size() <= 300)) &&
+        (!('sourceClientCpf' in snap) || (snap.sourceClientCpf is string && snap.sourceClientCpf.size() <= 20)) &&
+        (!('sourceClientEmail' in snap) || snap.sourceClientEmail == null || (snap.sourceClientEmail is string && snap.sourceClientEmail.size() <= 256)) &&
+        (!('sourceClientUid' in snap) || snap.sourceClientUid == null || (snap.sourceClientUid is string && snap.sourceClientUid.size() <= 128)) &&
+        (!('sourceClientProfession' in snap) || (snap.sourceClientProfession is string && snap.sourceClientProfession.size() <= 100)) &&
+        (!('sourceClientMonthlyIncome' in snap) || (snap.sourceClientMonthlyIncome is number && snap.sourceClientMonthlyIncome >= 0)) &&
+        (!('sourceClientReceivingDetails' in snap) || (snap.sourceClientReceivingDetails is string && snap.sourceClientReceivingDetails.size() <= 500)) &&
+        (!('sourceRegistrationId' in snap) || snap.sourceRegistrationId == null || (snap.sourceRegistrationId is string && snap.sourceRegistrationId.size() <= 128)) &&
+        snap.sourceDate is string && snap.sourceDate.size() <= 20 &&
+        snap.sourceDueDate is string && snap.sourceDueDate.size() <= 20 &&
+        snap.sourceCapital is number && snap.sourceCapital >= 0 &&
+        snap.sourceInterestRate is number && snap.sourceInterestRate >= 0 &&
+        snap.sourceTotalBruto is number && snap.sourceTotalBruto >= 0 &&
+        (!('sourceCapitalPago' in snap) || (snap.sourceCapitalPago is number && snap.sourceCapitalPago >= 0)) &&
+        (!('sourceJurosPagos' in snap) || (snap.sourceJurosPagos is number && snap.sourceJurosPagos >= 0)) &&
+        snap.sourceStatus in ['Pendente', 'Pago', 'Atrasado', 'Agendado'] &&
+        (!('sourceOriginalClientName' in snap) || snap.sourceOriginalClientName == null || (snap.sourceOriginalClientName is string && snap.sourceOriginalClientName.size() <= 120)) &&
+        (!('sourceTransferredFromName' in snap) || snap.sourceTransferredFromName == null || (snap.sourceTransferredFromName is string && snap.sourceTransferredFromName.size() <= 120)) &&
+        (!('sourceTransferredFromPhone' in snap) || snap.sourceTransferredFromPhone == null || (snap.sourceTransferredFromPhone is string && snap.sourceTransferredFromPhone.size() <= 50)) &&
+        (!('sourceTransferredFromCpf' in snap) || snap.sourceTransferredFromCpf == null || (snap.sourceTransferredFromCpf is string && snap.sourceTransferredFromCpf.size() <= 20)) &&
+        (!('sourceTransferredAt' in snap) || snap.sourceTransferredAt == null || (snap.sourceTransferredAt is string && snap.sourceTransferredAt.size() <= 50)) &&
+        (!('sourceTransferReason' in snap) || snap.sourceTransferReason == null || (snap.sourceTransferReason is string && snap.sourceTransferReason.size() <= 300)) &&
+        (!('targetPrevCapital' in snap) || (snap.targetPrevCapital is number && snap.targetPrevCapital >= 0)) &&
+        (!('targetPrevInterestRate' in snap) || (snap.targetPrevInterestRate is number && snap.targetPrevInterestRate >= 0)) &&
+        (!('targetPrevTotalBruto' in snap) || (snap.targetPrevTotalBruto is number && snap.targetPrevTotalBruto >= 0)) &&
+        (!('targetPrevDate' in snap) || (snap.targetPrevDate is string && snap.targetPrevDate.size() <= 20)) &&
+        (!('targetPrevDueDate' in snap) || (snap.targetPrevDueDate is string && snap.targetPrevDueDate.size() <= 20)) &&
+        (!('targetPrevCapitalPago' in snap) || (snap.targetPrevCapitalPago is number && snap.targetPrevCapitalPago >= 0)) &&
+        (!('targetPrevJurosPagos' in snap) || (snap.targetPrevJurosPagos is number && snap.targetPrevJurosPagos >= 0)) &&
+        (!('targetPrevStatus' in snap) || snap.targetPrevStatus in ['Pendente', 'Pago', 'Atrasado', 'Agendado']) &&
+        (!('targetPrevOriginalClientName' in snap) || snap.targetPrevOriginalClientName == null || (snap.targetPrevOriginalClientName is string && snap.targetPrevOriginalClientName.size() <= 120)) &&
+        (!('targetPrevTransferredFromName' in snap) || snap.targetPrevTransferredFromName == null || (snap.targetPrevTransferredFromName is string && snap.targetPrevTransferredFromName.size() <= 120)) &&
+        (!('targetPrevTransferredFromPhone' in snap) || snap.targetPrevTransferredFromPhone == null || (snap.targetPrevTransferredFromPhone is string && snap.targetPrevTransferredFromPhone.size() <= 50)) &&
+        (!('targetPrevTransferredFromCpf' in snap) || snap.targetPrevTransferredFromCpf == null || (snap.targetPrevTransferredFromCpf is string && snap.targetPrevTransferredFromCpf.size() <= 20)) &&
+        (!('targetPrevTransferredAt' in snap) || snap.targetPrevTransferredAt == null || (snap.targetPrevTransferredAt is string && snap.targetPrevTransferredAt.size() <= 50)) &&
+        (!('targetPrevTransferReason' in snap) || snap.targetPrevTransferReason == null || (snap.targetPrevTransferReason is string && snap.targetPrevTransferReason.size() <= 300)) &&
+        (!('previousSnapshotJson' in snap) || snap.previousSnapshotJson == null || (snap.previousSnapshotJson is string && snap.previousSnapshotJson.size() <= 4096))
+      );
     }
 
     function isCreatedAtImmutable() {
@@ -231,8 +305,10 @@ service cloud.firestore {
                       (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'capital', 'totalBruto', 'capitalPago', 'jurosPagos', 'date', 'dueDate'])) ||
                       // Action: General Info Edit
                       (incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'clientAddress', 'clientCpf', 'clientEmail', 'clientUid', 'clientProfession', 'clientMonthlyIncome', 'clientReceivingDetails', 'date', 'dueDate', 'capital', 'interestRate', 'totalBruto', 'status', 'capitalPago', 'jurosPagos'])) ||
-                      // Action: Transfer Loan Responsibility
-                      (existing().status != 'Pago' && incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'clientAddress', 'clientCpf', 'clientEmail', 'clientUid', 'clientProfession', 'clientMonthlyIncome', 'clientReceivingDetails', 'dueDate', 'status', 'originalClientName', 'transferredFromName', 'transferredFromPhone', 'transferredFromCpf', 'transferredAt', 'transferReason']))
+                      // Action: Transfer Loan Responsibility (consolidating full balance into Capital or existing active contract)
+                      (existing().status != 'Agendado' && (existing().status != 'Pago' || existing().capital > 0) && incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'clientAddress', 'clientCpf', 'clientEmail', 'clientUid', 'clientProfession', 'clientMonthlyIncome', 'clientReceivingDetails', 'date', 'dueDate', 'capital', 'interestRate', 'totalBruto', 'capitalPago', 'jurosPagos', 'status', 'originalClientName', 'transferredFromName', 'transferredFromPhone', 'transferredFromCpf', 'transferredAt', 'transferReason', 'transferSnapshot'])) ||
+                      // Action: Cancel Loan Transfer (restoring pre-transfer or pre-merge state)
+                      (('transferSnapshot' in existing()) && existing().transferSnapshot != null && incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'clientAddress', 'clientCpf', 'clientEmail', 'clientUid', 'clientProfession', 'clientMonthlyIncome', 'clientReceivingDetails', 'date', 'dueDate', 'capital', 'interestRate', 'totalBruto', 'capitalPago', 'jurosPagos', 'status', 'originalClientName', 'transferredFromName', 'transferredFromPhone', 'transferredFromCpf', 'transferredAt', 'transferReason', 'transferSnapshot']))
                     )));
       allow delete: if isVerifiedUser() && isDocOwner() && isValidId(loanId);
     }

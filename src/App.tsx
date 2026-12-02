@@ -51,6 +51,7 @@ import {
   KeyRound,
   Link2,
   ArrowLeftRight,
+  RotateCcw,
 } from 'lucide-react';
 import { 
   collection, 
@@ -61,6 +62,7 @@ import {
   updateDoc, 
   doc, 
   deleteDoc,
+  getDoc,
   getDocs,
   setDoc,
   serverTimestamp,
@@ -127,7 +129,7 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 // --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
 const AssetSparkline = () => (
-  <div className="w-full h-7 sm:h-14 mt-2 sm:mt-6 opacity-70 dark:opacity-80">
+  <div className="w-full h-6 sm:h-14 mt-2 sm:mt-6 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
@@ -208,6 +210,53 @@ interface MonthlyClosure {
   };
 }
 
+interface TransferSnapshot {
+  mode: 'merged' | 'direct';
+  actionId: string;
+  transferredAt: string;
+  sourceLoanId: string;
+  addedCapital: number;
+  sourceClientName: string;
+  sourceClientPhone?: string;
+  sourceClientAddress?: string;
+  sourceClientCpf?: string;
+  sourceClientEmail?: string | null;
+  sourceClientUid?: string | null;
+  sourceClientProfession?: string;
+  sourceClientMonthlyIncome?: number;
+  sourceClientReceivingDetails?: string;
+  sourceRegistrationId?: string | null;
+  sourceDate: string;
+  sourceDueDate: string;
+  sourceCapital: number;
+  sourceInterestRate: number;
+  sourceTotalBruto: number;
+  sourceCapitalPago?: number;
+  sourceJurosPagos?: number;
+  sourceStatus: 'Pendente' | 'Pago' | 'Atrasado' | 'Agendado';
+  sourceOriginalClientName?: string | null;
+  sourceTransferredFromName?: string | null;
+  sourceTransferredFromPhone?: string | null;
+  sourceTransferredFromCpf?: string | null;
+  sourceTransferredAt?: string | null;
+  sourceTransferReason?: string | null;
+  targetPrevCapital?: number;
+  targetPrevInterestRate?: number;
+  targetPrevTotalBruto?: number;
+  targetPrevDate?: string;
+  targetPrevDueDate?: string;
+  targetPrevCapitalPago?: number;
+  targetPrevJurosPagos?: number;
+  targetPrevStatus?: 'Pendente' | 'Pago' | 'Atrasado' | 'Agendado';
+  targetPrevOriginalClientName?: string | null;
+  targetPrevTransferredFromName?: string | null;
+  targetPrevTransferredFromPhone?: string | null;
+  targetPrevTransferredFromCpf?: string | null;
+  targetPrevTransferredAt?: string | null;
+  targetPrevTransferReason?: string | null;
+  previousSnapshotJson?: string | null;
+}
+
 interface Loan {
   id: string;
   clientName: string;
@@ -226,6 +275,7 @@ interface Loan {
   transferredFromCpf?: string;
   transferredAt?: string;
   transferReason?: string;
+  transferSnapshot?: TransferSnapshot | null;
   date: string;
   dueDate: string;
   capital: number;
@@ -695,17 +745,21 @@ export default function App() {
   const [transferringLoan, setTransferringLoan] = useState<Loan | null>(null);
   const [transferMode, setTransferMode] = useState<'existing' | 'new'>('existing');
   const [transferClientSearch, setTransferClientSearch] = useState('');
+  const [transferTargetLoanId, setTransferTargetLoanId] = useState<string>('');
   const [transferForm, setTransferForm] = useState({
     clientName: '',
     clientPhone: '',
     clientCpf: '',
     clientEmail: '',
     clientAddress: '',
+    interestRate: '',
     dueDate: '',
     reason: ''
   });
   const [isTransferring, setIsTransferring] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
+  const [cancelingTransferLoan, setCancelingTransferLoan] = useState<Loan | null>(null);
+  const [isCancelingTransfer, setIsCancelingTransfer] = useState(false);
   const [viewingContract, setViewingContract] = useState<Loan[] | null>(null);
   const [isEditingDetail, setIsEditingDetail] = useState(false);
   const [editClientData, setEditClientData] = useState({ phone: '', address: '', email: '', cpf: '' });
@@ -1148,7 +1202,10 @@ export default function App() {
 
             const newOwnerStr = viewingReceipt.clientName || relatedLoan?.clientName || 'Novo Responsável';
             const prevOwnerStr = relatedLoan?.transferredFromName || relatedLoan?.originalClientName || 'Titular Anterior';
+            const isMergedReceipt = relatedLoan?.transferSnapshot?.mode === 'merged';
+            const addedCapitalVal = relatedLoan?.transferSnapshot?.addedCapital;
             const capitalVal = relatedLoan?.capital ?? viewingReceipt.amount ?? 0;
+            const ratePct = ((relatedLoan?.interestRate ?? 0) * 100).toLocaleString('pt-BR');
             const totalVal = relatedLoan?.totalBruto ?? capitalVal;
             const capStr = capitalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
             const totalStr = totalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
@@ -1157,8 +1214,14 @@ export default function App() {
             const reasonStr = relatedLoan?.transferReason || '';
             const authId = `TRF-${viewingReceipt.id ? viewingReceipt.id.toUpperCase() : 'NEXUS'}-${viewingReceipt.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime()}`;
 
-            whatsappText = `*COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO*%0A*NEXUS PRIVATE*%0A%0A*Novo Responsável:* ${encodeURIComponent(newOwnerStr)}%0A*Titular Anterior:* ${encodeURIComponent(prevOwnerStr)}%0A*Capital Principal:* R$ ${encodeURIComponent(capStr)}%0A*Total do Contrato:* R$ ${encodeURIComponent(totalStr)}%0A*Vencimento:* ${encodeURIComponent(dueStr)}${reasonStr ? `%0A*Motivo:* ${encodeURIComponent(reasonStr)}` : ''}%0A*Data da Transferência:* ${encodeURIComponent(dateStr)}%0A*Autenticação:* ${encodeURIComponent(authId)}%0A%0A_Enviado via Nexus Private_`;
-            detailsText = `COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO\nNEXUS PRIVATE\n\nNovo Responsável: ${newOwnerStr}\nTitular Anterior: ${prevOwnerStr}\nCapital Principal: R$ ${capStr}\nTotal do Contrato: R$ ${totalStr}\nVencimento: ${dueStr}${reasonStr ? `\nMotivo: ${reasonStr}` : ''}\nData da Transferência: ${dateStr}\nAutenticação: ${authId}`;
+            const addedLineWa = isMergedReceipt && typeof addedCapitalVal === 'number'
+              ? `%0A*Dívida Transferida:* R$ ${encodeURIComponent(addedCapitalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 }))}`
+              : '';
+            const addedLineDet = isMergedReceipt && typeof addedCapitalVal === 'number'
+              ? `\nDívida Transferida: R$ ${addedCapitalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+              : '';
+            whatsappText = `*COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO*%0A*NEXUS PRIVATE*%0A%0A*Responsável:* ${encodeURIComponent(newOwnerStr)}%0A*Titular Anterior:* ${encodeURIComponent(prevOwnerStr)}${addedLineWa}%0A*Capital Único Consolidado:* R$ ${encodeURIComponent(capStr)}%0A*Taxa de Juros:* ${encodeURIComponent(ratePct)}%25%0A*Total do Contrato:* R$ ${encodeURIComponent(totalStr)}%0A*Vencimento:* ${encodeURIComponent(dueStr)}${reasonStr ? `%0A*Motivo:* ${encodeURIComponent(reasonStr)}` : ''}%0A*Data da Transferência:* ${encodeURIComponent(dateStr)}%0A*Autenticação:* ${encodeURIComponent(authId)}%0A%0A_Enviado via Nexus Private_`;
+            detailsText = `COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO\nNEXUS PRIVATE\n\nResponsável: ${newOwnerStr}\nTitular Anterior: ${prevOwnerStr}${addedLineDet}\nCapital Único Consolidado: R$ ${capStr}\nTaxa de Juros: ${ratePct}%\nTotal do Contrato: R$ ${totalStr}\nVencimento: ${dueStr}${reasonStr ? `\nMotivo: ${reasonStr}` : ''}\nData da Transferência: ${dateStr}\nAutenticação: ${authId}`;
           } else {
             const amountStr = (viewingReceipt.amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
             const dateStr = viewingReceipt.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '';
@@ -2784,13 +2847,52 @@ export default function App() {
     setIsAdding(true);
   };
 
+  const transferRecipientActiveLoans = useMemo(() => {
+    if (!transferringLoan) return [];
+    const targetName = transferForm.clientName.trim().toLowerCase();
+    if (!targetName) return [];
+    return loans.filter((l) =>
+      l.id !== transferringLoan.id &&
+      l.clientName.trim().toLowerCase() === targetName &&
+      l.status !== 'Agendado' &&
+      (l.status !== 'Pago' || l.capital > 0)
+    );
+  }, [loans, transferringLoan, transferForm.clientName]);
+
+  const selectedTargetLoan = useMemo(() => {
+    if (transferRecipientActiveLoans.length === 0) return null;
+    return transferRecipientActiveLoans.find((l) => l.id === transferTargetLoanId) || transferRecipientActiveLoans[0];
+  }, [transferRecipientActiveLoans, transferTargetLoanId]);
+
+  useEffect(() => {
+    if (!transferringLoan) return;
+    if (selectedTargetLoan) {
+      if (transferTargetLoanId !== selectedTargetLoan.id) {
+        setTransferTargetLoanId(selectedTargetLoan.id);
+      }
+      setTransferForm((prev) => ({
+        ...prev,
+        dueDate: selectedTargetLoan.dueDate,
+        interestRate: ((selectedTargetLoan.interestRate || 0) * 100).toString()
+      }));
+    }
+  }, [selectedTargetLoan?.id, transferringLoan?.id]);
+
   const openTransferModal = (loan: Loan) => {
     const hasOtherClients = fullClients.some(
       (c) => c.name.trim().toLowerCase() !== loan.clientName.trim().toLowerCase()
     );
+    const today = startOfDay(new Date());
+    const parsedDue = parseISO(loan.dueDate);
+    const initialDueDate = !isNaN(parsedDue.getTime()) && startOfDay(parsedDue) < today
+      ? format(addMonths(today, 1), 'yyyy-MM-dd')
+      : loan.dueDate;
+
     setPayingLoan(null);
     setViewingClientLoans(null);
+    setViewingContract(null);
     setTransferringLoan(loan);
+    setTransferTargetLoanId('');
     setTransferMode(hasOtherClients ? 'existing' : 'new');
     setTransferClientSearch('');
     setTransferError(null);
@@ -2800,7 +2902,8 @@ export default function App() {
       clientCpf: '',
       clientEmail: '',
       clientAddress: '',
-      dueDate: loan.dueDate,
+      interestRate: ((loan.interestRate || 0) * 100).toString(),
+      dueDate: initialDueDate,
       reason: ''
     });
   };
@@ -2825,15 +2928,14 @@ export default function App() {
     const cleanEmail = transferForm.clientEmail.trim().toLowerCase().slice(0, 256);
     const cleanAddress = transferForm.clientAddress.trim().slice(0, 300);
     const cleanReason = transferForm.reason.trim().slice(0, 300);
-    const finalDueDate = (transferForm.dueDate || transferringLoan.dueDate).slice(0, 20);
 
-    let nextStatus: Loan['status'] = transferringLoan.status;
-    if (transferringLoan.status !== 'Agendado' && transferringLoan.status !== 'Pago') {
-      const parsedDue = parseISO(finalDueDate);
-      if (!isNaN(parsedDue.getTime())) {
-        nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
-      }
-    }
+    // Todo o valor devido atual (capital + juros acumulados) passa a compor Capital para o responsável
+    const addedCapital = Math.round(
+      (transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital) * 100
+    ) / 100;
+    const rawRatePercent = parseLocaleNumber(transferForm.interestRate);
+    const safeRatePercent = !isNaN(rawRatePercent) && rawRatePercent >= 0 ? Math.min(rawRatePercent, 1000) : 0;
+    const nextInterestRate = Math.round((safeRatePercent / 100) * 10000) / 10000;
 
     const matchedExistingClient = fullClients.find(
       (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
@@ -2843,70 +2945,254 @@ export default function App() {
     setTransferError(null);
 
     try {
+      const sourceSnap = await getDoc(doc(db, 'loans', transferringLoan.id));
+      const sourceRaw = (sourceSnap.exists() ? sourceSnap.data() : transferringLoan) as Partial<Loan> & Record<string, unknown>;
       const transferTimestamp = new Date().toISOString();
-      const updatePayload: Record<string, unknown> = {
-        clientName: cleanName,
-        clientPhone: cleanPhone,
-        clientAddress: cleanAddress,
-        clientCpf: cleanCpf,
-        clientEmail: cleanEmail || null,
-        clientUid: null,
-        clientProfession: (matchedExistingClient?.profession || '').slice(0, 100),
-        clientMonthlyIncome: typeof matchedExistingClient?.monthlyIncome === 'number' ? matchedExistingClient.monthlyIncome : 0,
-        clientReceivingDetails: (matchedExistingClient?.receivingDetails || '').slice(0, 500),
-        dueDate: finalDueDate,
-        status: nextStatus,
-        originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
-        transferredFromName: transferringLoan.clientName.slice(0, 120),
-        transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
-        transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+      const actionRef = doc(collection(db, 'actions'));
+
+      const baseSourceSnapshot = {
+        actionId: actionRef.id,
         transferredAt: transferTimestamp.slice(0, 50),
-        transferReason: cleanReason
+        sourceLoanId: transferringLoan.id,
+        addedCapital,
+        sourceClientName: String(sourceRaw.clientName || transferringLoan.clientName).slice(0, 120),
+        sourceClientPhone: String(sourceRaw.clientPhone || '').slice(0, 50),
+        sourceClientAddress: String(sourceRaw.clientAddress || '').slice(0, 300),
+        sourceClientCpf: String(sourceRaw.clientCpf || '').slice(0, 20),
+        sourceClientEmail: sourceRaw.clientEmail ? String(sourceRaw.clientEmail).slice(0, 256) : null,
+        sourceClientUid: sourceRaw.clientUid ? String(sourceRaw.clientUid).slice(0, 128) : null,
+        sourceClientProfession: String(sourceRaw.clientProfession || '').slice(0, 100),
+        sourceClientMonthlyIncome: typeof sourceRaw.clientMonthlyIncome === 'number' && sourceRaw.clientMonthlyIncome >= 0 ? sourceRaw.clientMonthlyIncome : 0,
+        sourceClientReceivingDetails: String(sourceRaw.clientReceivingDetails || '').slice(0, 500),
+        sourceRegistrationId: sourceRaw.registrationId ? String(sourceRaw.registrationId).slice(0, 128) : null,
+        sourceDate: String(sourceRaw.date || transferringLoan.date).slice(0, 20),
+        sourceDueDate: String(sourceRaw.dueDate || transferringLoan.dueDate).slice(0, 20),
+        sourceCapital: Number(sourceRaw.capital ?? transferringLoan.capital) || 0,
+        sourceInterestRate: Number(sourceRaw.interestRate ?? transferringLoan.interestRate) || 0,
+        sourceTotalBruto: Number(sourceRaw.totalBruto ?? Math.round(transferringLoan.capital * (1 + (transferringLoan.interestRate || 0)) * 100) / 100) || 0,
+        sourceCapitalPago: Number(sourceRaw.capitalPago ?? transferringLoan.capitalPago ?? 0) || 0,
+        sourceJurosPagos: Number(sourceRaw.jurosPagos ?? transferringLoan.jurosPagos ?? 0) || 0,
+        sourceStatus: (sourceRaw.status || transferringLoan.status) as Loan['status'],
+        sourceOriginalClientName: sourceRaw.originalClientName ? String(sourceRaw.originalClientName).slice(0, 120) : null,
+        sourceTransferredFromName: sourceRaw.transferredFromName ? String(sourceRaw.transferredFromName).slice(0, 120) : null,
+        sourceTransferredFromPhone: sourceRaw.transferredFromPhone ? String(sourceRaw.transferredFromPhone).slice(0, 50) : null,
+        sourceTransferredFromCpf: sourceRaw.transferredFromCpf ? String(sourceRaw.transferredFromCpf).slice(0, 20) : null,
+        sourceTransferredAt: sourceRaw.transferredAt ? String(sourceRaw.transferredAt).slice(0, 50) : null,
+        sourceTransferReason: sourceRaw.transferReason ? String(sourceRaw.transferReason).slice(0, 300) : null,
       };
 
-      await updateDoc(doc(db, 'loans', transferringLoan.id), updatePayload);
-      const transferAction = await logAction(
-        'loan_transferred',
-        `Transferência de dívida: ${transferringLoan.clientName} → ${cleanName}${cleanReason ? ` (${cleanReason})` : ''}`,
-        cleanName,
-        transferringLoan.id,
-        transferringLoan.capital,
-        undefined,
-        undefined,
-        undefined,
-        cleanEmail || undefined
-      );
+      const batch = writeBatch(db);
 
-      const updatedLoanSnapshot: Loan = {
-        ...transferringLoan,
-        clientName: cleanName,
-        clientPhone: cleanPhone,
-        clientAddress: cleanAddress,
-        clientCpf: cleanCpf,
-        clientEmail: cleanEmail || undefined,
-        clientUid: undefined,
-        dueDate: finalDueDate,
-        status: nextStatus,
-        originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
-        transferredFromName: transferringLoan.clientName.slice(0, 120),
-        transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
-        transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
-        transferredAt: transferTimestamp.slice(0, 50),
-        transferReason: cleanReason
-      };
+      if (selectedTargetLoan) {
+        // Unificar no contrato existente do responsável mantendo o vencimento configurado
+        const targetDocSnap = await getDoc(doc(db, 'loans', selectedTargetLoan.id));
+        const targetRaw = (targetDocSnap.exists() ? targetDocSnap.data() : selectedTargetLoan) as Partial<Loan> & Record<string, unknown>;
+        const prevTargetCapital = Number(targetRaw.capital ?? selectedTargetLoan.capital) || 0;
+        const prevTargetRate = Number(targetRaw.interestRate ?? selectedTargetLoan.interestRate) || 0;
+        const prevTargetTotal = Number(targetRaw.totalBruto ?? Math.round(prevTargetCapital * (1 + prevTargetRate) * 100) / 100) || 0;
+        const keptDueDate = String(targetRaw.dueDate || selectedTargetLoan.dueDate).slice(0, 20);
 
-      setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName}!`);
-      setTransferringLoan(null);
-      setTransferReceiptLoan(updatedLoanSnapshot);
-      if (transferAction) {
-        setViewingReceipt(transferAction);
+        const newTargetCapital = Math.round((prevTargetCapital + addedCapital) * 100) / 100;
+        const newTargetTotalBruto = Math.round(newTargetCapital * (1 + nextInterestRate) * 100) / 100;
+
+        let nextStatus: Loan['status'] = (targetRaw.status as Loan['status']) || selectedTargetLoan.status;
+        if (nextStatus !== 'Agendado') {
+          const parsedDue = parseISO(keptDueDate);
+          if (!isNaN(parsedDue.getTime())) {
+            nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+          } else {
+            nextStatus = 'Pendente';
+          }
+        }
+
+        const prevSnapJsonRaw = targetRaw.transferSnapshot ? JSON.stringify(targetRaw.transferSnapshot) : null;
+        const previousSnapshotJson = prevSnapJsonRaw && prevSnapJsonRaw.length <= 4096 ? prevSnapJsonRaw : null;
+
+        const mergedSnapshot: TransferSnapshot = {
+          mode: 'merged',
+          ...baseSourceSnapshot,
+          targetPrevCapital: prevTargetCapital,
+          targetPrevInterestRate: prevTargetRate,
+          targetPrevTotalBruto: prevTargetTotal,
+          targetPrevDate: String(targetRaw.date || selectedTargetLoan.date).slice(0, 20),
+          targetPrevDueDate: keptDueDate,
+          targetPrevCapitalPago: Number(targetRaw.capitalPago ?? selectedTargetLoan.capitalPago ?? 0) || 0,
+          targetPrevJurosPagos: Number(targetRaw.jurosPagos ?? selectedTargetLoan.jurosPagos ?? 0) || 0,
+          targetPrevStatus: ((targetRaw.status as Loan['status']) || selectedTargetLoan.status),
+          targetPrevOriginalClientName: targetRaw.originalClientName ? String(targetRaw.originalClientName).slice(0, 120) : null,
+          targetPrevTransferredFromName: targetRaw.transferredFromName ? String(targetRaw.transferredFromName).slice(0, 120) : null,
+          targetPrevTransferredFromPhone: targetRaw.transferredFromPhone ? String(targetRaw.transferredFromPhone).slice(0, 50) : null,
+          targetPrevTransferredFromCpf: targetRaw.transferredFromCpf ? String(targetRaw.transferredFromCpf).slice(0, 20) : null,
+          targetPrevTransferredAt: targetRaw.transferredAt ? String(targetRaw.transferredAt).slice(0, 50) : null,
+          targetPrevTransferReason: targetRaw.transferReason ? String(targetRaw.transferReason).slice(0, 300) : null,
+          previousSnapshotJson
+        };
+
+        const targetUpdatePayload: Record<string, unknown> = {
+          capital: newTargetCapital,
+          interestRate: nextInterestRate,
+          totalBruto: newTargetTotalBruto,
+          dueDate: keptDueDate,
+          status: nextStatus,
+          originalClientName: String(targetRaw.originalClientName || targetRaw.clientName || selectedTargetLoan.clientName).slice(0, 120),
+          transferredFromName: transferringLoan.clientName.slice(0, 120),
+          transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+          transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+          transferredAt: transferTimestamp.slice(0, 50),
+          transferReason: cleanReason,
+          transferSnapshot: mergedSnapshot
+        };
+
+        const actionDescription = `Transferência unificada: ${transferringLoan.clientName} → ${selectedTargetLoan.clientName} • +${formatCurrency(addedCapital)} no capital (Total: ${formatCurrency(newTargetCapital)}, venc. mantido ${safeFormatDate(keptDueDate, 'dd/MM/yyyy')})${cleanReason ? ` (${cleanReason})` : ''}`;
+        const resolvedActionEmail = (String(targetRaw.clientEmail || '') || cleanEmail).trim().toLowerCase();
+        const actionPayload: Partial<SystemAction> & Record<string, unknown> = {
+          type: 'loan_transferred',
+          description: actionDescription,
+          clientName: selectedTargetLoan.clientName,
+          loanId: selectedTargetLoan.id,
+          amount: addedCapital,
+          capitalAmount: newTargetCapital,
+          interestAmount: 0,
+          date: transferTimestamp,
+          uid: user.uid,
+          confirmed: true
+        };
+        if (resolvedActionEmail) actionPayload.clientEmail = resolvedActionEmail;
+
+        batch.update(doc(db, 'loans', selectedTargetLoan.id), targetUpdatePayload);
+        batch.delete(doc(db, 'loans', transferringLoan.id));
+        batch.set(actionRef, actionPayload);
+        await batch.commit();
+
+        const updatedLoanSnapshot: Loan = {
+          ...selectedTargetLoan,
+          capital: newTargetCapital,
+          interestRate: nextInterestRate,
+          totalBruto: newTargetTotalBruto,
+          dueDate: keptDueDate,
+          status: nextStatus,
+          originalClientName: String(targetRaw.originalClientName || selectedTargetLoan.clientName).slice(0, 120),
+          transferredFromName: transferringLoan.clientName.slice(0, 120),
+          transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+          transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+          transferredAt: transferTimestamp.slice(0, 50),
+          transferReason: cleanReason,
+          transferSnapshot: mergedSnapshot
+        };
+
+        setAddSuccess(`Dívida de ${transferringLoan.clientName} unificada no contrato de ${selectedTargetLoan.clientName}! Capital total de ${formatCurrency(newTargetCapital)} com vencimento mantido em ${safeFormatDate(keptDueDate, 'dd/MM/yyyy')}.`);
+        setTransferringLoan(null);
+        setTransferTargetLoanId('');
+        setTransferReceiptLoan(updatedLoanSnapshot);
+        setViewingReceipt({ id: actionRef.id, ...actionPayload } as SystemAction);
+      } else {
+        // Responsável ainda não possui contrato ativo: reatribui contrato convertendo saldo total em Capital
+        const finalDueDate = (transferForm.dueDate || transferringLoan.dueDate).slice(0, 20);
+        const nextTotalBruto = Math.round(addedCapital * (1 + nextInterestRate) * 100) / 100;
+        const transferIssueDate = format(new Date(), 'yyyy-MM-dd');
+
+        let nextStatus: Loan['status'] = transferringLoan.status;
+        if (transferringLoan.status !== 'Agendado') {
+          const parsedDue = parseISO(finalDueDate);
+          if (!isNaN(parsedDue.getTime())) {
+            nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+          }
+        }
+
+        const prevSnapJsonRaw = sourceRaw.transferSnapshot ? JSON.stringify(sourceRaw.transferSnapshot) : null;
+        const previousSnapshotJson = prevSnapJsonRaw && prevSnapJsonRaw.length <= 4096 ? prevSnapJsonRaw : null;
+
+        const directSnapshot: TransferSnapshot = {
+          mode: 'direct',
+          ...baseSourceSnapshot,
+          previousSnapshotJson
+        };
+
+        const updatePayload: Record<string, unknown> = {
+          clientName: cleanName,
+          clientPhone: cleanPhone,
+          clientAddress: cleanAddress,
+          clientCpf: cleanCpf,
+          clientEmail: cleanEmail || null,
+          clientUid: null,
+          clientProfession: (matchedExistingClient?.profession || '').slice(0, 100),
+          clientMonthlyIncome: typeof matchedExistingClient?.monthlyIncome === 'number' ? matchedExistingClient.monthlyIncome : 0,
+          clientReceivingDetails: (matchedExistingClient?.receivingDetails || '').slice(0, 500),
+          date: transferIssueDate,
+          dueDate: finalDueDate,
+          capital: addedCapital,
+          interestRate: nextInterestRate,
+          totalBruto: nextTotalBruto,
+          capitalPago: 0,
+          jurosPagos: 0,
+          status: nextStatus,
+          originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
+          transferredFromName: transferringLoan.clientName.slice(0, 120),
+          transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+          transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+          transferredAt: transferTimestamp.slice(0, 50),
+          transferReason: cleanReason,
+          transferSnapshot: directSnapshot
+        };
+
+        const actionDescription = `Transferência de dívida: ${transferringLoan.clientName} → ${cleanName} • Capital consolidado: ${formatCurrency(addedCapital)}${cleanReason ? ` (${cleanReason})` : ''}`;
+        const actionPayload: Partial<SystemAction> & Record<string, unknown> = {
+          type: 'loan_transferred',
+          description: actionDescription,
+          clientName: cleanName,
+          loanId: transferringLoan.id,
+          amount: addedCapital,
+          capitalAmount: addedCapital,
+          interestAmount: 0,
+          date: transferTimestamp,
+          uid: user.uid,
+          confirmed: true
+        };
+        if (cleanEmail) actionPayload.clientEmail = cleanEmail;
+
+        batch.update(doc(db, 'loans', transferringLoan.id), updatePayload);
+        batch.set(actionRef, actionPayload);
+        await batch.commit();
+
+        const updatedLoanSnapshot: Loan = {
+          ...transferringLoan,
+          clientName: cleanName,
+          clientPhone: cleanPhone,
+          clientAddress: cleanAddress,
+          clientCpf: cleanCpf,
+          clientEmail: cleanEmail || undefined,
+          clientUid: undefined,
+          date: transferIssueDate,
+          dueDate: finalDueDate,
+          capital: addedCapital,
+          interestRate: nextInterestRate,
+          totalBruto: nextTotalBruto,
+          capitalPago: 0,
+          jurosPagos: 0,
+          status: nextStatus,
+          originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
+          transferredFromName: transferringLoan.clientName.slice(0, 120),
+          transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+          transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+          transferredAt: transferTimestamp.slice(0, 50),
+          transferReason: cleanReason,
+          transferSnapshot: directSnapshot
+        };
+
+        setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName} com capital de ${formatCurrency(addedCapital)}!`);
+        setTransferringLoan(null);
+        setTransferTargetLoanId('');
+        setTransferReceiptLoan(updatedLoanSnapshot);
+        setViewingReceipt({ id: actionRef.id, ...actionPayload } as SystemAction);
       }
+
       setTransferForm({
         clientName: '',
         clientPhone: '',
         clientCpf: '',
         clientEmail: '',
         clientAddress: '',
+        interestRate: '',
         dueDate: '',
         reason: ''
       });
@@ -2914,6 +3200,136 @@ export default function App() {
       handleFirestoreError(err, OperationType.UPDATE, `loans/${transferringLoan.id}`);
     } finally {
       setIsTransferring(false);
+    }
+  };
+
+  const handleCancelTransfer = async () => {
+    if (!user || !cancelingTransferLoan?.transferSnapshot || isCancelingTransfer) return;
+    const snap = cancelingTransferLoan.transferSnapshot;
+    setIsCancelingTransfer(true);
+
+    let prevSnapshot: TransferSnapshot | null = null;
+    if (snap.previousSnapshotJson) {
+      try {
+        prevSnapshot = JSON.parse(snap.previousSnapshotJson) as TransferSnapshot;
+      } catch {
+        prevSnapshot = null;
+      }
+    }
+
+    try {
+      const batch = writeBatch(db);
+
+      if (snap.mode === 'merged') {
+        const restoredTargetCapital = typeof snap.targetPrevCapital === 'number'
+          ? snap.targetPrevCapital
+          : Math.max(0, Math.round((cancelingTransferLoan.capital - snap.addedCapital) * 100) / 100);
+        const restoredTargetRate = typeof snap.targetPrevInterestRate === 'number'
+          ? snap.targetPrevInterestRate
+          : cancelingTransferLoan.interestRate;
+        const restoredTargetTotal = typeof snap.targetPrevTotalBruto === 'number'
+          ? snap.targetPrevTotalBruto
+          : Math.round(restoredTargetCapital * (1 + restoredTargetRate) * 100) / 100;
+
+        batch.update(doc(db, 'loans', cancelingTransferLoan.id), {
+          capital: restoredTargetCapital,
+          interestRate: restoredTargetRate,
+          totalBruto: restoredTargetTotal,
+          date: snap.targetPrevDate || cancelingTransferLoan.date,
+          dueDate: snap.targetPrevDueDate || cancelingTransferLoan.dueDate,
+          capitalPago: typeof snap.targetPrevCapitalPago === 'number' ? snap.targetPrevCapitalPago : (cancelingTransferLoan.capitalPago || 0),
+          jurosPagos: typeof snap.targetPrevJurosPagos === 'number' ? snap.targetPrevJurosPagos : (cancelingTransferLoan.jurosPagos || 0),
+          status: snap.targetPrevStatus || 'Pendente',
+          originalClientName: snap.targetPrevOriginalClientName ?? null,
+          transferredFromName: snap.targetPrevTransferredFromName ?? null,
+          transferredFromPhone: snap.targetPrevTransferredFromPhone ?? null,
+          transferredFromCpf: snap.targetPrevTransferredFromCpf ?? null,
+          transferredAt: snap.targetPrevTransferredAt ?? null,
+          transferReason: snap.targetPrevTransferReason ?? null,
+          transferSnapshot: prevSnapshot
+        });
+
+        const restoredSourcePayload: Record<string, unknown> = {
+          clientName: snap.sourceClientName,
+          clientPhone: snap.sourceClientPhone || '',
+          clientAddress: snap.sourceClientAddress || '',
+          clientCpf: snap.sourceClientCpf || '',
+          clientEmail: snap.sourceClientEmail ?? null,
+          clientUid: snap.sourceClientUid ?? null,
+          clientProfession: snap.sourceClientProfession || '',
+          clientMonthlyIncome: typeof snap.sourceClientMonthlyIncome === 'number' ? snap.sourceClientMonthlyIncome : 0,
+          clientReceivingDetails: snap.sourceClientReceivingDetails || '',
+          ...(snap.sourceRegistrationId ? { registrationId: snap.sourceRegistrationId } : {}),
+          date: snap.sourceDate,
+          dueDate: snap.sourceDueDate,
+          capital: snap.sourceCapital,
+          interestRate: snap.sourceInterestRate,
+          totalBruto: snap.sourceTotalBruto,
+          capitalPago: typeof snap.sourceCapitalPago === 'number' ? snap.sourceCapitalPago : 0,
+          jurosPagos: typeof snap.sourceJurosPagos === 'number' ? snap.sourceJurosPagos : 0,
+          status: snap.sourceStatus,
+          originalClientName: snap.sourceOriginalClientName ?? null,
+          transferredFromName: snap.sourceTransferredFromName ?? null,
+          transferredFromPhone: snap.sourceTransferredFromPhone ?? null,
+          transferredFromCpf: snap.sourceTransferredFromCpf ?? null,
+          transferredAt: snap.sourceTransferredAt ?? null,
+          transferReason: snap.sourceTransferReason ?? null,
+          transferSnapshot: null,
+          uid: user.uid,
+          createdAt: serverTimestamp()
+        };
+
+        batch.set(doc(db, 'loans', snap.sourceLoanId), restoredSourcePayload);
+      } else {
+        batch.update(doc(db, 'loans', cancelingTransferLoan.id), {
+          clientName: snap.sourceClientName,
+          clientPhone: snap.sourceClientPhone || '',
+          clientAddress: snap.sourceClientAddress || '',
+          clientCpf: snap.sourceClientCpf || '',
+          clientEmail: snap.sourceClientEmail ?? null,
+          clientUid: snap.sourceClientUid ?? null,
+          clientProfession: snap.sourceClientProfession || '',
+          clientMonthlyIncome: typeof snap.sourceClientMonthlyIncome === 'number' ? snap.sourceClientMonthlyIncome : 0,
+          clientReceivingDetails: snap.sourceClientReceivingDetails || '',
+          date: snap.sourceDate,
+          dueDate: snap.sourceDueDate,
+          capital: snap.sourceCapital,
+          interestRate: snap.sourceInterestRate,
+          totalBruto: snap.sourceTotalBruto,
+          capitalPago: typeof snap.sourceCapitalPago === 'number' ? snap.sourceCapitalPago : 0,
+          jurosPagos: typeof snap.sourceJurosPagos === 'number' ? snap.sourceJurosPagos : 0,
+          status: snap.sourceStatus,
+          originalClientName: snap.sourceOriginalClientName ?? null,
+          transferredFromName: snap.sourceTransferredFromName ?? null,
+          transferredFromPhone: snap.sourceTransferredFromPhone ?? null,
+          transferredFromCpf: snap.sourceTransferredFromCpf ?? null,
+          transferredAt: snap.sourceTransferredAt ?? null,
+          transferReason: snap.sourceTransferReason ?? null,
+          transferSnapshot: prevSnapshot
+        });
+      }
+
+      if (snap.actionId && /^[a-zA-Z0-9_\-]+$/.test(snap.actionId)) {
+        batch.delete(doc(db, 'actions', snap.actionId));
+      }
+
+      await batch.commit();
+
+      if (snap.mode === 'direct' && viewingClientLoans === cancelingTransferLoan.clientName) {
+        setViewingClientLoans(null);
+      }
+      setCancelingTransferLoan(null);
+      setViewingContract(null);
+      setPayingLoan(null);
+      if (viewingReceipt?.loanId === cancelingTransferLoan.id && viewingReceipt.type === 'loan_transferred') {
+        setViewingReceipt(null);
+        setTransferReceiptLoan(null);
+      }
+      setAddSuccess(`Transferência cancelada! O contrato de ${snap.sourceClientName} voltou exatamente como era antes.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${cancelingTransferLoan.id}`);
+    } finally {
+      setIsCancelingTransfer(false);
     }
   };
 
@@ -4927,7 +5343,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-3 pb-24 lg:py-10 space-y-3 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-2.5 pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:py-10 space-y-2.5 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -5143,36 +5559,27 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="p-0 sm:py-8 space-y-3 sm:space-y-8"
+                className="w-full p-0 sm:py-8 space-y-2.5 sm:space-y-8 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-2 sm:mb-6">
-                  <div className="space-y-1">
-                    <h2 className={cn("text-lg sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-4 sm:mb-7">
+                  <div className="space-y-1 sm:space-y-1.5">
+                    <h2 className={cn("text-[17px] sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
                       })()}
                     </h2>
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "w-[2px] h-3 rounded-full shrink-0",
-                          isDark ? "bg-gradient-to-b from-white/90 to-white/25" : "bg-slate-900/75"
-                        )}
-                      />
-                      <p className={cn(
-                        "text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
-                        isDark ? "text-zinc-400" : "text-slate-600"
-                      )}>
-                        Gerencie seus Empréstimos
-                      </p>
-                    </div>
+                    <p className={cn(
+                      "text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
+                      isDark ? "text-zinc-400" : "text-slate-600"
+                    )}>
+                      Gerencie seus Empréstimos
+                    </p>
                   </div>
                 </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-6">
+              <div className="w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-6">
                 <StatCard 
                   title="Capital Liberado" 
                   value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)} 
@@ -5219,7 +5626,7 @@ export default function App() {
                   }}
                 />
                 
-                <div className="sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2 sm:gap-6">
+                <div className="w-full sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2 sm:gap-6">
                   <StatCard 
                     title="Atrasados" 
                     value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
@@ -5255,14 +5662,14 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-6 mb-4 sm:mb-8">
+              <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-6 mb-2 sm:mb-8">
                 {/* CARD 1: VISÃO DE ATIVOS */}
                 <motion.div 
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
                   className={cn(
-                    "p-3.5 sm:p-6 2xl:p-7 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "w-full p-3.5 sm:p-6 2xl:p-7 rounded-[18px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
                     isDark
                       ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
                       : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
@@ -5279,38 +5686,38 @@ export default function App() {
                     </h3>
                   </div>
 
-                  <div className="space-y-2 sm:space-y-5 relative z-10">
-                    <div className={cn("flex justify-between items-end pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
-                       <div className="flex flex-col">
+                  <div className="w-full space-y-2 sm:space-y-5 relative z-10">
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                       <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
                          <span className="text-[11px] sm:text-xs font-medium text-slate-500">Clientes</span>
                        </div>
                        {loading ? (
-                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
+                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
                        )}
                     </div>
-                    <div className={cn("flex justify-between items-end pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
-                       <div className="flex flex-col">
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                       <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
                          <span className="text-[11px] sm:text-xs font-medium text-slate-500">Contratos</span>
                        </div>
                        {loading ? (
-                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
+                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
                        )}
                     </div>
-                    <div className="flex justify-between items-end pb-0.5 sm:pb-1">
-                       <div className="flex flex-col text-left">
+                    <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-0.5 sm:pb-1">
+                       <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
                          <span className="text-[11px] sm:text-xs font-medium text-slate-500">Inadimplência</span>
                        </div>
                        {loading ? (
-                         <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className="text-base sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums">
+                         <span className="text-base sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums shrink-0 text-right">
                            {((loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length / (loans.filter(l => l.status !== 'Pago' || l.capital > 0).length || 1)) * 100).toFixed(1)}%
                          </span>
                        )}
@@ -7673,6 +8080,15 @@ export default function App() {
                                           <ArrowLeftRight className="w-4 h-4" />
                                         </button>
                                       )}
+                                      {loan.transferSnapshot && (
+                                        <button
+                                          onClick={() => setCancelingTransferLoan(loan)}
+                                          className="p-2 bg-brand-danger/10 text-brand-danger hover:bg-brand-danger hover:text-white rounded-xl border border-brand-danger/20 transition-all active:scale-95"
+                                          title="Cancelar Transferência"
+                                        >
+                                          <RotateCcw className="w-4 h-4" />
+                                        </button>
+                                      )}
                                       <button 
                                         onClick={() => setViewingContract([loan])}
                                         className="p-2 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500 hover:text-white rounded-xl border border-emerald-500/20"
@@ -7919,6 +8335,15 @@ export default function App() {
                                       title="Transferir Empréstimo"
                                     >
                                       <ArrowLeftRight className="w-4 h-4 sm:w-5 sm:h-5" />
+                                    </button>
+                                  )}
+                                  {loan.transferSnapshot && (
+                                    <button
+                                      onClick={() => setCancelingTransferLoan(loan)}
+                                      className="p-2.5 sm:p-3.5 bg-brand-danger/10 text-brand-danger rounded-xl border border-brand-danger/20 active:scale-95 transition-all shrink-0"
+                                      title="Cancelar Transferência"
+                                    >
+                                      <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5" />
                                     </button>
                                   )}
                                   <button 
@@ -8602,16 +9027,28 @@ export default function App() {
                       </div>
                     </div>
 
-                    {payingLoan.status !== 'Pago' && (
-                      <div className="pt-2 border-t border-white/[0.06]">
-                        <button
-                          type="button"
-                          onClick={() => openTransferModal(payingLoan)}
-                          className="w-full py-3.5 px-4 rounded-2xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-400 border border-amber-500/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
-                        >
-                          <ArrowLeftRight className="w-4 h-4" />
-                          <span>Transferir Responsabilidade</span>
-                        </button>
+                    {(payingLoan.status !== 'Pago' || payingLoan.transferSnapshot) && (
+                      <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
+                        {payingLoan.status !== 'Pago' && (
+                          <button
+                            type="button"
+                            onClick={() => openTransferModal(payingLoan)}
+                            className="w-full py-3.5 px-4 rounded-2xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-400 border border-amber-500/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
+                          >
+                            <ArrowLeftRight className="w-4 h-4" />
+                            <span>Transferir Responsabilidade</span>
+                          </button>
+                        )}
+                        {payingLoan.transferSnapshot && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelingTransferLoan(payingLoan)}
+                            className="w-full py-3.5 px-4 rounded-2xl bg-brand-danger/10 hover:bg-brand-danger/15 text-brand-danger border border-brand-danger/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                            <span>Cancelar Transferência</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -8671,14 +9108,14 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2 border-t border-white/[0.06]">
                   <div className="min-w-0">
-                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Capital</span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Capital Atual</span>
                     <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                       {formatCurrency(transferringLoan.capital)}
                     </span>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Total Bruto</span>
-                    <span className="text-xs font-bold text-brand-accent tabular-nums">
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Total Devido</span>
+                    <span className="text-xs font-bold text-amber-400 tabular-nums">
                       {formatCurrency(transferringLoan.totalBruto)}
                     </span>
                   </div>
@@ -8688,6 +9125,15 @@ export default function App() {
                       {safeFormatDate(transferringLoan.dueDate, 'dd/MM/yyyy')}
                     </span>
                   </div>
+                </div>
+                <div className={cn(
+                  "pt-2 border-t text-[11px] font-medium flex flex-wrap items-center justify-between gap-1",
+                  isDark ? "border-white/[0.06] text-emerald-400" : "border-slate-200 text-emerald-700"
+                )}>
+                  <span>Novo Capital Consolidado:</span>
+                  <span className="font-bold tabular-nums">
+                    {formatCurrency(transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital)}
+                  </span>
                 </div>
               </div>
 
@@ -8780,19 +9226,35 @@ export default function App() {
                         }
                         return candidates.map((c) => {
                           const isSelected = transferForm.clientName === c.name;
+                          const clientActiveLoans = loans.filter(
+                            (l) =>
+                              l.id !== transferringLoan.id &&
+                              l.clientName.trim().toLowerCase() === c.name.trim().toLowerCase() &&
+                              l.status !== 'Agendado' &&
+                              (l.status !== 'Pago' || l.capital > 0)
+                          );
                           return (
                             <button
                               key={c.name}
                               type="button"
                               onClick={() => {
                                 setTransferError(null);
+                                const firstActive = clientActiveLoans[0] || null;
+                                setTransferTargetLoanId(firstActive ? firstActive.id : '');
+                                const today = startOfDay(new Date());
+                                const parsedSrcDue = parseISO(transferringLoan.dueDate);
+                                const fallbackDue = !isNaN(parsedSrcDue.getTime()) && startOfDay(parsedSrcDue) < today
+                                  ? format(addMonths(today, 1), 'yyyy-MM-dd')
+                                  : transferringLoan.dueDate;
                                 setTransferForm((prev) => ({
                                   ...prev,
                                   clientName: c.name,
                                   clientPhone: c.phone || '',
                                   clientCpf: c.cpf || '',
                                   clientEmail: c.email || '',
-                                  clientAddress: c.address || ''
+                                  clientAddress: c.address || '',
+                                  dueDate: firstActive ? firstActive.dueDate : fallbackDue,
+                                  interestRate: ((firstActive ? firstActive.interestRate : transferringLoan.interestRate) * 100).toString()
                                 }));
                               }}
                               className={cn(
@@ -8803,8 +9265,15 @@ export default function App() {
                               )}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className={cn("text-xs font-bold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>
-                                  {c.name}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className={cn("text-xs font-bold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>
+                                    {c.name}
+                                  </span>
+                                  {clientActiveLoans.length > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 text-[9px] font-bold uppercase tracking-wider">
+                                      {clientActiveLoans.length} contrato ativo · Venc. {safeFormatDate(clientActiveLoans[0].dueDate, 'dd/MM')}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[10px] text-slate-500 break-words mt-0.5">
                                   {[c.phone, c.cpf].filter(Boolean).join(' · ') || 'Sem contato'}
@@ -8869,18 +9338,83 @@ export default function App() {
                   </div>
                 )}
 
+                {selectedTargetLoan && (
+                  <div className={cn(
+                    "p-3.5 rounded-2xl border space-y-2.5",
+                    isDark ? "bg-emerald-500/[0.07] border-emerald-500/25" : "bg-emerald-50 border-emerald-200"
+                  )}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
+                        Unificação em Contrato Único
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">
+                        Vencimento mantido: {safeFormatDate(selectedTargetLoan.dueDate, 'dd/MM/yyyy')}
+                      </span>
+                    </div>
+                    <p className={cn("text-[11px] leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
+                      O responsável já possui empréstimo ativo. Todo o saldo transferido será somado ao capital desse contrato e o contrato anterior será encerrado, ficando apenas 1 contrato.
+                    </p>
+                    {transferRecipientActiveLoans.length > 1 && (
+                      <div className="space-y-1.5 pt-1">
+                        <label className="text-[9px] font-bold uppercase tracking-widest text-slate-400 block">
+                          Contrato de destino
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {transferRecipientActiveLoans.map((candLoan) => (
+                            <button
+                              key={candLoan.id}
+                              type="button"
+                              onClick={() => setTransferTargetLoanId(candLoan.id)}
+                              className={cn(
+                                "p-2.5 rounded-xl border text-left transition-all text-[11px]",
+                                selectedTargetLoan.id === candLoan.id
+                                  ? "border-emerald-400 bg-emerald-500/15 text-white"
+                                  : isDark ? "border-white/10 bg-black/30 text-slate-400" : "border-slate-200 bg-white text-slate-700"
+                              )}
+                            >
+                              <div className="font-bold tabular-nums">{formatCurrency(candLoan.capital)} capital</div>
+                              <div className="text-[10px] opacity-80">Venc. {safeFormatDate(candLoan.dueDate, 'dd/MM/yyyy')}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
                   <div className="space-y-1.5 min-w-0">
-                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Vencimento</label>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">
+                      {selectedTargetLoan ? 'Vencimento (Mantido do Contrato)' : 'Novo Vencimento'}
+                    </label>
                     <input
                       type="date"
                       required
-                      className="w-full glass-input py-3 text-xs"
-                      value={transferForm.dueDate}
-                      onChange={(e) => setTransferForm((prev) => ({ ...prev, dueDate: e.target.value }))}
+                      readOnly={!!selectedTargetLoan}
+                      className={cn(
+                        "w-full glass-input py-3 text-xs",
+                        selectedTargetLoan && "opacity-75 cursor-not-allowed"
+                      )}
+                      value={selectedTargetLoan ? selectedTargetLoan.dueDate : transferForm.dueDate}
+                      onChange={(e) => {
+                        if (!selectedTargetLoan) {
+                          setTransferForm((prev) => ({ ...prev, dueDate: e.target.value }));
+                        }
+                      }}
                     />
                   </div>
                   <div className="space-y-1.5 min-w-0">
+                    <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Taxa de Juros (%)</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Ex.: 20 ou 0"
+                      className="w-full glass-input py-3 text-xs"
+                      value={transferForm.interestRate}
+                      onChange={(e) => setTransferForm((prev) => ({ ...prev, interestRate: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2 min-w-0">
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Motivo da Transferência</label>
                     <input
                       type="text"
@@ -8892,20 +9426,59 @@ export default function App() {
                   </div>
                 </div>
 
-                {transferForm.clientName.trim() && (
-                  <div className={cn(
-                    "p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs",
-                    isDark ? "bg-amber-500/[0.06] border-amber-500/20" : "bg-amber-50 border-amber-200"
-                  )}>
-                    <span className={cn("font-medium break-words leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
-                      {transferringLoan.clientName}
-                    </span>
-                    <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0 self-center" />
-                    <span className={cn("font-bold break-words leading-snug sm:text-right", isDark ? "text-white" : "text-slate-900")}>
-                      {transferForm.clientName}
-                    </span>
-                  </div>
-                )}
+                {(() => {
+                  const addedCap = Math.round(
+                    (transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital) * 100
+                  ) / 100;
+                  const existingCap = selectedTargetLoan ? selectedTargetLoan.capital : 0;
+                  const previewCapital = Math.round((existingCap + addedCap) * 100) / 100;
+                  const parsedPct = parseLocaleNumber(transferForm.interestRate);
+                  const safePct = !isNaN(parsedPct) && parsedPct >= 0 ? Math.min(parsedPct, 1000) : 0;
+                  const previewTotal = Math.round(previewCapital * (1 + safePct / 100) * 100) / 100;
+                  const previewDueDate = selectedTargetLoan ? selectedTargetLoan.dueDate : transferForm.dueDate;
+                  return (
+                    <div className={cn(
+                      "p-3.5 rounded-xl border space-y-2.5 text-xs",
+                      isDark ? "bg-amber-500/[0.06] border-amber-500/20" : "bg-amber-50 border-amber-200"
+                    )}>
+                      {transferForm.clientName.trim() && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 pb-2 border-b border-amber-500/15">
+                          <span className={cn("font-medium break-words leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
+                            {transferringLoan.clientName}
+                          </span>
+                          <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0 self-center" />
+                          <span className={cn("font-bold break-words leading-snug sm:text-right", isDark ? "text-white" : "text-slate-900")}>
+                            {transferForm.clientName}
+                          </span>
+                        </div>
+                      )}
+                      {selectedTargetLoan && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pb-1">
+                          <span>Existente ({formatCurrency(existingCap)}) + Transferido ({formatCurrency(addedCap)})</span>
+                          <span className="font-bold text-amber-400">Venc.: {safeFormatDate(previewDueDate, 'dd/MM/yyyy')}</span>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                            {selectedTargetLoan ? 'Capital Único Final' : 'Capital do Responsável'}
+                          </span>
+                          <span className={cn("text-sm font-black tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                            {formatCurrency(previewCapital)}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Total ({safePct.toLocaleString('pt-BR')}% juros)
+                          </span>
+                          <span className="text-sm font-black text-emerald-400 tabular-nums">
+                            {formatCurrency(previewTotal)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {transferError && (
                   <div className="p-3 rounded-xl bg-brand-danger/10 border border-brand-danger/25 text-brand-danger text-xs font-semibold flex items-center gap-2">
@@ -8931,7 +9504,7 @@ export default function App() {
                     disabled={isTransferring || !transferForm.clientName.trim()}
                     className="flex-1 py-3.5 rounded-2xl bg-brand-primary text-black font-black text-xs uppercase tracking-widest shadow-lg shadow-brand-primary/20 hover:brightness-105 transition-all active:scale-[0.98] disabled:opacity-50"
                   >
-                    {isTransferring ? 'Transferindo...' : 'Confirmar Transferência'}
+                    {isTransferring ? 'Transferindo...' : selectedTargetLoan ? 'Unificar Contrato' : 'Confirmar Transferência'}
                   </button>
                 </div>
               </form>
@@ -9197,6 +9770,16 @@ export default function App() {
                               <ArrowLeftRight className="w-4 h-4" />
                             </button>
                           )}
+                          {loan.transferSnapshot && (
+                            <button
+                              onClick={() => setCancelingTransferLoan(loan)}
+                              className="px-3 py-2.5 bg-brand-danger/10 text-brand-danger rounded-xl border border-brand-danger/20 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 active:scale-95"
+                              title="Cancelar Transferência"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Desfazer Transf.</span>
+                            </button>
+                          )}
                           {loan.status !== 'Pago' && (
                             <button
                               onClick={() => sendWhatsAppCollection(loan)}
@@ -9345,6 +9928,15 @@ export default function App() {
                                     title="Transferir Empréstimo"
                                   >
                                     <ArrowLeftRight className="w-4 h-4" />
+                                  </button>
+                               )}
+                               {loan.transferSnapshot && (
+                                  <button
+                                    onClick={() => setCancelingTransferLoan(loan)}
+                                    className="p-2 bg-brand-danger/10 text-brand-danger hover:bg-brand-danger hover:text-white rounded-xl transition-all active:scale-95 border border-brand-danger/20"
+                                    title="Cancelar Transferência"
+                                  >
+                                    <RotateCcw className="w-4 h-4" />
                                   </button>
                                )}
                                {loan.status !== 'Pago' && (
@@ -9538,6 +10130,23 @@ export default function App() {
                   Imprimir
                 </button>
               </div>
+              {viewingContract.some(l => !!l.transferSnapshot) && (
+                <div className="space-y-2">
+                  {viewingContract.filter(l => !!l.transferSnapshot).map((transferredContract) => (
+                    <button
+                      key={`undo-contract-${transferredContract.id}`}
+                      type="button"
+                      onClick={() => setCancelingTransferLoan(transferredContract)}
+                      className="w-full flex items-center justify-center gap-2.5 px-6 py-4 bg-brand-danger/10 text-brand-danger border border-brand-danger/25 font-black uppercase tracking-widest text-[10px] rounded-3xl hover:bg-brand-danger hover:text-white transition-all active:scale-[0.98]"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>
+                        Cancelar Transferência{viewingContract.length > 1 ? ` (${transferredContract.transferredFromName})` : ''}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 onClick={() => setViewingContract(null)}
                 className="px-10 py-5 bg-slate-200 text-slate-800 font-black uppercase tracking-widest text-xs rounded-3xl hover:bg-slate-300 transition-all"
@@ -9931,18 +10540,18 @@ export default function App() {
                 {/* Amount Centerpiece */}
                 <div className="text-center mb-8 sm:mb-12 relative z-10">
                   <p className="text-[9px] font-black uppercase tracking-widest mb-3 sm:mb-4 text-slate-400">
-                    {isTransferReceipt ? 'Valor Total Transferido' : 'Valor Liquidado'}
+                    {isTransferReceipt ? 'Novo Capital Assumido' : 'Valor Liquidado'}
                   </p>
                   <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-slate-900">
                     <span className="text-lg sm:text-xl mr-2 text-slate-300">R$</span>
-                    {(isTransferReceipt ? transferTotal : (viewingReceipt?.amount || 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    {(isTransferReceipt ? transferCapital : (viewingReceipt?.amount || 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </h2>
                   <div className="mt-3 flex items-center justify-center gap-1.5 text-emerald-600">
                     <div className="w-4 h-4 rounded-full flex items-center justify-center bg-emerald-100">
                       <Check className="w-2.5 h-2.5" />
                     </div>
                     <span className="text-[8px] font-black uppercase tracking-[0.2em]">
-                      {isTransferReceipt ? 'RESPONSABILIDADE TRANSFERIDA' : 'EFETIVADO E CONCILIADO'}
+                      {isTransferReceipt ? 'SALDO CONVERTIDO EM CAPITAL' : 'EFETIVADO E CONCILIADO'}
                     </span>
                   </div>
                 </div>
@@ -9974,15 +10583,17 @@ export default function App() {
                     </div>
 
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Capital Principal</span>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Capital Consolidado</span>
                       <p className="font-black uppercase text-sm leading-tight text-slate-900">
                         {formatCurrency(transferCapital)}
                       </p>
                     </div>
                     <div className="sm:text-right">
-                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Juros do Período</span>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">
+                        Total do Contrato ({((transferLoanData?.interestRate ?? 0) * 100).toLocaleString('pt-BR')}% juros)
+                      </span>
                       <p className="font-black text-emerald-600 uppercase text-sm leading-tight">
-                        {formatCurrency(transferInterest)}
+                        {formatCurrency(transferTotal)}
                       </p>
                     </div>
 
@@ -10005,7 +10616,9 @@ export default function App() {
                         {transferLoanData?.transferReason
                           ? `Motivo registrado: ${transferLoanData.transferReason}. `
                           : ''}
-                        Fica formalizada a transferência integral da responsabilidade financeira deste contrato de {transferPreviousOwner} para {viewingReceipt?.clientName || transferLoanData?.clientName}, mantendo o saldo principal de {formatCurrency(transferCapital)} e total de {formatCurrency(transferTotal)} com vencimento em {transferDueDate}.
+                        {transferLoanData?.transferSnapshot?.mode === 'merged' && typeof transferLoanData.transferSnapshot.targetPrevCapital === 'number'
+                          ? `Fica formalizada a transferência e unificação da dívida de ${transferPreviousOwner} (${formatCurrency(transferLoanData.transferSnapshot.addedCapital)}) ao contrato vigente de ${viewingReceipt?.clientName || transferLoanData?.clientName} (capital anterior de ${formatCurrency(transferLoanData.transferSnapshot.targetPrevCapital)}), consolidando contrato único com capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''}, mantendo o vencimento em ${transferDueDate}.`
+                          : `Fica formalizada a transferência integral da dívida de ${transferPreviousOwner} para ${viewingReceipt?.clientName || transferLoanData?.clientName}, consolidando todo o valor em um novo capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''} com vencimento em ${transferDueDate}.`}
                       </p>
                     </div>
                   </div>
@@ -10104,6 +10717,16 @@ export default function App() {
                   Imprimir
                 </button>
               </div>
+              {isTransferReceipt && transferLoanData?.transferSnapshot && (
+                <button
+                  type="button"
+                  onClick={() => setCancelingTransferLoan(transferLoanData)}
+                  className="flex items-center justify-center gap-2 py-3.5 px-4 bg-brand-danger/10 text-brand-danger border border-brand-danger/25 rounded-2xl font-bold uppercase tracking-widest text-[10px] hover:bg-brand-danger hover:text-white transition-all"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Cancelar Transferência</span>
+                </button>
+              )}
               <button 
                 onClick={() => {
                   setViewingReceipt(null);
@@ -10117,6 +10740,74 @@ export default function App() {
           </div>
         </div>
       )})()}
+
+      {/* Cancel Transfer Confirmation Modal */}
+      {cancelingTransferLoan?.transferSnapshot && (
+        <div key="modal-cancel-transfer" className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+          <div className={cn(
+            "w-full max-w-md rounded-[28px] p-6 sm:p-8 border shadow-2xl space-y-5",
+            isDark ? "bg-[#0e0e11] border-white/10 text-white" : "bg-white border-slate-200 text-slate-900"
+          )}>
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-brand-danger/15 border border-brand-danger/25 flex items-center justify-center text-brand-danger shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold leading-snug">Cancelar Transferência?</h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  Tudo voltará exatamente como era antes desta transferência.
+                </p>
+              </div>
+            </div>
+
+            <div className={cn(
+              "p-4 rounded-2xl border space-y-2 text-xs",
+              isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+            )}>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Contrato restaurado:</span>
+                <span className="font-bold text-right break-words">{cancelingTransferLoan.transferSnapshot.sourceClientName}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Capital original:</span>
+                <span className="font-bold tabular-nums">{formatCurrency(cancelingTransferLoan.transferSnapshot.sourceCapital)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Vencimento original:</span>
+                <span className="font-bold tabular-nums">{safeFormatDate(cancelingTransferLoan.transferSnapshot.sourceDueDate, 'dd/MM/yyyy')}</span>
+              </div>
+              {cancelingTransferLoan.transferSnapshot.mode === 'merged' && typeof cancelingTransferLoan.transferSnapshot.targetPrevCapital === 'number' && (
+                <div className="pt-2 border-t border-white/[0.08] flex justify-between gap-2 text-emerald-400">
+                  <span>Contrato de {cancelingTransferLoan.clientName}:</span>
+                  <span className="font-bold tabular-nums">Volta para {formatCurrency(cancelingTransferLoan.transferSnapshot.targetPrevCapital)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                disabled={isCancelingTransfer}
+                onClick={() => setCancelingTransferLoan(null)}
+                className={cn(
+                  "flex-1 py-3.5 rounded-2xl font-bold text-xs uppercase tracking-widest border transition-all",
+                  isDark ? "bg-white/5 hover:bg-white/10 text-slate-300 border-white/10" : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+                )}
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={isCancelingTransfer}
+                onClick={handleCancelTransfer}
+                className="flex-1 py-3.5 rounded-2xl bg-brand-danger text-white font-black text-xs uppercase tracking-widest shadow-lg shadow-brand-danger/25 hover:brightness-110 transition-all active:scale-[0.98] disabled:opacity-50"
+              >
+                {isCancelingTransfer ? 'Restaurando...' : 'Sim, Desfazer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {viewingScheduleReceipt && (
         <div className="fixed inset-0 z-[100] flex justify-center items-start p-3 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
@@ -10515,7 +11206,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] right-4 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(66px+env(safe-area-inset-bottom))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -10602,10 +11293,7 @@ export default function App() {
             <button
               onClick={() => setShowMobileFabMenu(!showMobileFabMenu)}
               aria-label="Novo Empréstimo ou Agendamento"
-              className={cn(
-                "w-12 h-12 rounded-full shadow-[0_12px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/15 transition-all active:scale-90 flex items-center justify-center relative overflow-hidden",
-                isDark ? "bg-brand-primary text-black" : "bg-slate-900 text-white"
-              )}
+              className="w-11 h-11 rounded-full bg-white text-black shadow-[0_10px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/15 transition-all active:scale-90 flex items-center justify-center relative overflow-hidden"
             >
               <motion.div
                 animate={{ rotate: showMobileFabMenu ? 45 : 0 }}
@@ -10710,12 +11398,12 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
     <div 
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[18px] sm:rounded-[26px] border",
+        "w-full group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[16px] sm:rounded-[26px] border",
         isMini
-          ? "p-2.5 sm:p-5 space-y-1 sm:space-y-3 h-full"
+          ? "px-3 py-2 sm:p-5 space-y-1 sm:space-y-3 h-full"
           : compact
-            ? "p-3 sm:p-6 space-y-1.5 sm:space-y-4 h-full"
-            : "px-3.5 py-2.5 sm:p-6 space-y-1.5 sm:space-y-4",
+            ? "px-3 py-2 sm:p-6 space-y-1 sm:space-y-4 h-full"
+            : "px-3 py-2 sm:p-6 space-y-1 sm:space-y-4",
         isDark
           ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
@@ -10726,7 +11414,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       <div className="flex items-center justify-between gap-1.5 relative z-10">
         <div className={cn(
           "rounded-lg sm:rounded-xl border transition-colors duration-200 shrink-0", 
-          "p-1.5 sm:p-2.5",
+          "p-1 sm:p-2.5",
           iconColors[color]
         )}>
           {React.cloneElement(icon as React.ReactElement, { className: "w-3.5 h-3.5 sm:w-5 sm:h-5" })}
@@ -10736,8 +11424,8 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
             <div className="h-3.5 w-12 bg-slate-500/15 rounded animate-pulse" />
           ) : (
             <span className={cn(
-              "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right", 
-              "text-[9px] sm:text-[10px]",
+              "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right leading-none", 
+              "text-[8.5px] sm:text-[10px]",
               trendTextColors[color]
             )}>
               {trend}
@@ -10747,19 +11435,19 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       </div>
       <div className="relative z-10 min-w-0">
         <span className={cn(
-          "font-semibold text-slate-400 uppercase block break-words leading-snug",
-          "text-[9px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-0.5 sm:mb-1"
+          "font-semibold text-slate-400 uppercase block break-words leading-tight",
+          "text-[8.5px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-0.5 sm:mb-1"
         )}>{title}</span>
         {loading ? (
-          <div className="h-5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
+          <div className="h-4.5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-0.5" />
         ) : (
           <div className={cn(
             "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
             isMini
-              ? "text-base sm:text-xl"
+              ? "text-[15px] sm:text-xl leading-tight"
               : compact
-                ? "text-[15px] sm:text-[26px] leading-tight"
-                : "text-[18px] sm:text-[26px] leading-tight",
+                ? "text-[14.5px] sm:text-[26px] leading-tight"
+                : "text-[15.5px] sm:text-[26px] leading-snug",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
         )}

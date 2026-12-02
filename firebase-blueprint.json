@@ -82,6 +82,10 @@
           "maxLength": 300,
           "description": "Reason or note explaining the debt transfer."
         },
+        "transferSnapshot": {
+          "type": "object",
+          "description": "Reversible snapshot storing pre-transfer and pre-merge contract state for 1-click undo."
+        },
         "date": {
           "type": "string",
           "format": "date",
