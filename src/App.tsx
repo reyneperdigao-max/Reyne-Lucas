@@ -127,7 +127,7 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 // --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
 const AssetSparkline = () => (
-  <div className="w-full h-10 sm:h-14 mt-3 sm:mt-6 opacity-70 dark:opacity-80">
+  <div className="w-full h-7 sm:h-14 mt-2 sm:mt-6 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
@@ -5172,7 +5172,7 @@ export default function App() {
                   </div>
                 </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-6">
                 <StatCard 
                   title="Capital Liberado" 
                   value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)} 
@@ -5181,7 +5181,6 @@ export default function App() {
                   trend="Ativo"
                   isDark={isDark}
                   loading={loading}
-                  className="col-span-2 md:col-span-1"
                 />
                 <StatCard 
                   title="Capital Recebido" 
@@ -5190,7 +5189,6 @@ export default function App() {
                   color="success"
                   trend="Liquidado"
                   isDark={isDark}
-                  compact
                   loading={loading}
                   onClick={() => {
                     changeTab('Transações');
@@ -5209,7 +5207,6 @@ export default function App() {
                   color="primary"
                   trend="Lucro"
                   isDark={isDark}
-                  compact
                   loading={loading}
                   onClick={() => {
                     changeTab('Transações');
@@ -5222,7 +5219,7 @@ export default function App() {
                   }}
                 />
                 
-                <div className="col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2.5 sm:gap-6">
+                <div className="sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2 sm:gap-6">
                   <StatCard 
                     title="Atrasados" 
                     value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
@@ -5258,62 +5255,62 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 mb-4 sm:mb-8">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-6 mb-4 sm:mb-8">
                 {/* CARD 1: VISÃO DE ATIVOS */}
                 <motion.div 
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "p-3.5 sm:p-6 2xl:p-7 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
                     isDark
                       ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
                       : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
                   )}
                 >
-                  <div className="absolute top-4 right-4 opacity-15 group-hover:opacity-30 transition-opacity">
-                    <RealisticCoin className="w-5 h-5 sm:w-6 sm:h-6" />
+                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
+                    <RealisticCoin className="w-4 h-4 sm:w-6 sm:h-6" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
-                    <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
+                  <div className="relative z-10 flex flex-col mb-2.5 sm:mb-6">
+                    <span className={cn("text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] mb-0.5 sm:mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
                     <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                       Visão de Ativos
                     </h3>
                   </div>
 
-                  <div className="space-y-3 sm:space-y-5 relative z-10">
-                    <div className={cn("flex justify-between items-end pb-2.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                  <div className="space-y-2 sm:space-y-5 relative z-10">
+                    <div className={cn("flex justify-between items-end pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
-                         <span className="text-xs font-medium text-slate-500">Clientes</span>
+                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
+                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Clientes</span>
                        </div>
                        {loading ? (
-                         <div className="h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
+                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
                        )}
                     </div>
-                    <div className={cn("flex justify-between items-end pb-2.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                    <div className={cn("flex justify-between items-end pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
-                         <span className="text-xs font-medium text-slate-500">Contratos</span>
+                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
+                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Contratos</span>
                        </div>
                        {loading ? (
-                         <div className="h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
+                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
                        )}
                     </div>
                     <div className="flex justify-between items-end pb-0.5 sm:pb-1">
                        <div className="flex flex-col text-left">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
-                         <span className="text-xs font-medium text-slate-500">Inadimplência</span>
+                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
+                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Inadimplência</span>
                        </div>
                        {loading ? (
-                         <div className="h-6 w-16 bg-slate-500/15 rounded animate-pulse mt-1" />
+                         <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse mt-1" />
                        ) : (
-                         <span className="text-lg sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums">
+                         <span className="text-base sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums">
                            {((loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length / (loans.filter(l => l.status !== 'Pago' || l.capital > 0).length || 1)) * 100).toFixed(1)}%
                          </span>
                        )}
@@ -10713,12 +10710,12 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
     <div 
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[20px] sm:rounded-[26px] border",
+        "group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[18px] sm:rounded-[26px] border",
         isMini
-          ? "p-3 sm:p-5 space-y-1.5 sm:space-y-3 h-full"
+          ? "p-2.5 sm:p-5 space-y-1 sm:space-y-3 h-full"
           : compact
-            ? "p-3 sm:p-6 space-y-2 sm:space-y-4 h-full"
-            : "px-4 py-3 sm:p-6 space-y-2 sm:space-y-4",
+            ? "p-3 sm:p-6 space-y-1.5 sm:space-y-4 h-full"
+            : "px-3.5 py-2.5 sm:p-6 space-y-1.5 sm:space-y-4",
         isDark
           ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
@@ -10728,11 +10725,11 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
     >
       <div className="flex items-center justify-between gap-1.5 relative z-10">
         <div className={cn(
-          "rounded-xl border transition-colors duration-200 shrink-0", 
-          (isMini || compact) ? "p-1.5 sm:p-2.5" : "p-2 sm:p-2.5",
+          "rounded-lg sm:rounded-xl border transition-colors duration-200 shrink-0", 
+          "p-1.5 sm:p-2.5",
           iconColors[color]
         )}>
-          {React.cloneElement(icon as React.ReactElement, { className: (isMini || compact) ? "w-4 h-4 sm:w-5 sm:h-5" : "w-4 h-4 sm:w-5 sm:h-5" })}
+          {React.cloneElement(icon as React.ReactElement, { className: "w-3.5 h-3.5 sm:w-5 sm:h-5" })}
         </div>
         {trend && (
           loading ? (
@@ -10740,7 +10737,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
           ) : (
             <span className={cn(
               "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right", 
-              (isMini || compact) ? "text-[9px] sm:text-[10px]" : "text-[10px]",
+              "text-[9px] sm:text-[10px]",
               trendTextColors[color]
             )}>
               {trend}
@@ -10751,10 +10748,10 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       <div className="relative z-10 min-w-0">
         <span className={cn(
           "font-semibold text-slate-400 uppercase block break-words leading-snug",
-          (isMini || compact) ? "text-[9px] sm:text-[10px] tracking-[0.1em] sm:tracking-[0.14em] mb-0.5 sm:mb-1" : "text-[10px] tracking-[0.14em] mb-1"
+          "text-[9px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-0.5 sm:mb-1"
         )}>{title}</span>
         {loading ? (
-          <div className="h-6 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
+          <div className="h-5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
         ) : (
           <div className={cn(
             "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
@@ -10762,7 +10759,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
               ? "text-base sm:text-xl"
               : compact
                 ? "text-[15px] sm:text-[26px] leading-tight"
-                : "text-xl sm:text-[26px] leading-tight",
+                : "text-[18px] sm:text-[26px] leading-tight",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
         )}
