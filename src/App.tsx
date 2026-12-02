@@ -129,7 +129,7 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 // --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
 const AssetSparkline = () => (
-  <div className="w-full h-6 sm:h-14 mt-2 sm:mt-6 opacity-70 dark:opacity-80">
+  <div className="w-full h-5 sm:h-14 mt-1.5 sm:mt-6 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
@@ -5256,10 +5256,10 @@ export default function App() {
 
         {/* Header */}
         <header className={cn(
-          "shrink-0 relative z-40 border-b transition-colors pt-[env(safe-area-inset-top)]",
+          "shrink-0 relative z-40 border-b transition-colors pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] pb-1 lg:pt-0 lg:pb-0",
           isDark ? "bg-[#050608] border-white/[0.08]" : "bg-white border-slate-200"
         )}>
-          <div className="w-full px-3.5 sm:px-6 h-[52px] sm:h-20 flex items-center justify-between gap-2">
+          <div className="w-full px-3.5 sm:px-6 h-[50px] sm:h-20 flex items-center justify-between gap-2">
             {/* Mobile Sidebar Toggle & Live Clock */}
             <div className="flex lg:hidden items-center gap-2.5 min-w-0">
               <button 
@@ -5343,7 +5343,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-2.5 pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:py-10 space-y-2.5 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-2 pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:py-10 space-y-2 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -5559,10 +5559,10 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full p-0 sm:py-8 space-y-2.5 sm:space-y-8 pb-2 sm:pb-0"
+                className="w-full p-0 sm:py-8 space-y-2 sm:space-y-8 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-4 sm:mb-7">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-3 sm:mb-7">
                   <div className="space-y-1 sm:space-y-1.5">
                     <h2 className={cn("text-[17px] sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
@@ -5669,25 +5669,25 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
                   className={cn(
-                    "w-full p-3.5 sm:p-6 2xl:p-7 rounded-[18px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "w-full p-3 sm:p-6 2xl:p-7 rounded-[18px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
                     isDark
                       ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
                       : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
                   )}
                 >
-                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
+                  <div className="absolute top-3 right-3 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
                     <RealisticCoin className="w-4 h-4 sm:w-6 sm:h-6" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-2.5 sm:mb-6">
+                  <div className="relative z-10 flex flex-col mb-2 sm:mb-6">
                     <span className={cn("text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] mb-0.5 sm:mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
                     <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                       Visão de Ativos
                     </h3>
                   </div>
 
-                  <div className="w-full space-y-2 sm:space-y-5 relative z-10">
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                  <div className="w-full space-y-1.5 sm:space-y-5 relative z-10">
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
                          <span className="text-[11px] sm:text-xs font-medium text-slate-500">Clientes</span>
@@ -5698,7 +5698,7 @@ export default function App() {
                          <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
                        )}
                     </div>
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1.5 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
                          <span className="text-[11px] sm:text-xs font-medium text-slate-500">Contratos</span>
@@ -11400,10 +11400,10 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       className={cn(
         "w-full group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[16px] sm:rounded-[26px] border",
         isMini
-          ? "px-3 py-2 sm:p-5 space-y-1 sm:space-y-3 h-full"
+          ? "px-3 py-1.5 sm:p-5 space-y-0.5 sm:space-y-3 h-full"
           : compact
-            ? "px-3 py-2 sm:p-6 space-y-1 sm:space-y-4 h-full"
-            : "px-3 py-2 sm:p-6 space-y-1 sm:space-y-4",
+            ? "px-3 py-1.5 sm:p-6 space-y-0.5 sm:space-y-4 h-full"
+            : "px-3 py-1.5 sm:p-6 space-y-0.5 sm:space-y-4",
         isDark
           ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
