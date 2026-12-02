@@ -93,6 +93,14 @@
     outline-offset: 2px;
   }
   
+  input[type="date"] {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    display: block;
+    box-sizing: border-box;
+  }
+
   /* Prevent iOS/mobile automatic zoom on focal inputs */
   @media (max-width: 768px) {
     input, select, textarea {
@@ -112,24 +120,26 @@
   }
 }
 
-.glass {
-  @apply bg-[#0B0C0F]/85 backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_12px_36px_-12px_rgba(0,0,0,0.65)];
-}
+@layer components {
+  .glass {
+    @apply bg-[#0B0C0F]/85 backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_12px_36px_-12px_rgba(0,0,0,0.65)];
+  }
 
-.glass-card {
-  @apply bg-gradient-to-b from-[#111318]/95 to-[#090A0D]/98 backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] rounded-[24px] sm:rounded-[28px] transition-all duration-200 hover:border-white/[0.14];
-}
+  .glass-card {
+    @apply bg-gradient-to-b from-[#111318]/95 to-[#090A0D]/98 backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] rounded-[24px] sm:rounded-[28px] transition-all duration-200 hover:border-white/[0.14];
+  }
 
-.glass-input {
-  @apply bg-white/[0.03] border border-white/[0.09] rounded-xl sm:rounded-2xl px-4 sm:px-5 py-3.5 text-white text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary/50 focus:bg-white/[0.06] transition-all duration-200 placeholder:text-slate-600;
-}
+  .glass-input {
+    @apply bg-white/[0.03] border border-white/[0.09] rounded-xl sm:rounded-2xl px-4 sm:px-5 py-3.5 text-white text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary/50 focus:bg-white/[0.06] transition-all duration-200 placeholder:text-slate-600 min-w-0 max-w-full;
+  }
 
-.btn-primary {
-  @apply bg-brand-primary hover:bg-white text-black px-6 py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all duration-200 shadow-[0_8px_24px_-6px_rgba(255,255,255,0.2)] active:scale-[0.98] uppercase tracking-wider;
-}
+  .btn-primary {
+    @apply bg-brand-primary hover:bg-white text-black px-6 py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-bold transition-all duration-200 shadow-[0_8px_24px_-6px_rgba(255,255,255,0.2)] active:scale-[0.98] uppercase tracking-wider;
+  }
 
-.btn-ghost {
-  @apply bg-white/[0.04] hover:bg-white/[0.09] text-white px-6 py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-semibold transition-all duration-200 border border-white/[0.08] active:scale-[0.98];
+  .btn-ghost {
+    @apply bg-white/[0.04] hover:bg-white/[0.09] text-white px-6 py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-semibold transition-all duration-200 border border-white/[0.08] active:scale-[0.98];
+  }
 }
 
 .text-neon-red {

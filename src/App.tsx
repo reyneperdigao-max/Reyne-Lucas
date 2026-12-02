@@ -746,6 +746,7 @@ export default function App() {
   }, [viewingClientLoans, loans]);
 
   const [viewingReceipt, setViewingReceipt] = useState<SystemAction | null>(null);
+  const [transferReceiptLoan, setTransferReceiptLoan] = useState<Loan | null>(null);
   const [viewingScheduleReceipt, setViewingScheduleReceipt] = useState<Loan | null>(null);
   const [shareModalData, setShareModalData] = useState<{
     isOpen: boolean;
@@ -1138,16 +1139,38 @@ export default function App() {
         let detailsText = '';
 
         if (elementId === 'printable-receipt' && viewingReceipt) {
-          const amountStr = (viewingReceipt.amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-          const dateStr = viewingReceipt.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '';
-          const nameStr = viewingReceipt.clientName || 'Cliente';
-          const opType = viewingReceipt.description?.toLowerCase()?.includes('juros') ? 'Rendimentos' : 
-                         viewingReceipt.description?.toLowerCase()?.includes('capital') ? 'Amortização' : 
-                         'Recebimento';
-          const authId = (viewingReceipt.id ? viewingReceipt.id.toUpperCase() : 'NEXUS') + '-' + (viewingReceipt.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime());
+          if (viewingReceipt.type === 'loan_transferred') {
+            const relatedLoan = (transferReceiptLoan && transferReceiptLoan.id === viewingReceipt.loanId ? transferReceiptLoan : null)
+              || loans.find(l => l.id === viewingReceipt.loanId);
+            fileName = 'comprovante_transferencia.png';
+            shareTitle = 'Comprovante de Transferência';
+            shareText = customShareText !== undefined ? customShareText : 'Segue o comprovante de transferência de responsabilidade Nexus Private.';
 
-          whatsappText = `*COMPROVANTE DE RECEBIMENTO*%0A*NEXUS PRIVATE*%0A%0A*Pagador:* ${encodeURIComponent(nameStr)}%0A*Valor:* R$ ${encodeURIComponent(amountStr)}%0A*Data:* ${encodeURIComponent(dateStr)}%0A*Operação:* ${encodeURIComponent(opType)}%0A*Descrição:* ${encodeURIComponent(viewingReceipt.description || '')}%0A*Autenticação:* ${encodeURIComponent(authId)}%0A%0A_Enviado via Nexus Private_`;
-          detailsText = `COMPROVANTE DE RECEBIMENTO\nNEXUS PRIVATE\n\nPagador: ${nameStr}\nValor: R$ ${amountStr}\nData: ${dateStr}\nOperação: ${opType}\nDescrição: ${viewingReceipt.description || ''}\nAutenticação: ${authId}`;
+            const newOwnerStr = viewingReceipt.clientName || relatedLoan?.clientName || 'Novo Responsável';
+            const prevOwnerStr = relatedLoan?.transferredFromName || relatedLoan?.originalClientName || 'Titular Anterior';
+            const capitalVal = relatedLoan?.capital ?? viewingReceipt.amount ?? 0;
+            const totalVal = relatedLoan?.totalBruto ?? capitalVal;
+            const capStr = capitalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+            const totalStr = totalVal.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+            const dueStr = relatedLoan?.dueDate ? safeFormatDate(relatedLoan.dueDate, 'dd/MM/yyyy') : '---';
+            const dateStr = viewingReceipt.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '';
+            const reasonStr = relatedLoan?.transferReason || '';
+            const authId = `TRF-${viewingReceipt.id ? viewingReceipt.id.toUpperCase() : 'NEXUS'}-${viewingReceipt.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime()}`;
+
+            whatsappText = `*COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO*%0A*NEXUS PRIVATE*%0A%0A*Novo Responsável:* ${encodeURIComponent(newOwnerStr)}%0A*Titular Anterior:* ${encodeURIComponent(prevOwnerStr)}%0A*Capital Principal:* R$ ${encodeURIComponent(capStr)}%0A*Total do Contrato:* R$ ${encodeURIComponent(totalStr)}%0A*Vencimento:* ${encodeURIComponent(dueStr)}${reasonStr ? `%0A*Motivo:* ${encodeURIComponent(reasonStr)}` : ''}%0A*Data da Transferência:* ${encodeURIComponent(dateStr)}%0A*Autenticação:* ${encodeURIComponent(authId)}%0A%0A_Enviado via Nexus Private_`;
+            detailsText = `COMPROVANTE DE TRANSFERÊNCIA DE EMPRÉSTIMO\nNEXUS PRIVATE\n\nNovo Responsável: ${newOwnerStr}\nTitular Anterior: ${prevOwnerStr}\nCapital Principal: R$ ${capStr}\nTotal do Contrato: R$ ${totalStr}\nVencimento: ${dueStr}${reasonStr ? `\nMotivo: ${reasonStr}` : ''}\nData da Transferência: ${dateStr}\nAutenticação: ${authId}`;
+          } else {
+            const amountStr = (viewingReceipt.amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+            const dateStr = viewingReceipt.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '';
+            const nameStr = viewingReceipt.clientName || 'Cliente';
+            const opType = viewingReceipt.description?.toLowerCase()?.includes('juros') ? 'Rendimentos' : 
+                           viewingReceipt.description?.toLowerCase()?.includes('capital') ? 'Amortização' : 
+                           'Recebimento';
+            const authId = (viewingReceipt.id ? viewingReceipt.id.toUpperCase() : 'NEXUS') + '-' + (viewingReceipt.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime());
+
+            whatsappText = `*COMPROVANTE DE RECEBIMENTO*%0A*NEXUS PRIVATE*%0A%0A*Pagador:* ${encodeURIComponent(nameStr)}%0A*Valor:* R$ ${encodeURIComponent(amountStr)}%0A*Data:* ${encodeURIComponent(dateStr)}%0A*Operação:* ${encodeURIComponent(opType)}%0A*Descrição:* ${encodeURIComponent(viewingReceipt.description || '')}%0A*Autenticação:* ${encodeURIComponent(authId)}%0A%0A_Enviado via Nexus Private_`;
+            detailsText = `COMPROVANTE DE RECEBIMENTO\nNEXUS PRIVATE\n\nPagador: ${nameStr}\nValor: R$ ${amountStr}\nData: ${dateStr}\nOperação: ${opType}\nDescrição: ${viewingReceipt.description || ''}\nAutenticação: ${authId}`;
+          }
         } else if (elementId === 'printable-schedule-receipt' && viewingScheduleReceipt) {
           const clientStr = viewingScheduleReceipt.clientName || 'Cliente';
           const capStr = (viewingScheduleReceipt.capital || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
@@ -2842,7 +2865,7 @@ export default function App() {
       };
 
       await updateDoc(doc(db, 'loans', transferringLoan.id), updatePayload);
-      await logAction(
+      const transferAction = await logAction(
         'loan_transferred',
         `Transferência de dívida: ${transferringLoan.clientName} → ${cleanName}${cleanReason ? ` (${cleanReason})` : ''}`,
         cleanName,
@@ -2854,8 +2877,30 @@ export default function App() {
         cleanEmail || undefined
       );
 
+      const updatedLoanSnapshot: Loan = {
+        ...transferringLoan,
+        clientName: cleanName,
+        clientPhone: cleanPhone,
+        clientAddress: cleanAddress,
+        clientCpf: cleanCpf,
+        clientEmail: cleanEmail || undefined,
+        clientUid: undefined,
+        dueDate: finalDueDate,
+        status: nextStatus,
+        originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
+        transferredFromName: transferringLoan.clientName.slice(0, 120),
+        transferredFromPhone: (transferringLoan.clientPhone || '').slice(0, 50),
+        transferredFromCpf: (transferringLoan.clientCpf || '').slice(0, 20),
+        transferredAt: transferTimestamp.slice(0, 50),
+        transferReason: cleanReason
+      };
+
       setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName}!`);
       setTransferringLoan(null);
+      setTransferReceiptLoan(updatedLoanSnapshot);
+      if (transferAction) {
+        setViewingReceipt(transferAction);
+      }
       setTransferForm({
         clientName: '',
         clientPhone: '',
@@ -5325,8 +5370,8 @@ export default function App() {
                                 isDark ? "bg-red-500/[0.03] border-white/[0.05] hover:bg-red-500/[0.07]" : "bg-red-50/40 border-red-100 hover:bg-red-50"
                               )}
                             >
-                              <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs font-semibold truncate", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
                                 <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
                                   Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
                                 </span>
@@ -5399,8 +5444,8 @@ export default function App() {
                                 isDark ? "bg-emerald-500/[0.03] border-white/[0.05] hover:bg-emerald-500/[0.07]" : "bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50"
                               )}
                             >
-                              <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs font-semibold truncate", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
                                 <span className="text-[10px] text-slate-400 font-medium mt-0.5 tabular-nums">
                                   Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                 </span>
@@ -5464,39 +5509,58 @@ export default function App() {
                           Nenhuma movimentação registrada ainda.
                         </div>
                       ) : (
-                        actions.slice(0, 6).map((action) => (
-                          <div key={action.id} className={cn(
-                            "flex items-center justify-between gap-3 p-2.5 sm:px-3.5 sm:py-3 rounded-xl transition-colors border border-transparent",
-                            isDark ? "hover:bg-white/[0.03] hover:border-white/[0.06]" : "hover:bg-slate-50 hover:border-slate-100"
-                          )}>
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className={cn(
-                                "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border",
-                                action.type === 'payment_received'
-                                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                                  : action.type === 'loan_deleted'
-                                  ? "bg-red-500/10 border-red-500/20 text-red-400"
-                                  : action.type === 'loan_transferred'
-                                  ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
-                                  : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
-                              )}>
-                                {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
-                                 action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
-                                 action.type === 'loan_transferred' ? <ArrowLeftRight className="w-3.5 h-3.5" /> :
-                                 <FileText className="w-3.5 h-3.5" />}
+                        actions.slice(0, 6).map((action) => {
+                          const canOpenReceipt = action.type === 'payment_received' || action.type === 'loan_transferred';
+                          return (
+                            <div
+                              key={action.id}
+                              onClick={() => {
+                                if (canOpenReceipt) {
+                                  setTransferReceiptLoan(null);
+                                  setViewingReceipt(action);
+                                }
+                              }}
+                              className={cn(
+                                "flex items-start sm:items-center justify-between gap-3 p-2.5 sm:px-3.5 sm:py-3 rounded-xl transition-colors border border-transparent",
+                                canOpenReceipt && "cursor-pointer",
+                                isDark ? "hover:bg-white/[0.03] hover:border-white/[0.06]" : "hover:bg-slate-50 hover:border-slate-100"
+                              )}
+                            >
+                              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                                <div className={cn(
+                                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 sm:mt-0",
+                                  action.type === 'payment_received'
+                                    ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                                    : action.type === 'loan_deleted'
+                                    ? "bg-red-500/10 border-red-500/20 text-red-400"
+                                    : action.type === 'loan_transferred'
+                                    ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
+                                    : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
+                                )}>
+                                  {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
+                                   action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
+                                   action.type === 'loan_transferred' ? <ArrowLeftRight className="w-3.5 h-3.5" /> :
+                                   <FileText className="w-3.5 h-3.5" />}
+                                </div>
+                                <div className="flex flex-col min-w-0 flex-1">
+                                  <span className={cn("text-xs sm:text-sm font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
+                                  <span className={cn("text-[11px] break-words leading-snug mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>{action.description}</span>
+                                  {action.type === 'loan_transferred' && (
+                                    <span className="text-[10px] font-semibold text-amber-400 mt-1 inline-flex items-center gap-1">
+                                      <FileText className="w-3 h-3" />
+                                      Ver comprovante
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <div className="flex flex-col min-w-0">
-                                <span className={cn("text-xs sm:text-sm font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
-                                <span className={cn("text-[11px] truncate", isDark ? "text-slate-400" : "text-slate-500")}>{action.description}</span>
+                              <div className="text-right shrink-0">
+                                <span className="text-[11px] font-medium text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                                  {safeFormatDate(action.date, 'dd/MM · HH:mm')}
+                                </span>
                               </div>
                             </div>
-                            <div className="text-right shrink-0">
-                              <span className="text-[11px] font-medium text-slate-400 font-mono tabular-nums">
-                                {safeFormatDate(action.date, 'dd/MM · HH:mm')}
-                              </span>
-                            </div>
-                          </div>
-                        ))
+                          );
+                        })
                       )}
                   </div>
               </div>
@@ -6961,7 +7025,7 @@ export default function App() {
                           </div>
                           <div className="text-left">
                             <h4 className="text-[10px] font-black uppercase tracking-widest text-white">{item.title}</h4>
-                            <p className="text-[8px] text-slate-600 font-bold uppercase tracking-[0.1em] mt-1 line-clamp-1">{item.subtitle}</p>
+                            <p className="text-[9px] text-slate-400 font-bold uppercase tracking-[0.1em] mt-1 leading-snug break-words">{item.subtitle}</p>
                           </div>
                         </button>
                       ))}
@@ -6971,9 +7035,9 @@ export default function App() {
                       key={`section-${activeSettingsSection}`}
                       initial={{ opacity: 0, scale: 0.98 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="bg-white/[0.02] border border-white/5 rounded-[40px] overflow-hidden"
+                      className="bg-white/[0.02] border border-white/5 rounded-[28px] sm:rounded-[40px] overflow-hidden"
                     >
-                      <div className="p-8 space-y-8">
+                      <div className="p-5 sm:p-8 space-y-6 sm:space-y-8">
                         {activeSettingsSection === 'perfil' && (
                           <div className="space-y-8">
                             <div className="flex justify-center">
@@ -7046,7 +7110,7 @@ export default function App() {
 
                             <div className="space-y-4">
                               <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 block">Instituição Bancária</label>
-                              <div className="grid grid-cols-4 gap-3 max-h-[180px] overflow-y-auto pr-2 custom-scrollbar">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
                                 {BRAZILIAN_BANKS.map((bank) => (
                                   <button
                                     key={bank.id}
@@ -7711,24 +7775,24 @@ export default function App() {
                                   <div className={cn("font-black text-xs tracking-tight", isDark ? "text-slate-300" : "text-slate-700")}>{safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}</div>
                                 </div>
                               </div>
-                              <div className="flex gap-2 pt-2">
+                              <div className="flex flex-wrap gap-2 pt-2">
                                 <button 
                                   onClick={() => setViewingClientLoans(loan.clientName)}
-                                  className="p-3.5 bg-white/5 text-slate-400 rounded-xl border border-white/10 active:scale-95 transition-all"
+                                  className="p-3 bg-white/5 text-slate-400 rounded-xl border border-white/10 active:scale-95 transition-all shrink-0"
                                   title="Ver Histórico"
                                 >
                                   <History className="w-5 h-5" />
                                 </button>
                                 <button 
                                   onClick={() => setViewingContract([loan])}
-                                  className="p-3.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all"
+                                  className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all shrink-0"
                                   title="Emitir Comprovante"
                                 >
                                   <FileText className="w-5 h-5" />
                                 </button>
                                 <button 
                                   onClick={() => sendWhatsAppCollection(loan)}
-                                  className="p-3.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all"
+                                  className="p-3 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95 transition-all shrink-0"
                                   title="Cobrança WhatsApp"
                                 >
                                   <MessageCircle className="w-5 h-5" />
@@ -7738,9 +7802,9 @@ export default function App() {
                                     setPayingLoan(loan); 
                                     setLastAction(null);
                                   }}
-                                  className="flex-1 flex items-center justify-center gap-3 py-3.5 bg-gradient-to-r from-brand-accent to-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-accent/20 active:scale-95 transition-all"
+                                  className="flex-1 min-w-[120px] flex items-center justify-center gap-2 py-3 px-3 bg-gradient-to-r from-brand-accent to-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand-accent/20 active:scale-95 transition-all"
                                 >
-                                  <DollarSign className="w-5 h-5" />
+                                  <DollarSign className="w-4 h-4 shrink-0" />
                                   <span>Amortizar</span>
                                 </button>
                               </div>
@@ -7812,7 +7876,7 @@ export default function App() {
                             )}
                           </div>
 
-                          <div className="flex gap-1.5 sm:gap-2 pt-2">
+                          <div className="flex flex-wrap gap-1.5 sm:gap-2 pt-2">
                              {loan.status !== 'Agendado' && (
                                <button 
                                   onClick={() => setViewingClientLoans(loan.clientName)}
@@ -7921,7 +7985,7 @@ export default function App() {
             className="absolute inset-0 bg-black/80 backdrop-blur-sm"
           />
           <div 
-            className="relative w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-2xl glass-card p-6 sm:p-8 overflow-y-auto custom-scrollbar rounded-none sm:rounded-[32px]"
+            className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-2xl glass-card px-5 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 overflow-y-auto overflow-x-hidden custom-scrollbar rounded-none sm:rounded-[32px]"
           >
               <div className="flex items-center justify-between mb-6 sm:mb-8">
                 <div>
@@ -8162,7 +8226,7 @@ export default function App() {
               className="absolute inset-0 bg-black/80 backdrop-blur-sm"
             />
             <div 
-              className="relative w-full h-full sm:h-auto sm:max-w-md glass-card p-6 sm:p-8 overflow-y-auto sm:rounded-[32px] rounded-none shadow-2xl space-y-6 sm:space-y-8"
+              className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-md glass-card px-5 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 overflow-y-auto overflow-x-hidden sm:rounded-[32px] rounded-none shadow-2xl space-y-6 sm:space-y-8"
             >
               <div className="flex items-center gap-4 mb-8">
                 <button 
@@ -8289,7 +8353,7 @@ export default function App() {
                                   <div className="p-3 bg-white/5 rounded-xl border border-white/10 flex items-start gap-3 text-left">
                                     <div className="flex-1 min-w-0">
                                       <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Código Copia e Cola</span>
-                                      <p className="text-[10px] font-mono text-slate-300 break-all line-clamp-2 leading-relaxed opacity-60">
+                                      <p className="text-[10px] font-mono text-slate-300 break-all leading-relaxed opacity-75">
                                         {pixPayload}
                                       </p>
                                     </div>
@@ -8566,20 +8630,20 @@ export default function App() {
             />
             <div
               className={cn(
-                "relative w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-xl glass-card p-6 sm:p-8 overflow-y-auto custom-scrollbar sm:rounded-[32px] rounded-none shadow-2xl space-y-6",
+                "relative w-full h-dvh sm:h-auto sm:max-h-[92vh] sm:max-w-xl glass-card px-5 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 overflow-y-auto overflow-x-hidden custom-scrollbar sm:rounded-[32px] rounded-none shadow-2xl space-y-5 sm:space-y-6",
                 !isDark && "bg-white border-slate-200 text-slate-900"
               )}
             >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
                     <ArrowLeftRight className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h2 className={cn("text-lg sm:text-xl font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                  <div className="min-w-0 flex-1">
+                    <h2 className={cn("text-lg sm:text-xl font-bold tracking-tight leading-snug", isDark ? "text-white" : "text-slate-900")}>
                       Transferir Empréstimo
                     </h2>
-                    <p className="text-slate-400 text-xs font-medium mt-0.5 truncate">
+                    <p className="text-slate-400 text-xs font-medium mt-0.5 break-words leading-snug">
                       Assunção de dívida por responsável ou fiador
                     </p>
                   </div>
@@ -8599,26 +8663,26 @@ export default function App() {
                 "p-4 rounded-2xl border space-y-3",
                 isDark ? "bg-white/[0.025] border-white/[0.08]" : "bg-slate-50 border-slate-200"
               )}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Titular Atual</span>
-                  <span className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 shrink-0">Titular Atual</span>
+                  <span className={cn("text-xs font-bold break-words text-right", isDark ? "text-white" : "text-slate-900")}>
                     {transferringLoan.clientName}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
-                  <div>
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2 border-t border-white/[0.06]">
+                  <div className="min-w-0">
                     <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Capital</span>
                     <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                       {formatCurrency(transferringLoan.capital)}
                     </span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Total Bruto</span>
                     <span className="text-xs font-bold text-brand-accent tabular-nums">
                       {formatCurrency(transferringLoan.totalBruto)}
                     </span>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right min-w-0">
                     <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Vencimento</span>
                     <span className="text-xs font-bold text-neon-red tabular-nums">
                       {safeFormatDate(transferringLoan.dueDate, 'dd/MM/yyyy')}
@@ -8639,7 +8703,7 @@ export default function App() {
                     setTransferError(null);
                   }}
                   className={cn(
-                    "py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all",
+                    "py-2.5 px-2.5 sm:px-3 rounded-xl text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all",
                     transferMode === 'existing'
                       ? "bg-brand-primary text-black shadow-sm"
                       : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
@@ -8662,7 +8726,7 @@ export default function App() {
                     }));
                   }}
                   className={cn(
-                    "py-2.5 px-3 rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all",
+                    "py-2.5 px-2.5 sm:px-3 rounded-xl text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all",
                     transferMode === 'new'
                       ? "bg-brand-primary text-black shadow-sm"
                       : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
@@ -8676,17 +8740,17 @@ export default function App() {
                 {transferMode === 'existing' ? (
                   <div className="space-y-3">
                     <div className="relative">
-                      <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         placeholder="Buscar cliente ou fiador cadastrado..."
                         value={transferClientSearch}
                         onChange={(e) => setTransferClientSearch(e.target.value)}
-                        className="w-full glass-input pl-10 py-3 text-xs"
+                        className="w-full glass-input pl-10 pr-4 py-3 text-xs"
                       />
                     </div>
                     <div className={cn(
-                      "max-h-44 overflow-y-auto custom-scrollbar rounded-2xl border divide-y",
+                      "max-h-48 overflow-y-auto custom-scrollbar rounded-2xl border divide-y",
                       isDark ? "border-white/[0.08] divide-white/[0.05] bg-black/30" : "border-slate-200 divide-slate-100 bg-slate-50"
                     )}>
                       {(() => {
@@ -8738,11 +8802,11 @@ export default function App() {
                                   : isDark ? "hover:bg-white/[0.04]" : "hover:bg-white"
                               )}
                             >
-                              <div className="min-w-0">
-                                <div className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                              <div className="min-w-0 flex-1">
+                                <div className={cn("text-xs font-bold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>
                                   {c.name}
                                 </div>
-                                <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                                <div className="text-[10px] text-slate-500 break-words mt-0.5">
                                   {[c.phone, c.cpf].filter(Boolean).join(' · ') || 'Sem contato'}
                                 </div>
                               </div>
@@ -8757,7 +8821,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="space-y-1.5 sm:col-span-2">
+                    <div className="space-y-1.5 sm:col-span-2 min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Nome do Novo Responsável *</label>
                       <input
                         required
@@ -8771,7 +8835,7 @@ export default function App() {
                         }}
                       />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Telefone (WhatsApp)</label>
                       <input
                         type="text"
@@ -8781,7 +8845,7 @@ export default function App() {
                         onChange={(e) => setTransferForm((prev) => ({ ...prev, clientPhone: formatPhoneInput(e.target.value) }))}
                       />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">CPF</label>
                       <input
                         type="text"
@@ -8792,7 +8856,7 @@ export default function App() {
                         onChange={(e) => setTransferForm((prev) => ({ ...prev, clientCpf: formatCPF(e.target.value) }))}
                       />
                     </div>
-                    <div className="space-y-1.5 sm:col-span-2">
+                    <div className="space-y-1.5 sm:col-span-2 min-w-0">
                       <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Endereço</label>
                       <input
                         type="text"
@@ -8806,7 +8870,7 @@ export default function App() {
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 min-w-0">
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Vencimento</label>
                     <input
                       type="date"
@@ -8816,7 +8880,7 @@ export default function App() {
                       onChange={(e) => setTransferForm((prev) => ({ ...prev, dueDate: e.target.value }))}
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 min-w-0">
                     <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest ml-1">Motivo da Transferência</label>
                     <input
                       type="text"
@@ -8830,14 +8894,14 @@ export default function App() {
 
                 {transferForm.clientName.trim() && (
                   <div className={cn(
-                    "p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs",
+                    "p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 text-xs",
                     isDark ? "bg-amber-500/[0.06] border-amber-500/20" : "bg-amber-50 border-amber-200"
                   )}>
-                    <span className={cn("font-medium truncate", isDark ? "text-slate-300" : "text-slate-700")}>
+                    <span className={cn("font-medium break-words leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
                       {transferringLoan.clientName}
                     </span>
-                    <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className={cn("font-bold truncate", isDark ? "text-white" : "text-slate-900")}>
+                    <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0 self-center" />
+                    <span className={cn("font-bold break-words leading-snug sm:text-right", isDark ? "text-white" : "text-slate-900")}>
                       {transferForm.clientName}
                     </span>
                   </div>
@@ -8959,28 +9023,28 @@ export default function App() {
             </div>
           )}
         {viewingClientLoans && (
-          <div key="modal-view-client-loans" className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div key="modal-view-client-loans" className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
             <div 
               onClick={() => setViewingClientLoans(null)}
               className="absolute inset-0 bg-black/80"
             />
             <div 
-              className="relative w-full max-w-5xl glass-card p-8 max-h-[90vh] flex flex-col"
+              className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-5xl glass-card px-4 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 rounded-none sm:rounded-[32px] flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between mb-8 shrink-0">
-                <div className="flex items-center gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 sm:mb-8 shrink-0">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                   <button 
                     onClick={() => setViewingClientLoans(null)}
-                    className="p-3 bg-white/5 hover:bg-white/10 rounded-2xl transition-all active:scale-95 border border-white/10 group"
+                    className="p-2.5 sm:p-3 bg-white/5 hover:bg-white/10 rounded-2xl transition-all active:scale-95 border border-white/10 group shrink-0"
                   >
-                    <ChevronLeft className="w-6 h-6 text-slate-400 group-hover:text-brand-primary" />
+                    <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 group-hover:text-brand-primary" />
                   </button>
-                  <div>
-                    <h2 className="text-2xl font-bold text-white tracking-tight">Contratos de {viewingClientLoans}</h2>
-                    <p className="text-slate-600 text-sm font-medium mt-1">Histórico completo de empréstimos e pagamentos.</p>
+                  <div className="min-w-0">
+                    <h2 className="text-lg sm:text-2xl font-bold text-white tracking-tight break-words leading-snug">Contratos de {viewingClientLoans}</h2>
+                    <p className="text-slate-400 text-xs sm:text-sm font-medium mt-0.5">Histórico completo de empréstimos e pagamentos.</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                   <button 
                     onClick={() => {
                       const selected = loans.filter(l => selectedLoansForUnified.includes(l.id));
@@ -8992,14 +9056,14 @@ export default function App() {
                     }}
                     disabled={selectedLoansForUnified.length === 0}
                     className={cn(
-                      "px-4 py-2 rounded-xl font-bold border transition-all flex items-center gap-2 text-[10px] uppercase tracking-widest",
+                      "flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl font-bold border transition-all flex items-center gap-2 text-[10px] uppercase tracking-wider sm:tracking-widest",
                       selectedLoansForUnified.length > 0 
                         ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20 hover:bg-emerald-500 hover:text-white" 
                         : "bg-slate-500/5 text-slate-500 border-white/5 cursor-not-allowed opacity-50"
                     )}
                   >
-                    <FileText className="w-4 h-4" />
-                    Contrato Unificado ({selectedLoansForUnified.length})
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <span>Contrato Unificado ({selectedLoansForUnified.length})</span>
                   </button>
                   <button 
                     onClick={() => {
@@ -9021,16 +9085,163 @@ export default function App() {
                       });
                       setIsAdding(true);
                     }}
-                    className="bg-brand-primary/10 text-brand-primary px-4 py-2 rounded-xl font-bold border border-brand-primary/20 hover:bg-brand-primary hover:text-white transition-all flex items-center gap-2 text-[10px] uppercase tracking-widest"
+                    className="flex-1 sm:flex-none justify-center bg-brand-primary/10 text-brand-primary px-3.5 sm:px-4 py-2.5 rounded-xl font-bold border border-brand-primary/20 hover:bg-brand-primary hover:text-black transition-all flex items-center gap-2 text-[10px] uppercase tracking-wider sm:tracking-widest"
                   >
-                    <Plus className="w-4 h-4" />
-                    Novo Empréstimo
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span>Novo Empréstimo</span>
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-y-auto flex-1 pr-2 custom-scrollbar">
-                <table className="w-full text-left border-collapse">
+              <div className="overflow-y-auto flex-1 pr-0 sm:pr-2 custom-scrollbar">
+                {/* Mobile Cards for Client Contracts */}
+                <div className="lg:hidden space-y-3 pb-4">
+                  {loans
+                    .filter(l => l.clientName === viewingClientLoans && l.status !== 'Agendado')
+                    .sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0))
+                    .map((loan) => (
+                      <div
+                        key={`client-loan-mob-${loan.id}`}
+                        className={cn(
+                          "p-4 rounded-2xl border space-y-3.5",
+                          selectedLoansForUnified.includes(loan.id)
+                            ? "bg-brand-primary/[0.06] border-brand-primary/25"
+                            : "bg-white/[0.025] border-white/[0.08]"
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {loan.status !== 'Pago' && (
+                              <input
+                                type="checkbox"
+                                checked={selectedLoansForUnified.includes(loan.id)}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedLoansForUnified(prev => [...prev, loan.id]);
+                                  } else {
+                                    setSelectedLoansForUnified(prev => prev.filter(id => id !== loan.id));
+                                  }
+                                }}
+                                className="w-4 h-4 bg-white/5 border-white/10 rounded focus:ring-brand-primary text-brand-primary cursor-pointer shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                Emitido em {safeFormatDate(loan.date, 'dd/MM/yyyy')}
+                              </span>
+                              {loan.transferredFromName && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-400 mt-0.5 break-words">
+                                  <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                                  <span>Transf. de {loan.transferredFromName}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <StatusBadge status={isOverdue(loan) ? 'Atrasado' : loan.status} isDark={isDark} />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 pt-2.5 border-t border-white/[0.06]">
+                          <div>
+                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Capital</span>
+                            <span className="text-sm font-bold text-white tabular-nums">
+                              R$ {loan.capital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Total a Receber</span>
+                            <span className="text-sm font-bold text-brand-accent tabular-nums">
+                              R$ {loan.totalBruto.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Vencimento</span>
+                            <span className="text-xs font-bold text-neon-red tabular-nums">
+                              {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Situação</span>
+                            {(loan.status === 'Pendente' || loan.status === 'Atrasado') ? (
+                              <span className={cn(
+                                "text-[10px] font-bold uppercase",
+                                (isOverdue(loan) || (loan.status === 'Atrasado' && getDaysDiff(loan.dueDate) !== 0)) ? "text-neon-red" : "text-brand-accent"
+                              )}>
+                                {getDaysDiff(loan.dueDate) === 0 ? 'Vence hoje' :
+                                 getDaysDiff(loan.dueDate) > 0 ? `Faltam ${getDaysDiff(loan.dueDate)} dias` :
+                                 `Atrasado ${Math.abs(getDaysDiff(loan.dueDate))} dias`}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-emerald-400 uppercase">{loan.status}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/[0.06]">
+                          <button
+                            onClick={() => {
+                              setViewingClientLoans(null);
+                              setPayingLoan(loan);
+                              setLastAction(null);
+                            }}
+                            className="flex-1 min-w-[110px] py-2.5 px-3 bg-brand-accent/15 text-brand-accent rounded-xl border border-brand-accent/25 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-95"
+                          >
+                            <DollarSign className="w-4 h-4" />
+                            <span>Pagamento</span>
+                          </button>
+                          {loan.status !== 'Pago' && (
+                            <button
+                              onClick={() => openTransferModal(loan)}
+                              className="p-2.5 bg-amber-500/10 text-amber-400 rounded-xl border border-amber-500/20 active:scale-95"
+                              title="Transferir Empréstimo"
+                            >
+                              <ArrowLeftRight className="w-4 h-4" />
+                            </button>
+                          )}
+                          {loan.status !== 'Pago' && (
+                            <button
+                              onClick={() => sendWhatsAppCollection(loan)}
+                              className="p-2.5 bg-emerald-500/10 text-emerald-500 rounded-xl border border-emerald-500/20 active:scale-95"
+                              title="Cobrança WhatsApp"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              setViewingClientLoans(null);
+                              setViewingContract([loan]);
+                            }}
+                            className="p-2.5 bg-brand-primary/10 text-brand-primary rounded-xl border border-brand-primary/20 active:scale-95"
+                            title="Emitir Comprovante"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setViewingClientLoans(null);
+                              openEditModal(loan);
+                            }}
+                            className="p-2.5 bg-brand-primary/10 text-brand-primary rounded-xl border border-brand-primary/20 active:scale-95"
+                            title="Editar"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setViewingClientLoans(null);
+                              deleteLoan(loan.id);
+                            }}
+                            className="p-2.5 bg-brand-danger/10 text-brand-danger rounded-xl border border-brand-danger/20 active:scale-95"
+                            title="Excluir"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+
+                <table className="hidden lg:table w-full text-left border-collapse">
                   <thead className="sticky top-0 z-10 bg-surface-900/50 backdrop-blur-md">
                     <tr className="border-b border-white/[0.03]">
                       <th className="px-6 py-4 w-10">
@@ -9186,38 +9397,43 @@ export default function App() {
           </div>
         )}
       {viewingContract && (
-        <div className="fixed inset-0 z-[100] flex justify-center items-start p-4 sm:p-8 bg-black/95 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex justify-center items-start p-3 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
           <div className={cn(
-            "w-full max-w-2xl sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
+            "w-full max-w-2xl rounded-[24px] sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
             isDark ? "bg-[#0a0a0a]" : "bg-white"
           )}>
-            <div id="printable-contract" className="p-8 sm:p-16 printable-content bg-white text-slate-900">
+            <div id="printable-contract" className="p-5 sm:p-16 printable-content bg-white text-slate-900">
               {/* Elegant Header */}
-              <div className="flex flex-col items-center mb-12 relative z-10">
-                <div className="mb-6 flex justify-center">
-                  <NexusLogo className="w-20 h-20 filter drop-shadow-[0_6px_20px_rgba(0,0,0,0.22)]" />
+              <div className="flex flex-col items-center mb-8 sm:mb-12 relative z-10">
+                <div className="mb-4 sm:mb-6 flex justify-center">
+                  <NexusLogo className="w-16 h-16 sm:w-20 sm:h-20 filter drop-shadow-[0_6px_20px_rgba(0,0,0,0.22)]" />
                 </div>
-                <h1 className="text-xl font-black uppercase tracking-[0.2em] text-slate-900">Nexus Private</h1>
-                <div className="h-px w-12 bg-brand-primary my-4" />
-                <p className="text-[9px] font-bold uppercase tracking-[0.4em] text-slate-400">Comprovante de Operação</p>
+                <h1 className="text-lg sm:text-xl font-black uppercase tracking-[0.2em] text-slate-900">Nexus Private</h1>
+                <div className="h-px w-12 bg-brand-primary my-3 sm:my-4" />
+                <p className="text-[9px] font-bold uppercase tracking-[0.3em] sm:tracking-[0.4em] text-slate-400 text-center">Comprovante de Operação</p>
               </div>
 
               {/* Main Amount - Elegant Focus */}
-              <div className="text-center mb-12 relative z-10">
-                <p className="text-[9px] font-black uppercase tracking-widest mb-4 text-slate-400">Valor Total da Operação</p>
-                <h2 className="text-5xl font-black tracking-tighter text-slate-900">
-                  <span className="text-xl mr-2 text-slate-300">R$</span>
+              <div className="text-center mb-8 sm:mb-12 relative z-10">
+                <p className="text-[9px] font-black uppercase tracking-widest mb-3 sm:mb-4 text-slate-400">Valor Total da Operação</p>
+                <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-slate-900">
+                  <span className="text-lg sm:text-xl mr-2 text-slate-300">R$</span>
                   {viewingContract.reduce((acc, l) => acc + l.totalBruto, 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </h2>
               </div>
 
               {/* Essential Details Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-8 sm:gap-x-12 mb-12 relative z-10 border-t pt-8 border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 sm:gap-y-8 sm:gap-x-12 mb-8 sm:mb-12 relative z-10 border-t pt-6 sm:pt-8 border-slate-100">
                 <div className="col-span-1 sm:col-span-2 pb-4 border-b border-slate-50">
                   <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Cliente Beneficiário</span>
-                  <p className="text-xl font-black uppercase tracking-tight text-slate-900">
+                  <p className="text-lg sm:text-xl font-black uppercase tracking-tight text-slate-900 break-words">
                     {viewingContract?.[0]?.clientName || 'Cliente'}
                   </p>
+                  {viewingContract?.[0]?.transferredFromName && (
+                    <p className="text-[10px] font-bold text-slate-500 uppercase mt-1">
+                      Responsabilidade transferida de: {viewingContract[0].transferredFromName}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Capital Emprestado</span>
@@ -9335,45 +9551,46 @@ export default function App() {
 
       {/* Modal de Detalhes do Cliente */}
       {viewingClientDetail && (
-        <div className="fixed inset-0 z-[100] flex justify-center items-start p-4 sm:p-8 bg-black/95 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex justify-center items-start p-3 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className={cn(
-              "w-full max-w-4xl sm:rounded-[40px] overflow-hidden shadow-2xl my-auto relative",
+              "w-full max-w-4xl rounded-[24px] sm:rounded-[40px] overflow-hidden shadow-2xl my-auto relative",
               isDark ? "bg-surface-900 border border-white/5" : "bg-white"
             )}
           >
-            <div className="p-8 sm:p-12 relative">
-              <button 
-                onClick={() => setViewingClientDetail(null)}
-                className="absolute top-8 right-8 p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all"
-              >
-                <X className="w-6 h-6" />
-              </button>
-
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-8 mb-12">
+            <div className="p-5 sm:p-12 relative">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 sm:gap-8 mb-8 sm:mb-12">
                 <div className="space-y-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-20 h-20 rounded-3xl bg-brand-primary/10 flex items-center justify-center border border-brand-primary/20">
-                      <UserIcon className="w-10 h-10 text-brand-primary" />
-                    </div>
-                    <div>
-                      <h2 className={cn("text-3xl font-black tracking-tight uppercase", isDark ? "text-white" : "text-slate-900")}>
-                        {viewingClientDetail.name}
-                      </h2>
-                      <div className="flex items-center gap-3">
-                        <span className={cn(
-                          "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest",
-                          viewingClientDetail.loanCount > 0 ? "bg-emerald-500/10 text-emerald-500" : "bg-slate-500/10 text-slate-500"
-                        )}>
-                          {viewingClientDetail.loanCount} Ativos
-                        </span>
-                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                          / {viewingClientDetail.totalLoans} Contratos no Total
-                        </span>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                      <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-2xl sm:rounded-3xl bg-brand-primary/10 flex items-center justify-center border border-brand-primary/20 shrink-0">
+                        <UserIcon className="w-7 h-7 sm:w-10 sm:h-10 text-brand-primary" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className={cn("text-xl sm:text-3xl font-black tracking-tight uppercase break-words leading-tight", isDark ? "text-white" : "text-slate-900")}>
+                          {viewingClientDetail.name}
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-1">
+                          <span className={cn(
+                            "px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest",
+                            viewingClientDetail.loanCount > 0 ? "bg-emerald-500/10 text-emerald-500" : "bg-slate-500/10 text-slate-500"
+                          )}>
+                            {viewingClientDetail.loanCount} Ativos
+                          </span>
+                          <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                            / {viewingClientDetail.totalLoans} Contratos no Total
+                          </span>
+                        </div>
                       </div>
                     </div>
+                    <button 
+                      onClick={() => setViewingClientDetail(null)}
+                      className="p-2.5 sm:p-3 rounded-2xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all shrink-0"
+                    >
+                      <X className="w-5 h-5 sm:w-6 sm:h-6" />
+                    </button>
                   </div>
                 </div>
 
@@ -9681,95 +9898,175 @@ export default function App() {
       )}
 
       {viewingReceipt && (() => {
+        const isTransferReceipt = viewingReceipt.type === 'loan_transferred';
+        const transferLoanData = isTransferReceipt
+          ? ((transferReceiptLoan && transferReceiptLoan.id === viewingReceipt.loanId ? transferReceiptLoan : null)
+            || loans.find(l => l.id === viewingReceipt.loanId))
+          : null;
+        const transferCapital = transferLoanData?.capital ?? viewingReceipt.amount ?? 0;
+        const transferTotal = transferLoanData?.totalBruto ?? transferCapital;
+        const transferInterest = Math.max(0, transferTotal - transferCapital);
+        const transferPreviousOwner = transferLoanData?.transferredFromName || transferLoanData?.originalClientName || 'Titular Anterior';
+        const transferDueDate = transferLoanData?.dueDate ? safeFormatDate(transferLoanData.dueDate, 'dd/MM/yyyy') : '---';
+
         return (
-          <div className="fixed inset-0 z-[100] flex justify-center items-start p-4 sm:p-8 bg-black/95 overflow-y-auto">
+          <div className="fixed inset-0 z-[100] flex justify-center items-start p-3 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
             <div className={cn(
-              "w-full max-w-2xl sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
+              "w-full max-w-2xl rounded-[24px] sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
               isDark ? "bg-[#0a0a0a]" : "bg-white"
             )}>
-              <div id="printable-receipt" className="p-8 sm:p-16 printable-content bg-white text-slate-900">
+              <div id="printable-receipt" className="p-5 sm:p-16 printable-content bg-white text-slate-900">
                 {/* Elegant Header */}
-                <div className="flex flex-col items-center mb-12 relative z-10">
-                  <div className="mb-6 flex justify-center">
-                    <NexusLogo className="w-20 h-20 filter drop-shadow-[0_6px_20px_rgba(0,0,0,0.22)]" />
+                <div className="flex flex-col items-center mb-8 sm:mb-12 relative z-10">
+                  <div className="mb-4 sm:mb-6 flex justify-center">
+                    <NexusLogo className="w-16 h-16 sm:w-20 sm:h-20 filter drop-shadow-[0_6px_20px_rgba(0,0,0,0.22)]" />
                   </div>
-                  <h1 className="text-xl font-black uppercase tracking-[0.2em] text-slate-900">{userProfile?.displayName || 'Nexus Private'}</h1>
-                  <div className="h-px w-12 bg-brand-primary my-4" />
-                  <p className="text-[9px] font-bold uppercase tracking-[0.4em] text-slate-400">Comprovante de Recebimento</p>
+                  <h1 className="text-lg sm:text-xl font-black uppercase tracking-[0.2em] text-slate-900 text-center">{userProfile?.displayName || 'Nexus Private'}</h1>
+                  <div className="h-px w-12 bg-brand-primary my-3 sm:my-4" />
+                  <p className="text-[9px] font-bold uppercase tracking-[0.25em] sm:tracking-[0.4em] text-slate-400 text-center">
+                    {isTransferReceipt ? 'Comprovante de Transferência de Empréstimo' : 'Comprovante de Recebimento'}
+                  </p>
                 </div>
 
                 {/* Amount Centerpiece */}
-                <div className="text-center mb-12 relative z-10">
-                  <p className="text-[9px] font-black uppercase tracking-widest mb-4 text-slate-400">Valor Liquidado</p>
-                  <h2 className="text-5xl font-black tracking-tighter text-slate-900">
-                    <span className="text-xl mr-2 text-slate-300">R$</span>
-                    {(viewingReceipt?.amount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                <div className="text-center mb-8 sm:mb-12 relative z-10">
+                  <p className="text-[9px] font-black uppercase tracking-widest mb-3 sm:mb-4 text-slate-400">
+                    {isTransferReceipt ? 'Valor Total Transferido' : 'Valor Liquidado'}
+                  </p>
+                  <h2 className="text-4xl sm:text-5xl font-black tracking-tighter text-slate-900">
+                    <span className="text-lg sm:text-xl mr-2 text-slate-300">R$</span>
+                    {(isTransferReceipt ? transferTotal : (viewingReceipt?.amount || 0)).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </h2>
                   <div className="mt-3 flex items-center justify-center gap-1.5 text-emerald-600">
                     <div className="w-4 h-4 rounded-full flex items-center justify-center bg-emerald-100">
                       <Check className="w-2.5 h-2.5" />
                     </div>
-                    <span className="text-[8px] font-black uppercase tracking-[0.2em]">EFETIVADO E CONCILIADO</span>
+                    <span className="text-[8px] font-black uppercase tracking-[0.2em]">
+                      {isTransferReceipt ? 'RESPONSABILIDADE TRANSFERIDA' : 'EFETIVADO E CONCILIADO'}
+                    </span>
                   </div>
                 </div>
 
                 {/* Essential Details Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-8 sm:gap-x-12 mb-12 relative z-10 border-t pt-8 border-slate-100">
-                  <div className="col-span-1 sm:col-span-2 pb-4 border-b border-slate-50">
-                    <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Pagador</span>
-                    <p className="text-xl font-black uppercase tracking-tight text-slate-900">
-                      {viewingReceipt?.clientName || 'Cliente'}
-                    </p>
-                  </div>
-                  
-                  <div>
-                    <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Data e Hora</span>
-                    <p className="font-black uppercase text-sm leading-tight text-slate-900">
-                      {viewingReceipt?.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '---'}
-                    </p>
-                  </div>
-                  <div className="sm:text-right">
-                    <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Operacional</span>
-                    <p className="font-black text-brand-primary uppercase text-sm leading-tight">
-                      {viewingReceipt?.description?.toLowerCase()?.includes('juros') ? 'Rendimento / Juros' : 
-                       viewingReceipt?.description?.toLowerCase()?.includes('capital') ? 'Amortização' : 
-                       'Recebimento'}
-                    </p>
-                  </div>
+                {isTransferReceipt ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 sm:gap-y-8 sm:gap-x-12 mb-8 sm:mb-12 relative z-10 border-t pt-6 sm:pt-8 border-slate-100">
+                    <div className="col-span-1 sm:col-span-2 pb-4 border-b border-slate-50">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Novo Responsável (Assumiu o Contrato)</span>
+                      <p className="text-lg sm:text-xl font-black uppercase tracking-tight text-slate-900 break-words">
+                        {viewingReceipt?.clientName || transferLoanData?.clientName || 'Novo Responsável'}
+                      </p>
+                      {transferLoanData?.clientPhone && (
+                        <p className="text-xs font-bold text-slate-500 mt-1">{transferLoanData.clientPhone}</p>
+                      )}
+                    </div>
 
-                  {viewingReceipt?.paymentMethod && (
                     <div>
-                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Meio de Pagamento</span>
-                      <p className="font-black uppercase text-sm leading-tight text-slate-900">
-                        {viewingReceipt.paymentMethod}
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Titular Anterior</span>
+                      <p className="font-black uppercase text-sm leading-tight text-slate-900 break-words">
+                        {transferPreviousOwner}
                       </p>
                     </div>
-                  )}
-                  <div className={cn(!viewingReceipt?.paymentMethod ? "col-span-1 sm:col-span-2" : "sm:text-right")}>
-                    <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Status da Conciliação</span>
-                    <p className="font-black text-emerald-600 uppercase text-sm leading-tight">
-                      CONFIRMADO
-                    </p>
-                  </div>
+                    <div className="sm:text-right">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Vencimento Vigente</span>
+                      <p className="font-black text-neon-red uppercase text-sm leading-tight">
+                        {transferDueDate}
+                      </p>
+                    </div>
 
-                  <div className="col-span-1 sm:col-span-2 pt-6 border-t border-slate-50">
-                    <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Histórico / Descrição</span>
-                    <p className="text-xs leading-relaxed font-medium uppercase tracking-tight text-slate-600 font-mono">
-                      {viewingReceipt?.description || 'Recebimento de parcelas'}
-                    </p>
+                    <div>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Capital Principal</span>
+                      <p className="font-black uppercase text-sm leading-tight text-slate-900">
+                        {formatCurrency(transferCapital)}
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Juros do Período</span>
+                      <p className="font-black text-emerald-600 uppercase text-sm leading-tight">
+                        {formatCurrency(transferInterest)}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Data e Hora</span>
+                      <p className="font-black uppercase text-sm leading-tight text-slate-900">
+                        {viewingReceipt?.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '---'}
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Status</span>
+                      <p className="font-black text-emerald-600 uppercase text-sm leading-tight">
+                        TRANSFERIDO
+                      </p>
+                    </div>
+
+                    <div className="col-span-1 sm:col-span-2 pt-6 border-t border-slate-50 space-y-2">
+                      <span className="text-[8px] font-black uppercase tracking-widest block text-slate-400">Termo e Descrição da Transferência</span>
+                      <p className="text-xs leading-relaxed font-medium text-slate-600 break-words">
+                        {transferLoanData?.transferReason
+                          ? `Motivo registrado: ${transferLoanData.transferReason}. `
+                          : ''}
+                        Fica formalizada a transferência integral da responsabilidade financeira deste contrato de {transferPreviousOwner} para {viewingReceipt?.clientName || transferLoanData?.clientName}, mantendo o saldo principal de {formatCurrency(transferCapital)} e total de {formatCurrency(transferTotal)} com vencimento em {transferDueDate}.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 sm:gap-y-8 sm:gap-x-12 mb-8 sm:mb-12 relative z-10 border-t pt-6 sm:pt-8 border-slate-100">
+                    <div className="col-span-1 sm:col-span-2 pb-4 border-b border-slate-50">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Pagador</span>
+                      <p className="text-lg sm:text-xl font-black uppercase tracking-tight text-slate-900 break-words">
+                        {viewingReceipt?.clientName || 'Cliente'}
+                      </p>
+                    </div>
+                    
+                    <div>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Data e Hora</span>
+                      <p className="font-black uppercase text-sm leading-tight text-slate-900">
+                        {viewingReceipt?.date ? safeFormatDate(viewingReceipt.date, 'dd/MM/yyyy HH:mm') : '---'}
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Operacional</span>
+                      <p className="font-black text-brand-primary uppercase text-sm leading-tight">
+                        {viewingReceipt?.description?.toLowerCase()?.includes('juros') ? 'Rendimento / Juros' : 
+                         viewingReceipt?.description?.toLowerCase()?.includes('capital') ? 'Amortização' : 
+                         'Recebimento'}
+                      </p>
+                    </div>
+
+                    {viewingReceipt?.paymentMethod && (
+                      <div>
+                        <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Meio de Pagamento</span>
+                        <p className="font-black uppercase text-sm leading-tight text-slate-900">
+                          {viewingReceipt.paymentMethod}
+                        </p>
+                      </div>
+                    )}
+                    <div className={cn(!viewingReceipt?.paymentMethod ? "col-span-1 sm:col-span-2" : "sm:text-right")}>
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-1 text-slate-400">Status da Conciliação</span>
+                      <p className="font-black text-emerald-600 uppercase text-sm leading-tight">
+                        CONFIRMADO
+                      </p>
+                    </div>
+
+                    <div className="col-span-1 sm:col-span-2 pt-6 border-t border-slate-50">
+                      <span className="text-[8px] font-black uppercase tracking-widest block mb-2 text-slate-400">Histórico / Descrição</span>
+                      <p className="text-xs leading-relaxed font-medium uppercase tracking-tight text-slate-600 font-mono break-words">
+                        {viewingReceipt?.description || 'Recebimento de parcelas'}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Footer Authentication */}
-                <div className="pt-8 border-t relative z-10 flex flex-col sm:flex-row justify-between items-center gap-6 border-slate-100">
+                <div className="pt-6 sm:pt-8 border-t relative z-10 flex flex-col sm:flex-row justify-between items-center gap-6 border-slate-100">
                   <div className="flex items-center gap-4 w-full sm:w-auto">
                     <div className="w-14 h-14 rounded-2xl flex items-center justify-center border p-2 shrink-0 bg-slate-50 border-slate-100">
                       <QrCode className="w-full h-full text-slate-200" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-[8px] font-black uppercase mb-1 text-slate-900">Autenticação Digital</p>
-                      <p className="text-[7px] font-mono text-slate-500 uppercase tracking-tighter">
-                        {viewingReceipt?.id ? viewingReceipt.id.toUpperCase() : 'NEXUS'}-{viewingReceipt?.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime()}
+                      <p className="text-[7px] font-mono text-slate-500 uppercase tracking-tighter break-all">
+                        {isTransferReceipt ? 'TRF-' : ''}{viewingReceipt?.id ? viewingReceipt.id.toUpperCase() : 'NEXUS'}-{viewingReceipt?.date ? toDate(viewingReceipt.date).getTime() : new Date().getTime()}
                       </p>
                     </div>
                   </div>
@@ -9782,14 +10079,14 @@ export default function App() {
 
             {/* Action Buttons (Separated, Outside printable-receipt) */}
             <div className={cn(
-              "p-6 sm:p-8 border-t flex flex-col gap-4 relative z-20 no-print-section no-print",
+              "p-5 sm:p-8 border-t flex flex-col gap-3 sm:gap-4 relative z-20 no-print-section no-print",
               isDark ? "bg-[#0b0b0b] border-white/5" : "bg-slate-50 border-slate-100"
             )}>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 <button
                   onClick={() => shareAsPDF(false, 'pdf')}
                   disabled={isGeneratingPDF}
-                  className="flex items-center justify-center gap-3 px-6 py-5 bg-slate-900 text-white font-black uppercase tracking-widest text-[10px] rounded-3xl shadow-2xl shadow-black/20 hover:shadow-black/40 transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-50"
+                  className="flex items-center justify-center gap-2 sm:gap-3 px-4 sm:px-6 py-4 sm:py-5 bg-slate-900 text-white font-black uppercase tracking-widest text-[10px] rounded-2xl sm:rounded-3xl shadow-2xl shadow-black/20 hover:shadow-black/40 transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-50"
                 >
                   {isGeneratingPDF ? (
                     <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -9801,15 +10098,18 @@ export default function App() {
                 <button
                   onClick={() => shareAsPDF(true, 'pdf')}
                   disabled={isGeneratingPDF}
-                  className="flex items-center justify-center gap-3 px-6 py-5 bg-slate-100 text-slate-900 font-black uppercase tracking-widest text-[10px] rounded-3xl hover:bg-slate-200 transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-50 border border-slate-200"
+                  className="flex items-center justify-center gap-2 sm:gap-3 px-4 sm:px-6 py-4 sm:py-5 bg-slate-100 text-slate-900 font-black uppercase tracking-widest text-[10px] rounded-2xl sm:rounded-3xl hover:bg-slate-200 transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-50 border border-slate-200"
                 >
                   <Printer className="w-4 h-4" />
                   Imprimir
                 </button>
               </div>
               <button 
-                onClick={() => setViewingReceipt(null)}
-                className="py-4 text-slate-400 font-bold uppercase tracking-widest text-[9px] hover:text-slate-600 transition-colors text-center"
+                onClick={() => {
+                  setViewingReceipt(null);
+                  setTransferReceiptLoan(null);
+                }}
+                className="py-3.5 text-slate-400 font-bold uppercase tracking-widest text-[9px] hover:text-slate-600 transition-colors text-center"
               >
                 Voltar ao Painel
               </button>
@@ -9819,12 +10119,12 @@ export default function App() {
       )})()}
 
       {viewingScheduleReceipt && (
-        <div className="fixed inset-0 z-[100] flex justify-center items-start p-4 sm:p-8 bg-black/95 overflow-y-auto">
+        <div className="fixed inset-0 z-[100] flex justify-center items-start p-3 sm:p-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
           <div className={cn(
-            "w-full max-w-2xl sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
+            "w-full max-w-2xl rounded-[24px] sm:rounded-[40px] overflow-hidden shadow-2xl relative my-auto sm:my-8",
             isDark ? "bg-[#0a0a0a]" : "bg-white"
           )}>
-            <div id="printable-schedule-receipt" className="p-8 sm:p-16 printable-content bg-white text-slate-900">
+            <div id="printable-schedule-receipt" className="p-5 sm:p-16 printable-content bg-white text-slate-900">
               {/* Elegant Header */}
               <div className="flex flex-col items-center mb-12 relative z-10">
                 <div className="mb-6 flex justify-center">
@@ -9929,7 +10229,7 @@ export default function App() {
       )}
 
       {shareModalData && shareModalData.isOpen && (
-        <div className="fixed inset-0 z-[150] flex justify-center items-center p-4 sm:p-6 bg-black/95 overflow-y-auto">
+        <div className="fixed inset-0 z-[150] flex justify-center items-center p-3 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-black/95 overflow-y-auto">
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -10442,14 +10742,14 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, l
       </div>
       <div className="relative z-10 min-w-0">
         <span className={cn(
-          "font-semibold text-slate-400 uppercase block truncate",
+          "font-semibold text-slate-400 uppercase block break-words leading-snug",
           isMini ? "text-[9px] tracking-[0.12em] mb-0.5" : "text-[10px] tracking-[0.14em] mb-1"
         )}>{title}</span>
         {loading ? (
           <div className="h-6 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-1" />
         ) : (
           <div className={cn(
-            "font-bold tracking-tight transition-colors duration-200 tabular-nums truncate", 
+            "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
             isMini ? "text-base sm:text-xl" : "text-lg sm:text-[26px] leading-tight",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
