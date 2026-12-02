@@ -129,7 +129,7 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 // --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
 const AssetSparkline = () => (
-  <div className="w-full h-5 sm:h-14 mt-1.5 sm:mt-6 opacity-70 dark:opacity-80">
+  <div className="w-full h-8 sm:h-14 mt-3 sm:mt-6 opacity-70 dark:opacity-80">
     <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
@@ -5343,7 +5343,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-3.5 sm:px-6 pt-2 pb-[calc(7.25rem+env(safe-area-inset-bottom))] lg:py-10 space-y-2 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom)*0.45)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -5559,19 +5559,19 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full p-0 sm:py-8 space-y-2 sm:space-y-8 pb-2 sm:pb-0"
+                className="w-full p-0 sm:py-8 space-y-3.5 sm:space-y-8 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-3 sm:mb-7">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-3.5 sm:mb-7">
                   <div className="space-y-1 sm:space-y-1.5">
-                    <h2 className={cn("text-[17px] sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
                       })()}
                     </h2>
                     <p className={cn(
-                      "text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
+                      "text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
                       isDark ? "text-zinc-400" : "text-slate-600"
                     )}>
                       Gerencie seus Empréstimos
@@ -5579,7 +5579,7 @@ export default function App() {
                   </div>
                 </div>
 
-              <div className="w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-6">
+              <div className="w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
                 <StatCard 
                   title="Capital Liberado" 
                   value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)} 
@@ -5626,7 +5626,7 @@ export default function App() {
                   }}
                 />
                 
-                <div className="w-full sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-2 sm:gap-6">
+                <div className="w-full sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-3 sm:gap-6">
                   <StatCard 
                     title="Atrasados" 
                     value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
@@ -5662,62 +5662,62 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-6 mb-2 sm:mb-8">
+              <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 mb-4 sm:mb-8">
                 {/* CARD 1: VISÃO DE ATIVOS */}
                 <motion.div 
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
                   className={cn(
-                    "w-full p-3 sm:p-6 2xl:p-7 rounded-[18px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "w-full p-4 sm:p-6 2xl:p-7 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
                     isDark
                       ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
                       : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
                   )}
                 >
-                  <div className="absolute top-3 right-3 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
-                    <RealisticCoin className="w-4 h-4 sm:w-6 sm:h-6" />
+                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
+                    <RealisticCoin className="w-5 h-5 sm:w-6 sm:h-6" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-2 sm:mb-6">
-                    <span className={cn("text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] mb-0.5 sm:mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
-                    <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                  <div className="relative z-10 flex flex-col mb-3.5 sm:mb-6">
+                    <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
+                    <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                       Visão de Ativos
                     </h3>
                   </div>
 
-                  <div className="w-full space-y-1.5 sm:space-y-5 relative z-10">
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                  <div className="w-full space-y-2.5 sm:space-y-5 relative z-10">
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
-                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Clientes</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
+                         <span className="text-xs font-medium text-slate-500">Clientes</span>
                        </div>
                        {loading ? (
                          <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
                        )}
                     </div>
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-1 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                    <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
-                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Contratos</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
+                         <span className="text-xs font-medium text-slate-500">Contratos</span>
                        </div>
                        {loading ? (
                          <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-lg sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
                        )}
                     </div>
                     <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-0.5 sm:pb-1">
                        <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
-                         <span className="text-[11px] sm:text-xs font-medium text-slate-500">Inadimplência</span>
+                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
+                         <span className="text-xs font-medium text-slate-500">Inadimplência</span>
                        </div>
                        {loading ? (
                          <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className="text-base sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums shrink-0 text-right">
+                         <span className="text-lg sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums shrink-0 text-right">
                            {((loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length / (loans.filter(l => l.status !== 'Pago' || l.capital > 0).length || 1)) * 100).toFixed(1)}%
                          </span>
                        )}
@@ -11206,7 +11206,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(66px+env(safe-area-inset-bottom))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(58px+max(0.25rem,calc(env(safe-area-inset-bottom)*0.45)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -11308,10 +11308,10 @@ export default function App() {
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(
-        "shrink-0 lg:hidden relative z-[90] border-t transition-colors pb-[env(safe-area-inset-bottom)] px-1.5 overflow-hidden",
+        "shrink-0 lg:hidden relative z-[90] border-t transition-colors pb-[max(0.25rem,calc(env(safe-area-inset-bottom)*0.45))] px-1.5 overflow-hidden",
         isDark ? "bg-[#07080A] border-white/[0.08]" : "bg-white border-slate-200"
       )}>
-        <div className="grid grid-cols-6 gap-0.5 items-center h-[56px] w-full max-w-full">
+        <div className="grid grid-cols-6 gap-0.5 items-center h-[48px] w-full max-w-full">
           {menuItems.slice(0, 5).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -11327,13 +11327,13 @@ export default function App() {
                 key={`bottom-nav-${item.id}`}
                 onClick={() => changeTab(item.id as typeof activeTab)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-1 transition-all active:scale-90",
+                  "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-0.5 transition-all active:scale-90",
                   isActive ? (isDark ? "text-white" : "text-slate-900") : "text-slate-500"
                 )}
               >
                 <div 
                   className={cn(
-                    "p-1.5 rounded-xl transition-colors relative overflow-visible shrink-0",
+                    "p-1 rounded-lg transition-colors relative overflow-visible shrink-0",
                     isActive ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
                   )}
                 >
@@ -11344,7 +11344,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 mt-0.5 transition-all", isActive ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
+                <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 transition-all", isActive ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
                   {shortLabel}
                 </span>
               </button>
@@ -11353,19 +11353,19 @@ export default function App() {
           <button
             onClick={() => changeTab('Configurações')}
             className={cn(
-              "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-1 transition-all active:scale-90",
+              "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-0.5 transition-all active:scale-90",
               activeTab === 'Configurações' ? (isDark ? "text-white" : "text-slate-900") : "text-slate-500"
             )}
           >
             <div 
               className={cn(
-                "p-1.5 rounded-xl transition-colors relative overflow-hidden shrink-0",
+                "p-1 rounded-lg transition-colors relative overflow-hidden shrink-0",
                 activeTab === 'Configurações' ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
               )}
             >
               <Settings className={cn("w-4 h-4 relative z-10", activeTab === 'Configurações' ? "text-black" : "text-slate-400")} />
             </div>
-            <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 mt-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
+            <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
               Ajustes
             </span>
           </button>
@@ -11398,12 +11398,12 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
     <div 
       onClick={onClick}
       className={cn(
-        "w-full group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[16px] sm:rounded-[26px] border",
+        "w-full group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[20px] sm:rounded-[26px] border",
         isMini
-          ? "px-3 py-1.5 sm:p-5 space-y-0.5 sm:space-y-3 h-full"
+          ? "p-3.5 sm:p-5 space-y-2.5 sm:space-y-3 h-full"
           : compact
-            ? "px-3 py-1.5 sm:p-6 space-y-0.5 sm:space-y-4 h-full"
-            : "px-3 py-1.5 sm:p-6 space-y-0.5 sm:space-y-4",
+            ? "p-3.5 sm:p-6 space-y-2.5 sm:space-y-4 h-full"
+            : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
         isDark
           ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
@@ -11411,13 +11411,13 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
         className
       )}
     >
-      <div className="flex items-center justify-between gap-1.5 relative z-10">
+      <div className="flex items-center justify-between gap-2 relative z-10">
         <div className={cn(
-          "rounded-lg sm:rounded-xl border transition-colors duration-200 shrink-0", 
-          "p-1 sm:p-2.5",
+          "rounded-xl border transition-colors duration-200 shrink-0", 
+          "p-2 sm:p-2.5",
           iconColors[color]
         )}>
-          {React.cloneElement(icon as React.ReactElement, { className: "w-3.5 h-3.5 sm:w-5 sm:h-5" })}
+          {React.cloneElement(icon as React.ReactElement, { className: "w-4 h-4 sm:w-5 sm:h-5" })}
         </div>
         {trend && (
           loading ? (
@@ -11425,7 +11425,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
           ) : (
             <span className={cn(
               "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right leading-none", 
-              "text-[8.5px] sm:text-[10px]",
+              "text-[9.5px] sm:text-[10px]",
               trendTextColors[color]
             )}>
               {trend}
@@ -11436,18 +11436,18 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       <div className="relative z-10 min-w-0">
         <span className={cn(
           "font-semibold text-slate-400 uppercase block break-words leading-tight",
-          "text-[8.5px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-0.5 sm:mb-1"
+          "text-[9.5px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-1"
         )}>{title}</span>
         {loading ? (
-          <div className="h-4.5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-0.5" />
+          <div className="h-5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-0.5" />
         ) : (
           <div className={cn(
             "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
             isMini
-              ? "text-[15px] sm:text-xl leading-tight"
+              ? "text-[19px] sm:text-xl leading-tight"
               : compact
-                ? "text-[14.5px] sm:text-[26px] leading-tight"
-                : "text-[15.5px] sm:text-[26px] leading-snug",
+                ? "text-[18px] sm:text-[26px] leading-tight"
+                : "text-[20px] sm:text-[26px] leading-tight",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
         )}
