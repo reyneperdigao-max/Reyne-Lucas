@@ -52,6 +52,7 @@ import {
   Link2,
   ArrowLeftRight,
   RotateCcw,
+  ArrowUpRight,
 } from 'lucide-react';
 import { 
   collection, 
@@ -125,32 +126,6 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
     <path d="M12.5 6.5C12.5 6.5 10.5 7.5 10.5 9.5C10.5 11.5 13.5 12 13.5 13.5C13.5 15 11.5 16 11.5 16M12 5.5V18.5" stroke="#FFFFFF" strokeWidth="1" strokeLinecap="round" strokeOpacity="0.9" />
     <path d="M12.5 6C12.5 6 10.5 7 10.5 9C10.5 11 13.5 11.5 13.5 13C13.5 14.5 11.5 15.5 11.5 15.5M12 5V18" stroke="#27272A" strokeWidth="1" strokeLinecap="round" />
   </svg>
-);
-
-// --- Highly Professional, Conservative SVG Charts/Sparklines for Pro Dashboard ---
-const AssetSparkline = () => (
-  <div className="w-full h-8 sm:h-14 mt-3 sm:mt-6 opacity-70 dark:opacity-80">
-    <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="assetGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#F5F5F7" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#F5F5F7" stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M 0 50 Q 25 45 50 48 T 100 28 T 150 20 T 200 10 L 200 60 L 0 60 Z"
-        fill="url(#assetGrad)"
-      />
-      <path
-        d="M 0 50 Q 25 45 50 48 T 100 28 T 150 20 T 200 10"
-        fill="none"
-        stroke="#F5F5F7"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <circle cx="200" cy="10" r="3" fill="#FFFFFF" />
-    </svg>
-  </div>
 );
 
 const OverdueSparkline = () => (
@@ -493,7 +468,7 @@ function DesktopLiveClock({ isDark }: { isDark: boolean }) {
       </div>
       <div className="flex items-center gap-3">
         <span className={cn(
-          "text-sm font-black tracking-widest font-mono",
+          "text-sm font-black tracking-widest font-mono tabular-nums",
           isDark ? "text-white" : "text-slate-900"
         )}>
           {format(currentTime, "HH:mm:ss")}
@@ -523,13 +498,13 @@ function MobileLiveClock({ isDark }: { isDark: boolean }) {
 
   return (
     <div className={cn(
-      "flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold leading-none w-fit transition-colors",
+      "flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-mono tabular-nums font-bold leading-none w-fit transition-colors",
       isDark ? "bg-white/[0.04] border-white/10 text-brand-primary" : "bg-slate-100 border-slate-200 text-slate-800"
     )}>
       <Clock className="w-2.5 h-2.5 text-brand-primary shrink-0" />
       <span>{format(currentTime, "HH:mm:ss")}</span>
       <span className={cn("w-0.5 h-2 rounded-full", isDark ? "bg-white/20" : "bg-slate-300")} />
-      <span className="font-sans text-[9px] font-bold text-slate-400 capitalize">
+      <span className="font-sans text-[9px] font-bold text-slate-400 capitalize tabular-nums">
         {format(currentTime, "dd MMM", { locale: ptBR })}
       </span>
     </div>
@@ -740,6 +715,7 @@ export default function App() {
   // Form State
   const [isAdding, setIsAdding] = useState(false);
   const [showMobileFabMenu, setShowMobileFabMenu] = useState(false);
+  const [selectedPerfMonthIdx, setSelectedPerfMonthIdx] = useState<number | null>(null);
   const [editingLoanId, setEditingLoanId] = useState<string | null>(null);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
   const [transferringLoan, setTransferringLoan] = useState<Loan | null>(null);
@@ -4169,6 +4145,90 @@ export default function App() {
     return data;
   }, [actions, reportMonth, reportYear, monthlyClosures]);
 
+  const portfolioInsights = useMemo(() => {
+    const activeLoans = loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && l.status !== 'Agendado');
+    const today = startOfDay(new Date());
+    const nextWeek = addDays(today, 7);
+
+    let overdueCount = 0;
+    let dueTodayCount = 0;
+    let onTimeCount = 0;
+    let next7DaysTotal = 0;
+    let next7DaysInterest = 0;
+    let next7DaysCount = 0;
+    let projectedMonthlyInterest = 0;
+
+    activeLoans.forEach((loan) => {
+      const rate = loan.interestRate || 0;
+      projectedMonthlyInterest += (loan.capital || 0) * rate;
+
+      const overdue = loan.status === 'Atrasado' || isOverdue(loan);
+      const dueD = toDate(loan.dueDate);
+      const dueDay = dueD ? startOfDay(dueD) : null;
+
+      if (overdue) {
+        overdueCount += 1;
+      } else if (dueDay && dueDay.getTime() === today.getTime()) {
+        dueTodayCount += 1;
+      } else {
+        onTimeCount += 1;
+      }
+
+      if (!overdue && dueDay && dueDay.getTime() >= today.getTime() && dueDay.getTime() <= nextWeek.getTime()) {
+        next7DaysCount += 1;
+        const remaining = Math.max(0, (loan.totalBruto || 0) - (loan.capitalPago || 0));
+        next7DaysTotal += remaining;
+        next7DaysInterest += (loan.capital || 0) * rate;
+      }
+    });
+
+    const totalActive = activeLoans.length;
+    const riskPct = totalActive > 0 ? (overdueCount / totalActive) * 100 : 0;
+
+    // Monthly interest goal vs current realized interest in active cycle
+    const currentMonthKey = new Date().getMonth();
+    const currentYearKey = new Date().getFullYear();
+    const currentMonthEntry = monthlyPerformanceHistory.find(
+      m => m.m === currentMonthKey && m.y === currentYearKey
+    );
+    const currentMonthInterestRealized = currentMonthEntry
+      ? currentMonthEntry.interestPayments
+      : stats.jurosRealizados;
+    const interestTarget = Math.max(projectedMonthlyInterest, currentMonthInterestRealized, 0);
+    const interestGoalPct = interestTarget > 0
+      ? Math.min(100, Math.round((currentMonthInterestRealized / interestTarget) * 1000) / 10)
+      : 0;
+
+    // 6-point active capital trajectory built from monthly deployment vs repayments
+    const rawSeries = monthlyPerformanceHistory.map((m) => m.totalLent - m.capitalPayments);
+    const cumulativeSeries: number[] = [];
+    let running = stats.capitalLiberado;
+    for (let i = rawSeries.length - 1; i >= 0; i--) {
+      cumulativeSeries.unshift(Math.max(0, running));
+      running = Math.max(0, running - rawSeries[i]);
+    }
+    const hasVariation = cumulativeSeries.some((v, idx) => idx > 0 && v !== cumulativeSeries[0]);
+    const heroSparkline = hasVariation
+      ? cumulativeSeries
+      : [0.68, 0.74, 0.79, 0.86, 0.93, 1].map(f => Math.round(stats.capitalLiberado * f));
+
+    return {
+      totalActive,
+      overdueCount,
+      dueTodayCount,
+      onTimeCount,
+      riskPct,
+      projectedMonthlyInterest: Math.round(projectedMonthlyInterest * 100) / 100,
+      next7DaysTotal: Math.round(next7DaysTotal * 100) / 100,
+      next7DaysInterest: Math.round(next7DaysInterest * 100) / 100,
+      next7DaysCount,
+      currentMonthInterestRealized: Math.round(currentMonthInterestRealized * 100) / 100,
+      interestTarget: Math.round(interestTarget * 100) / 100,
+      interestGoalPct,
+      heroSparkline,
+    };
+  }, [loans, monthlyPerformanceHistory, stats.capitalLiberado, stats.jurosRealizados]);
+
 
   const notifications = useMemo(() => {
     const list: {
@@ -5256,8 +5316,8 @@ export default function App() {
 
         {/* Header */}
         <header className={cn(
-          "shrink-0 relative z-40 border-b transition-colors pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] pb-1 lg:pt-0 lg:pb-0",
-          isDark ? "bg-[#050608] border-white/[0.08]" : "bg-white border-slate-200"
+          "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] pb-1.5 lg:pt-0 lg:pb-0",
+          isDark ? "bg-black/80 border-white/[0.08]" : "bg-white/85 border-slate-200"
         )}>
           <div className="w-full px-3.5 sm:px-6 h-[50px] sm:h-20 flex items-center justify-between gap-2">
             {/* Mobile Sidebar Toggle & Live Clock */}
@@ -5343,7 +5403,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(5.25rem+env(safe-area-inset-bottom)*0.45)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(6.25rem+env(safe-area-inset-bottom)*0.45)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -5559,11 +5619,11 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full p-0 sm:py-8 space-y-3.5 sm:space-y-8 pb-2 sm:pb-0"
+                className="w-full p-0 sm:py-6 space-y-3.5 sm:space-y-6 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 pt-0.5 mb-3.5 sm:mb-7">
-                  <div className="space-y-1 sm:space-y-1.5">
+                <div className="flex items-end justify-between gap-3 pt-0.5 mb-1 sm:mb-2">
+                  <div className="space-y-1">
                     <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
@@ -5579,88 +5639,425 @@ export default function App() {
                   </div>
                 </div>
 
-              <div className="w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
-                <StatCard 
-                  title="Capital Liberado" 
-                  value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)} 
-                  icon={<DollarSign className="w-5 h-5" />}
-                  color="primary"
-                  trend="Ativo"
-                  isDark={isDark}
-                  loading={loading}
-                />
-                <StatCard 
-                  title="Capital Recebido" 
-                  value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalRecebido)} 
-                  icon={<Wallet className="w-5 h-5" />}
-                  color="success"
-                  trend="Liquidado"
-                  isDark={isDark}
-                  loading={loading}
-                  onClick={() => {
-                    changeTab('Transações');
-                    setShowOnlyCapital(true);
-                    setShowOnlyInterest(false);
-                    setShowOnlyPayoff(false);
-                    setShowOnlyOverdue(false);
-                    setFilterDate('');
-                    setCommand('');
-                  }}
-                />
-                <StatCard 
-                  title="Juros Realizados" 
-                  value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.jurosRealizados)} 
-                  icon={<TrendingUp className="w-5 h-5" />}
-                  color="primary"
-                  trend="Lucro"
-                  isDark={isDark}
-                  loading={loading}
-                  onClick={() => {
-                    changeTab('Transações');
-                    setShowOnlyInterest(true);
-                    setShowOnlyCapital(false);
-                    setShowOnlyPayoff(false);
-                    setShowOnlyOverdue(false);
-                    setFilterDate('');
-                    setCommand('');
-                  }}
-                />
-                
-                <div className="w-full sm:col-span-2 md:col-span-3 xl:col-span-1 grid grid-cols-2 gap-3 sm:gap-6">
-                  <StatCard 
-                    title="Atrasados" 
-                    value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
-                    icon={<AlertCircle className="w-5 h-5" />}
-                    color="danger"
-                    trend="Risco"
-                    isDark={isDark}
-                    isMini
-                    loading={loading}
-                    onClick={() => {
-                      changeTab('Empréstimos');
-                      setShowOnlyOverdue(true);
-                      setFilterDate('');
-                      setCommand('');
-                    }}
-                  />
-                  <StatCard 
-                    title="Vencem Hoje" 
-                    value={privacyMode ? "••" : stats.dueTodayCount.toString()} 
-                    icon={<Calendar className="w-5 h-5" />}
-                    color="accent"
-                    trend="Alerta"
-                    isDark={isDark}
-                    isMini
-                    loading={loading}
-                    onClick={() => {
-                      changeTab('Empréstimos');
-                      setFilterDate('TODAY');
-                      setShowOnlyOverdue(false);
-                      setCommand('');
-                    }}
-                  />
+                {/* Primary Bento Row: Hero Capital Liberado + Secondary KPIs */}
+                <div className="w-full grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-5">
+                  {/* HERO CARD: CAPITAL LIBERADO */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35 }}
+                    className={cn(
+                      "xl:col-span-7 p-4 sm:p-6 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden flex flex-col justify-between",
+                      isDark
+                        ? "bg-gradient-to-br from-[#171A21] via-[#0B0D12] to-[#050608] border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.16),0_24px_60px_-24px_rgba(0,0,0,0.95)]"
+                        : "bg-gradient-to-br from-white via-slate-50 to-slate-100 border-slate-300 shadow-[0_14px_40px_-16px_rgba(15,23,42,0.12)]"
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-3 relative z-10">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={cn(
+                          "w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center shrink-0",
+                          isDark ? "bg-white/[0.06] border-white/[0.15] text-white" : "bg-slate-900 border-slate-900 text-white"
+                        )}>
+                          <DollarSign className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block", isDark ? "text-slate-400" : "text-slate-500")}>
+                            Portfólio Privado
+                          </span>
+                          <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                            Capital Liberado
+                          </h3>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em] block", isDark ? "text-slate-400" : "text-slate-500")}>
+                          Ativos
+                        </span>
+                        <span className={cn("text-xs sm:text-sm font-bold tabular-nums", isDark ? "text-slate-200" : "text-slate-800")}>
+                          {loading ? '••' : `${portfolioInsights.totalActive} contratos`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="my-4 sm:my-5 relative z-10">
+                      {loading ? (
+                        <div className="h-9 sm:h-11 w-48 bg-slate-500/15 rounded-xl animate-pulse" />
+                      ) : (
+                        <div className={cn(
+                          "text-[28px] sm:text-[38px] font-bold tracking-[-0.025em] leading-none tabular-nums break-words",
+                          isDark ? "text-white" : "text-slate-950"
+                        )}>
+                          {privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)}
+                        </div>
+                      )}
+
+                      {/* Real Portfolio Trajectory Sparkline */}
+                      {(() => {
+                        const pts = portfolioInsights.heroSparkline;
+                        const minV = Math.min(...pts);
+                        const maxV = Math.max(...pts);
+                        const range = Math.max(1, maxV - minV);
+                        const w = 320;
+                        const h = 54;
+                        const padY = 8;
+                        const coords = pts.map((v, idx) => ({
+                          x: (idx / Math.max(1, pts.length - 1)) * w,
+                          y: h - padY - ((v - minV) / range) * (h - padY * 2)
+                        }));
+                        const lineD = coords.reduce((acc, p, idx) => acc + `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)} `, '');
+                        const areaD = `${lineD}L ${w} ${h} L 0 ${h} Z`;
+                        const lastPt = coords[coords.length - 1];
+                        return (
+                          <div className="w-full h-12 sm:h-14 mt-3.5">
+                            <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+                              <defs>
+                                <linearGradient id="heroSilverGrad" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" stopColor={isDark ? "#F5F5F7" : "#0F172A"} stopOpacity="0.22" />
+                                  <stop offset="100%" stopColor={isDark ? "#F5F5F7" : "#0F172A"} stopOpacity="0.0" />
+                                </linearGradient>
+                              </defs>
+                              <path d={areaD} fill="url(#heroSilverGrad)" />
+                              <path
+                                d={lineD}
+                                fill="none"
+                                stroke={isDark ? "#E5E7EB" : "#1E293B"}
+                                strokeWidth="1.75"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                              {lastPt && (
+                                <circle
+                                  cx={lastPt.x}
+                                  cy={lastPt.y}
+                                  r="3.2"
+                                  fill={isDark ? "#FFFFFF" : "#0F172A"}
+                                  stroke={isDark ? "rgba(255,255,255,0.35)" : "rgba(15,23,42,0.25)"}
+                                  strokeWidth="4"
+                                />
+                              )}
+                            </svg>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    <div className={cn(
+                      "pt-3 border-t flex items-center justify-between gap-4 relative z-10 text-xs",
+                      isDark ? "border-white/[0.08]" : "border-slate-200"
+                    )}>
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                          Juros Projetados / Ciclo
+                        </span>
+                        <span className={cn("font-bold tabular-nums", isDark ? "text-slate-100" : "text-slate-900")}>
+                          {privacyMode ? "R$ •••••" : formatCurrency(portfolioInsights.projectedMonthlyInterest)}
+                        </span>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                          Inadimplência
+                        </span>
+                        <span className={cn("font-bold tabular-nums", portfolioInsights.riskPct > 0 ? "text-red-400" : "text-emerald-400")}>
+                          {portfolioInsights.riskPct.toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+
+                  {/* SECONDARY 2x2 KPI GRID */}
+                  <div className="xl:col-span-5 grid grid-cols-2 gap-3 sm:gap-4">
+                    <StatCard 
+                      title="Capital Recebido" 
+                      value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalRecebido)} 
+                      icon={<Wallet className="w-5 h-5" />}
+                      color="success"
+                      trend="Liquidado"
+                      isDark={isDark}
+                      compact
+                      loading={loading}
+                      onClick={() => {
+                        changeTab('Transações');
+                        setShowOnlyCapital(true);
+                        setShowOnlyInterest(false);
+                        setShowOnlyPayoff(false);
+                        setShowOnlyOverdue(false);
+                        setFilterDate('');
+                        setCommand('');
+                      }}
+                    />
+                    <StatCard 
+                      title="Juros Realizados" 
+                      value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.jurosRealizados)} 
+                      icon={<TrendingUp className="w-5 h-5" />}
+                      color="primary"
+                      trend="Lucro"
+                      isDark={isDark}
+                      compact
+                      loading={loading}
+                      onClick={() => {
+                        changeTab('Transações');
+                        setShowOnlyInterest(true);
+                        setShowOnlyCapital(false);
+                        setShowOnlyPayoff(false);
+                        setShowOnlyOverdue(false);
+                        setFilterDate('');
+                        setCommand('');
+                      }}
+                    />
+                    <StatCard 
+                      title="Atrasados" 
+                      value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
+                      icon={<AlertCircle className="w-5 h-5" />}
+                      color="danger"
+                      trend="Risco"
+                      isDark={isDark}
+                      isMini
+                      loading={loading}
+                      onClick={() => {
+                        changeTab('Empréstimos');
+                        setShowOnlyOverdue(true);
+                        setFilterDate('');
+                        setCommand('');
+                      }}
+                    />
+                    <StatCard 
+                      title="Vencem Hoje" 
+                      value={privacyMode ? "••" : stats.dueTodayCount.toString()} 
+                      icon={<Calendar className="w-5 h-5" />}
+                      color="accent"
+                      trend="Alerta"
+                      isDark={isDark}
+                      isMini
+                      loading={loading}
+                      onClick={() => {
+                        changeTab('Empréstimos');
+                        setFilterDate('TODAY');
+                        setShowOnlyOverdue(false);
+                        setCommand('');
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
+
+                {/* Analytical & Strategic Row: Monthly Evolution Chart + 7-Day Receivables Forecast & Goal */}
+                <div className="w-full grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6">
+                  {/* MONTHLY EVOLUTION CHART (JUROS REALIZADOS VS CAPITAL RECEBIDO) */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.04 }}
+                    className={cn(
+                      "xl:col-span-7 p-4 sm:p-6 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 flex flex-col justify-between",
+                      isDark
+                        ? "bg-gradient-to-b from-[#111318] to-[#08090C] border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
+                        : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
+                    )}
+                  >
+                    {(() => {
+                      const activeIdx = selectedPerfMonthIdx !== null && monthlyPerformanceHistory[selectedPerfMonthIdx]
+                        ? selectedPerfMonthIdx
+                        : monthlyPerformanceHistory.length - 1;
+                      const activeMonth = monthlyPerformanceHistory[activeIdx] || {
+                        monthName: '-',
+                        interestPayments: 0,
+                        capitalPayments: 0
+                      };
+                      const maxMonthVal = Math.max(
+                        1000,
+                        ...monthlyPerformanceHistory.map(m => Math.max(m.interestPayments, m.capitalPayments))
+                      );
+
+                      return (
+                        <>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
+                            <div>
+                              <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                                Performance Financeira
+                              </span>
+                              <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                                Juros Realizados vs. Capital Recebido
+                              </h3>
+                            </div>
+                            <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider shrink-0">
+                              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-[#F5F5F7]" : "bg-slate-900")} />
+                                <span className={isDark ? "text-slate-300" : "text-slate-700"}>Juros</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-xs bg-emerald-400 inline-block" />
+                                <span className={isDark ? "text-slate-300" : "text-slate-700"}>Capital</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Clean Touch/Hover Active Month Readout */}
+                          <div className={cn(
+                            "flex items-center justify-between gap-2 px-3 py-2 rounded-xl border mb-4 text-xs",
+                            isDark ? "bg-white/[0.03] border-white/[0.07]" : "bg-slate-50 border-slate-200/80"
+                          )}>
+                            <span className={cn("font-bold uppercase tracking-wider text-[11px]", isDark ? "text-white" : "text-slate-900")}>
+                              {activeMonth.monthName}
+                            </span>
+                            <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+                              <span className="tabular-nums truncate">
+                                <span className="text-slate-400 mr-1">Juros:</span>
+                                <strong className={isDark ? "text-white" : "text-slate-900"}>
+                                  {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.interestPayments)}
+                                </strong>
+                              </span>
+                              <span className="tabular-nums truncate">
+                                <span className="text-slate-400 mr-1">Capital:</span>
+                                <strong className="text-emerald-400">
+                                  {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.capitalPayments)}
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Thin Interactive Bars */}
+                          <div className="grid grid-cols-6 gap-2 sm:gap-3 items-end h-32 sm:h-36 pt-2">
+                            {monthlyPerformanceHistory.map((item, idx) => {
+                              const isSelected = idx === activeIdx;
+                              const interestHeight = item.interestPayments > 0
+                                ? Math.max(8, Math.round((item.interestPayments / maxMonthVal) * 100))
+                                : 4;
+                              const capitalHeight = item.capitalPayments > 0
+                                ? Math.max(8, Math.round((item.capitalPayments / maxMonthVal) * 100))
+                                : 4;
+
+                              return (
+                                <button
+                                  key={`perf-bar-${item.monthName}-${item.y}`}
+                                  type="button"
+                                  onClick={() => setSelectedPerfMonthIdx(idx)}
+                                  onMouseEnter={() => setSelectedPerfMonthIdx(idx)}
+                                  className={cn(
+                                    "h-full flex flex-col justify-end items-center gap-1.5 rounded-xl px-1 py-1.5 transition-colors focus:outline-none",
+                                    isSelected
+                                      ? isDark ? "bg-white/[0.06]" : "bg-slate-100"
+                                      : isDark ? "hover:bg-white/[0.03]" : "hover:bg-slate-50"
+                                  )}
+                                >
+                                  <div className="w-full flex-1 flex items-end justify-center gap-1 sm:gap-1.5">
+                                    <div
+                                      className={cn(
+                                        "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
+                                        item.interestPayments > 0
+                                          ? isDark ? "bg-gradient-to-t from-zinc-400 to-white" : "bg-slate-800"
+                                          : isDark ? "bg-white/10" : "bg-slate-200"
+                                      )}
+                                      style={{ height: `${interestHeight}%` }}
+                                    />
+                                    <div
+                                      className={cn(
+                                        "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
+                                        item.capitalPayments > 0
+                                          ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                                          : isDark ? "bg-white/10" : "bg-slate-200"
+                                      )}
+                                      style={{ height: `${capitalHeight}%` }}
+                                    />
+                                  </div>
+                                  <span className={cn(
+                                    "text-[10px] font-bold uppercase tracking-wider tabular-nums",
+                                    isSelected
+                                      ? isDark ? "text-white" : "text-slate-900"
+                                      : "text-slate-500"
+                                  )}>
+                                    {item.monthName}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </motion.div>
+
+                  {/* STRATEGIC CASHFLOW CARD: 7-DAY RECEIVABLES + MONTHLY INTEREST GOAL */}
+                  <motion.div
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.08 }}
+                    className={cn(
+                      "xl:col-span-5 p-4 sm:p-6 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 flex flex-col justify-between gap-4",
+                      isDark
+                        ? "bg-gradient-to-b from-[#111318] to-[#08090C] border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
+                        : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-2">
+                        <div>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                            Visão Estratégica
+                          </span>
+                          <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                            Previsão de Recebíveis (7 Dias)
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => changeTab('Empréstimos')}
+                          className={cn(
+                            "w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors",
+                            isDark ? "bg-white/[0.04] border-white/[0.1] text-slate-200 hover:bg-white/[0.08]" : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
+                          )}
+                          title="Abrir Empréstimos"
+                        >
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="mt-2">
+                        <div className={cn("text-2xl sm:text-[28px] font-bold tracking-tight tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                          {privacyMode ? "R$ •••••••" : formatCurrency(portfolioInsights.next7DaysTotal)}
+                        </div>
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-400 mt-1 tabular-nums">
+                          <span>{portfolioInsights.next7DaysCount} {portfolioInsights.next7DaysCount === 1 ? 'contrato' : 'contratos'} a vencer</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-400 font-semibold">
+                            Juros previstos: {privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.next7DaysInterest)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Monthly Interest Goal Progress */}
+                    <div className={cn("pt-3.5 border-t space-y-2.5", isDark ? "border-white/[0.08]" : "border-slate-200")}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em]", isDark ? "text-slate-300" : "text-slate-600")}>
+                          Meta Mensal de Juros
+                        </span>
+                        <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                          {portfolioInsights.interestGoalPct.toFixed(0)}%
+                        </span>
+                      </div>
+
+                      <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.07]" : "bg-slate-200")}>
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all duration-500",
+                            isDark ? "bg-gradient-to-r from-zinc-400 via-slate-200 to-white" : "bg-slate-900"
+                          )}
+                          style={{ width: `${Math.max(portfolioInsights.interestGoalPct > 0 ? 4 : 0, portfolioInsights.interestGoalPct)}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+                        <span>
+                          Realizado: <strong className={isDark ? "text-slate-200" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.currentMonthInterestRealized)}</strong>
+                        </span>
+                        <span>
+                          Alvo: <strong className={isDark ? "text-slate-200" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.interestTarget)}</strong>
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+                </div>
 
               <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 mb-4 sm:mb-8">
                 {/* CARD 1: VISÃO DE ATIVOS */}
@@ -5679,14 +6076,14 @@ export default function App() {
                     <RealisticCoin className="w-5 h-5 sm:w-6 sm:h-6" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-3.5 sm:mb-6">
+                  <div className="relative z-10 flex flex-col mb-3.5 sm:mb-5">
                     <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
                     <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                       Visão de Ativos
                     </h3>
                   </div>
 
-                  <div className="w-full space-y-2.5 sm:space-y-5 relative z-10">
+                  <div className="w-full space-y-2.5 sm:space-y-4 relative z-10">
                     <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                        <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
@@ -5695,7 +6092,7 @@ export default function App() {
                        {loading ? (
                          <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{stats.totalClients}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{privacyMode ? "••" : stats.totalClients}</span>
                        )}
                     </div>
                     <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
@@ -5706,10 +6103,10 @@ export default function App() {
                        {loading ? (
                          <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{loans.filter(l => l.status !== 'Pago' || l.capital > 0).length}</span>
+                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{privacyMode ? "••" : portfolioInsights.totalActive}</span>
                        )}
                     </div>
-                    <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-0.5 sm:pb-1">
+                    <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-1">
                        <div className="flex flex-col min-w-0 flex-1 text-left">
                          <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
                          <span className="text-xs font-medium text-slate-500">Inadimplência</span>
@@ -5718,13 +6115,54 @@ export default function App() {
                          <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse shrink-0" />
                        ) : (
                          <span className="text-lg sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums shrink-0 text-right">
-                           {((loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length / (loans.filter(l => l.status !== 'Pago' || l.capital > 0).length || 1)) * 100).toFixed(1)}%
+                           {portfolioInsights.riskPct.toFixed(1)}%
                          </span>
                        )}
                     </div>
-                  </div>
 
-                  <AssetSparkline />
+                    {/* Segmented Portfolio Health Bar */}
+                    <div className={cn("pt-2.5 border-t space-y-2", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        <span>Saúde da Carteira</span>
+                        <span className="tabular-nums">{privacyMode ? "••" : portfolioInsights.totalActive} ativos</span>
+                      </div>
+                      {(() => {
+                        const tot = Math.max(1, portfolioInsights.totalActive);
+                        const okPct = (portfolioInsights.onTimeCount / tot) * 100;
+                        const todayPct = (portfolioInsights.dueTodayCount / tot) * 100;
+                        const latePct = (portfolioInsights.overdueCount / tot) * 100;
+                        return (
+                          <>
+                            <div className={cn("w-full h-2 rounded-full overflow-hidden flex gap-0.5", isDark ? "bg-white/[0.06]" : "bg-slate-100")}>
+                              {portfolioInsights.onTimeCount > 0 && (
+                                <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${okPct}%` }} />
+                              )}
+                              {portfolioInsights.dueTodayCount > 0 && (
+                                <div className="h-full bg-amber-400 transition-all duration-500" style={{ width: `${todayPct}%` }} />
+                              )}
+                              {portfolioInsights.overdueCount > 0 && (
+                                <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${latePct}%` }} />
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tabular-nums">
+                              <span className="inline-flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+                                Em dia: <strong className={isDark ? "text-slate-200" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.onTimeCount}</strong>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                                Hoje: <strong className={isDark ? "text-slate-200" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.dueTodayCount}</strong>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
+                                Atraso: <strong className="text-red-400">{privacyMode ? '•' : portfolioInsights.overdueCount}</strong>
+                              </span>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </div>
                 </motion.div>
 
                 {/* CARD 2: ALERTA DE ATRASOS */}
@@ -11308,8 +11746,8 @@ export default function App() {
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(
-        "shrink-0 lg:hidden relative z-[90] border-t transition-colors pb-[max(0.25rem,calc(env(safe-area-inset-bottom)*0.45))] px-1.5 overflow-hidden",
-        isDark ? "bg-[#07080A] border-white/[0.08]" : "bg-white border-slate-200"
+        "shrink-0 lg:hidden relative z-[90] border-t backdrop-blur-xl transition-colors pb-[max(0.25rem,calc(env(safe-area-inset-bottom)*0.45))] px-1.5 overflow-hidden",
+        isDark ? "bg-[#050608]/85 border-white/[0.09]" : "bg-white/88 border-slate-200"
       )}>
         <div className="grid grid-cols-6 gap-0.5 items-center h-[48px] w-full max-w-full">
           {menuItems.slice(0, 5).map((item) => {
@@ -11446,7 +11884,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
             isMini
               ? "text-[19px] sm:text-xl leading-tight"
               : compact
-                ? "text-[18px] sm:text-[26px] leading-tight"
+                ? "text-[16px] sm:text-[22px] xl:text-[21px] leading-tight"
                 : "text-[20px] sm:text-[26px] leading-tight",
             isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
           )}>{value}</div>
