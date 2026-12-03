@@ -404,19 +404,66 @@ const resolveModernColor = (() => {
   };
 })();
 
+const sanitizeColorMixFunctions = (value: string): string => {
+  if (!value.toLowerCase().includes('color-mix')) return value;
+  let result = '';
+  let i = 0;
+  const lower = value.toLowerCase();
+  while (i < value.length) {
+    const idx = lower.indexOf('color-mix(', i);
+    if (idx === -1) {
+      result += value.slice(i);
+      break;
+    }
+    result += value.slice(i, idx);
+    let depth = 0;
+    let end = idx;
+    for (let j = idx; j < value.length; j++) {
+      if (value[j] === '(') depth++;
+      else if (value[j] === ')') {
+        depth--;
+        if (depth === 0) {
+          end = j + 1;
+          break;
+        }
+      }
+    }
+    const expr = value.slice(idx, end);
+    // Resolve using temporary DOM/canvas or clean neutral fallback
+    const pctMatch = expr.match(/([\d.]+)%/);
+    const alpha = pctMatch ? Math.min(1, Math.max(0, parseFloat(pctMatch[1]) / 100)) : 0.15;
+    if (expr.includes('#ffffff') || expr.includes('255, 255, 255') || expr.includes('white') || expr.includes('1 0 0')) {
+      result += `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+    } else if (expr.includes('emerald') || expr.includes('159.') || expr.includes('10b981')) {
+      result += `rgba(16, 185, 129, ${alpha.toFixed(2)})`;
+    } else if (expr.includes('rose') || expr.includes('red') || expr.includes('ef4444')) {
+      result += `rgba(244, 63, 94, ${alpha.toFixed(2)})`;
+    } else if (expr.includes('amber') || expr.includes('f59e0b')) {
+      result += `rgba(245, 158, 11, ${alpha.toFixed(2)})`;
+    } else {
+      result += `rgba(148, 163, 184, ${alpha.toFixed(2)})`;
+    }
+    i = end;
+  }
+  return result;
+};
+
 const sanitizeCSSColorFunctions = (value: string): string => {
   if (typeof value !== 'string') return value;
-  if (!value.toLowerCase().includes('oklch') && !value.toLowerCase().includes('oklab')) {
+  const lower = value.toLowerCase();
+  if (!lower.includes('oklch') && !lower.includes('oklab') && !lower.includes('color-mix')) {
     return value;
   }
 
-  return value.replace(/(oklch|oklab)\s*\([^)]+\)/gi, (match) => {
+  const withoutColorMix = sanitizeColorMixFunctions(value);
+  return withoutColorMix.replace(/(oklch|oklab)\s*\([^)]+\)/gi, (match) => {
     return resolveModernColor(match);
   });
 };
 
 const sanitizeCSSString = (css: string, accentHex = '#F5F5F7') => {
-  if (!css || (!css.toLowerCase().includes('oklch') && !css.toLowerCase().includes('oklab'))) {
+  const lower = css ? css.toLowerCase() : '';
+  if (!css || (!lower.includes('oklch') && !lower.includes('oklab') && !lower.includes('color-mix'))) {
     return css;
   }
   let result = css;
@@ -1026,6 +1073,385 @@ export default function App() {
     }
   }, []);
 
+  const normalizeFileNameSlug = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+  const triggerBlobDownload = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.rel = 'noopener noreferrer';
+    link.style.position = 'fixed';
+    link.style.left = '-9999px';
+    link.style.opacity = '0';
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(() => {
+      try {
+        document.body.removeChild(link);
+      } catch {
+        // Ignore if already removed
+      }
+      URL.revokeObjectURL(url);
+    }, 15000);
+  };
+
+  const generateMonthlyReportPDF = () => {
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const pageW = 210;
+    const marginX = 15;
+    const contentW = pageW - marginX * 2;
+    const monthLabel = ptBrMonths[reportMonth] || 'Mes';
+    const isAudited = monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear);
+    const companyName = (userProfile?.displayName || 'Nexus Private').trim();
+    const emissionDate = safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy');
+    const formatBRL = (val: number) =>
+      `R$ ${(Number(val) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    // Header
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageW, 297, 'F');
+
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(17);
+    pdf.text(companyName, marginX, 20);
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('Relatório Mensal de Performance Financeira', marginX, 26);
+
+    // Right competence badge
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setFillColor(248, 250, 252);
+    pdf.roundedRect(pageW - marginX - 58, 12.5, 58, 14, 2, 2, 'FD');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(`${monthLabel} / ${reportYear}`, pageW - marginX - 29, 18.2, { align: 'center' });
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`${isAudited ? 'Auditado' : 'Em Aberto'} - Emissao ${emissionDate}`, pageW - marginX - 29, 23.2, { align: 'center' });
+
+    // Divider
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setLineWidth(0.3);
+    pdf.line(marginX, 32, pageW - marginX, 32);
+
+    // Concise summary
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text(
+      `Consolidado de ${monthLabel} de ${reportYear}: ${monthlyReportStats.loanCount} operacao(oes) liberada(s) e ${monthlyReportStats.paymentCount} recebimento(s) registrado(s).`,
+      marginX,
+      39
+    );
+
+    // Primary 5 KPI cards (3 on top row, 2 on bottom row)
+    const drawKpiCard = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      label: string,
+      value: string,
+      sub: string,
+      valueColor: [number, number, number] = [15, 23, 42]
+    ) => {
+      pdf.setDrawColor(226, 232, 240);
+      pdf.setFillColor(250, 251, 252);
+      pdf.roundedRect(x, y, w, h, 2, 2, 'FD');
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(label.toUpperCase(), x + 4, y + 6);
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(12.5);
+      pdf.setTextColor(valueColor[0], valueColor[1], valueColor[2]);
+      pdf.text(value, x + 4, y + 14.5);
+
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text(sub, x + 4, y + 20);
+    };
+
+    const gap = 3;
+    const col3W = (contentW - gap * 2) / 3;
+    const row1Y = 45;
+    const cardH = 23.5;
+
+    drawKpiCard(
+      marginX,
+      row1Y,
+      col3W,
+      cardH,
+      'Capital Liberado',
+      formatBRL(monthlyReportStats.totalLent),
+      `${monthlyReportStats.loanCount} contrato(s) no ciclo`
+    );
+    drawKpiCard(
+      marginX + col3W + gap,
+      row1Y,
+      col3W,
+      cardH,
+      'Capital Aberto',
+      formatBRL(monthlyReportStats.pendingCapital || 0),
+      'Principal ativo a receber'
+    );
+    drawKpiCard(
+      marginX + (col3W + gap) * 2,
+      row1Y,
+      col3W,
+      cardH,
+      'Total Recebido',
+      formatBRL(monthlyReportStats.totalPayments),
+      `${monthlyReportStats.paymentCount} transacao(oes)`,
+      [5, 150, 105]
+    );
+
+    const col2W = (contentW - gap) / 2;
+    const row2Y = row1Y + cardH + gap;
+    drawKpiCard(
+      marginX,
+      row2Y,
+      col2W,
+      cardH,
+      'Lucro (Juros Realizados)',
+      formatBRL(monthlyReportStats.interestPayments),
+      'Rendimentos efetivados no periodo',
+      [5, 150, 105]
+    );
+    drawKpiCard(
+      marginX + col2W + gap,
+      row2Y,
+      col2W,
+      cardH,
+      'Renda Estimada',
+      formatBRL(monthlyReportStats.estimatedInterest),
+      'Expectativa mensal de juros'
+    );
+
+    // Subtle single-line pending interest note
+    const noteY = row2Y + cardH + 6.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`Juros pendentes no ciclo: ${formatBRL(monthlyReportStats.pendingInterest)}`, marginX, noteY);
+
+    // Revenue Distribution Card
+    const distY = noteY + 6;
+    const distH = 34;
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setFillColor(255, 255, 255);
+    pdf.roundedRect(marginX, distY, contentW, distH, 2.5, 2.5, 'FD');
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text('DISTRIBUICAO DE RECEITA', marginX + 5, distY + 7);
+
+    const totalPay = monthlyReportStats.totalPayments || 1;
+    const capPct = Math.min(100, Math.max(0, (monthlyReportStats.capitalPayments / totalPay) * 100));
+    const intPct = Math.min(100, Math.max(0, (monthlyReportStats.interestPayments / totalPay) * 100));
+    const barW = contentW - 10;
+
+    // Bar 1: Capital
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text('Amortizacao de Capital', marginX + 5, distY + 14.5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text(`${formatBRL(monthlyReportStats.capitalPayments)} (${capPct.toFixed(1)}%)`, pageW - marginX - 5, distY + 14.5, { align: 'right' });
+    pdf.setFillColor(241, 245, 249);
+    pdf.roundedRect(marginX + 5, distY + 16.5, barW, 2.2, 1, 1, 'F');
+    if (capPct > 0) {
+      pdf.setFillColor(51, 65, 85);
+      pdf.roundedRect(marginX + 5, distY + 16.5, Math.max(2, (barW * capPct) / 100), 2.2, 1, 1, 'F');
+    }
+
+    // Bar 2: Interest
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(15, 23, 42);
+    pdf.text('Rendimento de Juros', marginX + 5, distY + 25.5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(5, 150, 105);
+    pdf.text(`${formatBRL(monthlyReportStats.interestPayments)} (${intPct.toFixed(1)}%)`, pageW - marginX - 5, distY + 25.5, { align: 'right' });
+    pdf.setFillColor(241, 245, 249);
+    pdf.roundedRect(marginX + 5, distY + 27.5, barW, 2.2, 1, 1, 'F');
+    if (intPct > 0) {
+      pdf.setFillColor(5, 150, 105);
+      pdf.roundedRect(marginX + 5, distY + 27.5, Math.max(2, (barW * intPct) / 100), 2.2, 1, 1, 'F');
+    }
+
+    // 6-Month Evolution Vector Chart
+    const chartBoxY = distY + distH + 6;
+    const chartBoxH = 82;
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setFillColor(255, 255, 255);
+    pdf.roundedRect(marginX, chartBoxY, contentW, chartBoxH, 2.5, 2.5, 'FD');
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text('EVOLUCAO DE PERFORMANCE (6 MESES)', marginX + 5, chartBoxY + 7);
+
+    // Legend
+    pdf.setFillColor(5, 150, 105);
+    pdf.circle(pageW - marginX - 52, chartBoxY + 6, 1.3, 'F');
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text('Recebido', pageW - marginX - 49, chartBoxY + 7);
+
+    pdf.setFillColor(71, 85, 105);
+    pdf.circle(pageW - marginX - 28, chartBoxY + 6, 1.3, 'F');
+    pdf.text('Liberado', pageW - marginX - 25, chartBoxY + 7);
+
+    const plotLeft = marginX + 24;
+    const plotRight = pageW - marginX - 8;
+    const plotTop = chartBoxY + 16;
+    const plotBottom = chartBoxY + chartBoxH - 14;
+    const plotW = plotRight - plotLeft;
+    const plotH = plotBottom - plotTop;
+
+    const maxChartVal = Math.max(
+      ...monthlyPerformanceHistory.map(d => Math.max(d.totalReceived, d.totalLent, 1000)),
+      1000
+    );
+    const scaleTop = Math.ceil((maxChartVal * 1.15) / 1000) * 1000 || 1000;
+
+    // Horizontal Gridlines
+    const tickFractions = [1, 0.66, 0.33, 0];
+    tickFractions.forEach(frac => {
+      const val = scaleTop * frac;
+      const yPos = plotBottom - frac * plotH;
+      pdf.setDrawColor(241, 245, 249);
+      pdf.setLineWidth(0.25);
+      pdf.line(plotLeft, yPos, plotRight, yPos);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(6.5);
+      pdf.setTextColor(148, 163, 184);
+      pdf.text(
+        Math.round(val).toLocaleString('pt-BR'),
+        plotLeft - 2,
+        yPos + 1,
+        { align: 'right' }
+      );
+    });
+
+    const histCount = monthlyPerformanceHistory.length;
+    if (histCount > 0) {
+      const getPtX = (idx: number) =>
+        histCount === 1 ? plotLeft + plotW / 2 : plotLeft + (idx / (histCount - 1)) * plotW;
+      const getPtY = (val: number) => plotBottom - (Math.max(0, val) / scaleTop) * plotH;
+
+      // Capital Lent line
+      pdf.setDrawColor(100, 116, 139);
+      pdf.setLineWidth(0.45);
+      for (let i = 0; i < histCount - 1; i++) {
+        pdf.line(
+          getPtX(i),
+          getPtY(monthlyPerformanceHistory[i].totalLent),
+          getPtX(i + 1),
+          getPtY(monthlyPerformanceHistory[i + 1].totalLent)
+        );
+      }
+
+      // Total Received line
+      pdf.setDrawColor(5, 150, 105);
+      pdf.setLineWidth(0.75);
+      for (let i = 0; i < histCount - 1; i++) {
+        pdf.line(
+          getPtX(i),
+          getPtY(monthlyPerformanceHistory[i].totalReceived),
+          getPtX(i + 1),
+          getPtY(monthlyPerformanceHistory[i + 1].totalReceived)
+        );
+      }
+
+      // Points & X-axis labels
+      monthlyPerformanceHistory.forEach((d, idx) => {
+        const px = getPtX(idx);
+        const ly = getPtY(d.totalLent);
+        const ry = getPtY(d.totalReceived);
+
+        pdf.setFillColor(100, 116, 139);
+        pdf.circle(px, ly, 1.1, 'F');
+
+        pdf.setFillColor(5, 150, 105);
+        pdf.circle(px, ry, 1.4, 'F');
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text(d.monthName.toUpperCase(), px, plotBottom + 6, { align: 'center' });
+
+        if (d.totalReceived > 0 && (idx === histCount - 1 || idx % 2 === 0)) {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(6.5);
+          pdf.setTextColor(5, 150, 105);
+          pdf.text(
+            Math.round(d.totalReceived).toLocaleString('pt-BR'),
+            px,
+            Math.max(plotTop + 2, ry - 2.5),
+            { align: 'center' }
+          );
+        }
+      });
+    }
+
+    // Footer
+    const footerY = 272;
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setLineWidth(0.3);
+    pdf.line(marginX, footerY - 6, pageW - marginX, footerY - 6);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text('Controle de Autenticidade', marginX, footerY);
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(
+      `REF-${reportYear}${String(reportMonth + 1).padStart(2, '0')}-0229384-NXB-SECURE`,
+      marginX,
+      footerY + 4.5
+    );
+    pdf.text('Nexus Private Asset Management', marginX, footerY + 9);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(15, 23, 42);
+    pdf.text('Documento Confidencial', pageW - marginX, footerY, { align: 'right' });
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('Pagina 01 / 01', pageW - marginX, footerY + 4.5, { align: 'right' });
+
+    const cleanMonth = normalizeFileNameSlug(monthLabel || 'mes');
+    const fileName = `relatorio-${cleanMonth}-${reportYear}.pdf`;
+    const pdfBlob = pdf.output('blob');
+    triggerBlobDownload(pdfBlob, fileName);
+    return fileName;
+  };
+
   const shareAsPDF = async (forceDownload = false, format: 'pdf' | 'image' = 'pdf', customElementId?: string, customShareText?: string, customShareUrl?: string) => {
     if (isGeneratingPDF) return;
     
@@ -1040,10 +1466,31 @@ export default function App() {
       else elementId = 'printable-receipt'; // Final fallback
     }
 
+    // Fast, crisp vector PDF export for monthly reports (works even before expanding report view and never breaks on CSS parsing)
+    if (elementId === 'printable-report' && forceDownload && format === 'pdf') {
+      setIsGeneratingPDF(true);
+      setError(null);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      try {
+        const fileName = generateMonthlyReportPDF();
+        setAddSuccess(`Relatório baixado em PDF (${fileName})`);
+      } catch (err) {
+        console.error('Erro ao gerar relatório PDF:', err);
+        setError('Não foi possível gerar o PDF do relatório. Tente novamente.');
+      } finally {
+        setIsGeneratingPDF(false);
+      }
+      return;
+    }
+
     const element = document.getElementById(elementId);
-    if (!element) return;
+    if (!element) {
+      setError('Documento não encontrado na tela para exportação.');
+      return;
+    }
 
     setIsGeneratingPDF(true);
+    setError(null);
 
     // Yield control to let React render loading state immediately
     await new Promise(resolve => setTimeout(resolve, 80));
@@ -1059,19 +1506,22 @@ export default function App() {
         (el as HTMLElement).style.display = 'none';
       });
 
+      const isDarkCapture = elementId === 'printable-report';
+
       // Render canvas cleanly without modifying parent window prototypes or links
       const canvas = await html2canvas(element, {
         scale: 2,
         useCORS: true,
         logging: false,
-        backgroundColor: '#ffffff',
+        backgroundColor: isDarkCapture ? '#090A0D' : '#ffffff',
         imageTimeout: 10000,
         onclone: (clonedDoc) => {
-          // Sanitize oklch/oklab in cloned style tags
+          // Sanitize oklch/oklab/color-mix in cloned style tags
           const styleTags = Array.from(clonedDoc.getElementsByTagName('style'));
           styleTags.forEach(tag => {
             try {
-              if (tag.innerHTML.toLowerCase().includes('oklch') || tag.innerHTML.toLowerCase().includes('oklab')) {
+              const txt = tag.innerHTML.toLowerCase();
+              if (txt.includes('oklch') || txt.includes('oklab') || txt.includes('color-mix')) {
                 tag.innerHTML = sanitizeCSSString(tag.innerHTML, getAccentColorHex());
               }
             } catch (e) {
@@ -1090,56 +1540,69 @@ export default function App() {
             clonedElement.style.left = '0';
             clonedElement.style.top = '0';
             clonedElement.style.width = '1000px';
-            clonedElement.style.padding = '80px';
+            clonedElement.style.padding = '56px';
             clonedElement.style.display = 'block';
-            clonedElement.style.backgroundColor = '#ffffff';
-            clonedElement.style.color = '#0f172a';
+            clonedElement.style.backgroundColor = isDarkCapture ? '#090A0D' : '#ffffff';
+            clonedElement.style.color = isDarkCapture ? '#ffffff' : '#0f172a';
             clonedElement.style.borderRadius = '0';
 
             const boldElements = clonedElement.querySelectorAll('.font-bold, .font-extrabold, .font-black, b, strong');
             boldElements.forEach(el => {
               if (el instanceof HTMLElement) {
-                el.style.fontWeight = '800';
+                el.style.fontWeight = '700';
               }
             });
           }
 
           // Inject overrides into cloned head
           const overrideStyle = clonedDoc.createElement('style');
-          overrideStyle.innerHTML = `
-            :root {
-              --color-slate-50: #f8fafc !important;
-              --color-slate-100: #f1f5f9 !important;
-              --color-slate-200: #e2e8f0 !important;
-              --color-slate-300: #cbd5e1 !important;
-              --color-slate-400: #94a3b8 !important;
-              --color-slate-500: #64748b !important;
-              --color-slate-600: #475569 !important;
-              --color-slate-700: #334155 !important;
-              --color-slate-800: #1e293b !important;
-              --color-slate-900: #0f172a !important;
-              --color-emerald-600: #059669 !important;
-              --color-brand-primary: ${getAccentColorHex()} !important;
-              --color-brand-danger: #ff4d4d !important;
-              --color-neon-red: #ff3131 !important;
-            }
-            * {
-              transition: none !important;
-              animation: none !important;
-              box-shadow: none !important;
-              text-shadow: none !important;
-            }
-            body, .printable-content, .printable-content * {
-              color-scheme: light !important;
-              color: #0f172a !important;
-              background-image: none !important;
-              visibility: visible !important;
-            }
-            .no-print, .no-print-section {
-              display: none !important;
-              visibility: hidden !important;
-            }
-          `;
+          overrideStyle.innerHTML = isDarkCapture
+            ? `
+              * {
+                transition: none !important;
+                animation: none !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+              }
+              .no-print, .no-print-section {
+                display: none !important;
+                visibility: hidden !important;
+              }
+            `
+            : `
+              :root {
+                --color-slate-50: #f8fafc !important;
+                --color-slate-100: #f1f5f9 !important;
+                --color-slate-200: #e2e8f0 !important;
+                --color-slate-300: #cbd5e1 !important;
+                --color-slate-400: #94a3b8 !important;
+                --color-slate-500: #64748b !important;
+                --color-slate-600: #475569 !important;
+                --color-slate-700: #334155 !important;
+                --color-slate-800: #1e293b !important;
+                --color-slate-900: #0f172a !important;
+                --color-emerald-600: #059669 !important;
+                --color-brand-primary: ${getAccentColorHex()} !important;
+                --color-brand-danger: #ff4d4d !important;
+                --color-neon-red: #ff3131 !important;
+              }
+              * {
+                transition: none !important;
+                animation: none !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+              }
+              body, .printable-content, .printable-content * {
+                color-scheme: light !important;
+                color: #0f172a !important;
+                background-image: none !important;
+                visibility: visible !important;
+              }
+              .no-print, .no-print-section {
+                display: none !important;
+                visibility: hidden !important;
+              }
+            `;
           clonedDoc.head.appendChild(overrideStyle);
         }
       });
@@ -1159,7 +1622,7 @@ export default function App() {
           shareTitle = 'Comprovante de Agendamento';
           shareText = customShareText !== undefined ? customShareText : 'Segue o comprovante de agendamento Nexus Private.';
         } else if (elementId === 'printable-report') {
-          fileName = `relatorio-${ptBrMonths[reportMonth].toLowerCase()}-${reportYear}.png`;
+          fileName = `relatorio-${normalizeFileNameSlug(ptBrMonths[reportMonth])}-${reportYear}.png`;
           shareTitle = 'Relatório Mensal Nexus Private';
           shareText = `Segue o relatório mensal de ${ptBrMonths[reportMonth]}/${reportYear}.`;
         }
@@ -1265,10 +1728,12 @@ export default function App() {
         }
         
         if (forceDownload) {
-          const link = document.createElement('a');
-          link.download = fileName;
-          link.href = imgData;
-          link.click();
+          const arr = imgData.split(',');
+          const bstr = atob(arr[1]);
+          const u8arr = new Uint8Array(bstr.length);
+          for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
+          triggerBlobDownload(new Blob([u8arr], { type: 'image/png' }), fileName);
+          setAddSuccess(`Imagem baixada (${fileName})`);
         } else if (navigator.share) {
           try {
             const dataURLtoBlob = (dataurl: string) => {
@@ -1300,17 +1765,21 @@ export default function App() {
               error?.message?.includes('Abort due to cancellation');
             
             if (!isCancellation) {
-              const link = document.createElement('a');
-              link.download = fileName;
-              link.href = imgData;
-              link.click();
+              const arr = imgData.split(',');
+              const bstr = atob(arr[1]);
+              const u8arr = new Uint8Array(bstr.length);
+              for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
+              triggerBlobDownload(new Blob([u8arr], { type: 'image/png' }), fileName);
+              setAddSuccess(`Imagem baixada (${fileName})`);
             }
           }
         } else {
-          const link = document.createElement('a');
-          link.download = fileName;
-          link.href = imgData;
-          link.click();
+          const arr = imgData.split(',');
+          const bstr = atob(arr[1]);
+          const u8arr = new Uint8Array(bstr.length);
+          for (let i = 0; i < bstr.length; i++) u8arr[i] = bstr.charCodeAt(i);
+          triggerBlobDownload(new Blob([u8arr], { type: 'image/png' }), fileName);
+          setAddSuccess(`Imagem baixada (${fileName})`);
         }
       } else {
         const imgData = canvas.toDataURL('image/png');
@@ -1331,7 +1800,7 @@ export default function App() {
         let shareText = 'Segue o documento Nexus Private.';
 
         if (elementId === 'printable-report') {
-          fileName = `relatorio-${ptBrMonths[reportMonth].toLowerCase()}-${reportYear}.pdf`;
+          fileName = `relatorio-${normalizeFileNameSlug(ptBrMonths[reportMonth])}-${reportYear}.pdf`;
           shareTitle = 'Relatório Mensal Nexus Private';
           shareText = `Segue o relatório mensal de ${ptBrMonths[reportMonth]}/${reportYear}.`;
         } else if (elementId === 'printable-schedule-receipt') {
@@ -1349,12 +1818,13 @@ export default function App() {
         }
 
         if (customShareText) shareText = customShareText;
+        const pdfBlob = pdf.output('blob');
 
         if (forceDownload) {
-          pdf.save(fileName);
+          triggerBlobDownload(pdfBlob, fileName);
+          setAddSuccess(`PDF baixado (${fileName})`);
         } else if (navigator.share) {
           try {
-            const pdfBlob = pdf.output('blob');
             const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
             await navigator.share({
               files: [file],
@@ -1371,11 +1841,13 @@ export default function App() {
               error?.message?.includes('Abort due to cancellation');
             
             if (!isCancellation) {
-              pdf.save(fileName);
+              triggerBlobDownload(pdfBlob, fileName);
+              setAddSuccess(`PDF baixado (${fileName})`);
             }
           }
         } else {
-          pdf.save(fileName);
+          triggerBlobDownload(pdfBlob, fileName);
+          setAddSuccess(`PDF baixado (${fileName})`);
         }
       }
     } catch (error: unknown) {
@@ -1388,6 +1860,7 @@ export default function App() {
       
       if (!isCancellation) {
         console.error('Erro ao gerar documento:', error);
+        setError('Não foi possível gerar o documento. Tente novamente.');
       }
     } finally {
       if (noPrintElements) {
@@ -6921,21 +7394,23 @@ export default function App() {
                            animate={{ opacity: 1, y: 0 }}
                            exit={{ opacity: 0, y: -10 }}
                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                           className="space-y-6"
+                           className="space-y-5"
                          >
                   <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-4 items-center p-4 sm:p-5 rounded-2xl border transition-all", isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm")}>
                     <div className="lg:col-span-4 space-y-3">
                       <div>
                         <h2 className={cn("text-base sm:text-lg font-bold tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>Centro de Performance</h2>
-                        <p className="text-xs text-zinc-500">Análise Consolidada · {ptBrMonths[reportMonth]} {reportYear}</p>
+                        <p className="text-xs text-zinc-400">Análise Consolidada · {ptBrMonths[reportMonth]} {reportYear}</p>
                       </div>
                       
-                      <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-xl w-fit">
+                      <div className={cn("flex items-center gap-1 p-1 rounded-xl border w-fit", isDark ? "bg-white/[0.04] border-white/[0.07]" : "bg-slate-100 border-slate-200")}>
                         <button 
                           onClick={() => setActiveReportTab('mensal')}
                           className={cn(
                             "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all",
-                            activeReportTab === 'mensal' ? "bg-[#F5F5F7] text-black" : "text-zinc-400 hover:text-white"
+                            activeReportTab === 'mensal'
+                              ? (isDark ? "bg-[#F5F5F7] text-black" : "bg-slate-900 text-white")
+                              : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
                           )}
                         >
                           Análise
@@ -6944,7 +7419,9 @@ export default function App() {
                           onClick={() => setActiveReportTab('fechamentos')}
                           className={cn(
                             "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all",
-                            activeReportTab === 'fechamentos' ? "bg-[#F5F5F7] text-black" : "text-zinc-400 hover:text-white"
+                            activeReportTab === 'fechamentos'
+                              ? (isDark ? "bg-[#F5F5F7] text-black" : "bg-slate-900 text-white")
+                              : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
                           )}
                         >
                           Histórico
@@ -6976,7 +7453,7 @@ export default function App() {
                         <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl border", isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
                           <select 
                             className={cn(
-                              "bg-transparent text-xs font-medium focus:outline-none cursor-pointer",
+                              "bg-transparent text-xs font-medium focus:outline-none cursor-pointer tabular-nums",
                               isDark ? "text-white [color-scheme:dark]" : "text-slate-900 [color-scheme:light]"
                             )}
                             value={reportYear}
@@ -7008,10 +7485,29 @@ export default function App() {
                       )}
                     </div>
 
-                    <div className="lg:col-span-3 flex justify-end">
+                    <div className="lg:col-span-3 flex flex-col sm:flex-row lg:justify-end gap-2">
+                      {activeReportTab === 'mensal' && (
+                        <button
+                          onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
+                          disabled={isGeneratingPDF}
+                          className={cn(
+                            "flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all active:scale-[0.98] disabled:opacity-50",
+                            isDark
+                              ? "bg-white/[0.05] hover:bg-white/[0.09] text-zinc-100 border-white/[0.1]"
+                              : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
+                          )}
+                        >
+                          {isGeneratingPDF ? (
+                            <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isGeneratingPDF ? 'Gerando...' : 'Baixar PDF'}</span>
+                        </button>
+                      )}
                       <button
                         onClick={handleCloseMonth}
-                        className="w-full lg:w-auto flex items-center justify-center gap-2 px-5 py-2.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-[0.98]"
+                        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-[0.98]"
                       >
                         <Lock className="w-3.5 h-3.5" />
                         <span>{monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear) ? 'Refazer Fechamento' : 'Arquivar Período'}</span>
@@ -7026,487 +7522,605 @@ export default function App() {
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -12 }}
-                        className="space-y-6"
+                        className="space-y-5"
                       >
                         {!viewingReport ? (
                           <div className={cn(
-                            "p-6 sm:p-10 rounded-2xl border text-center flex flex-col items-center justify-center max-w-2xl mx-auto transition-all duration-300",
+                            "p-6 sm:p-8 rounded-2xl border text-center flex flex-col items-center justify-center max-w-2xl mx-auto transition-all duration-300",
                             isDark 
                               ? "bg-[#090A0D] border-white/[0.08]" 
                               : "bg-white border-slate-200 shadow-sm"
                           )}>
                             <div className={cn(
-                              "w-14 h-14 rounded-2xl flex items-center justify-center mb-5 border",
+                              "w-12 h-12 rounded-2xl flex items-center justify-center mb-4 border",
                               isDark ? "bg-white/[0.05] border-white/[0.1] text-white" : "bg-slate-100 border-slate-200 text-slate-900"
                             )}>
-                              <FileText className="w-7 h-7" />
+                              <FileText className="w-6 h-6" />
                             </div>
                             
-                            <h3 className={cn("text-xl font-bold tracking-tight mb-1", isDark ? "text-white" : "text-slate-950")}>
+                            <h3 className={cn("text-lg font-bold tracking-tight mb-1", isDark ? "text-white" : "text-slate-950")}>
                               Relatório de Performance
                             </h3>
                             
-                            <p className="text-xs font-medium text-zinc-500 mb-5">
-                              Ciclo de {ptBrMonths[reportMonth]} de {reportYear}
-                            </p>
-                            
-                            <p className={cn("text-xs sm:text-sm max-w-md leading-relaxed mb-7", isDark ? "text-zinc-400" : "text-slate-600")}>
-                              Demonstração consolidada com indicadores de lucratividade, distribuição de receita e fluxo de caixa sob gestão.
+                            <p className="text-xs font-medium text-zinc-400 mb-5">
+                              {ptBrMonths[reportMonth]} de {reportYear} · {monthlyReportStats.loanCount} contrato(s) · {monthlyReportStats.paymentCount} baixa(s)
                             </p>
 
                             <div className={cn(
-                              "grid grid-cols-1 sm:grid-cols-2 gap-px w-full max-w-lg mb-7 rounded-xl overflow-hidden border text-left",
+                              "grid grid-cols-2 gap-px w-full max-w-lg mb-6 rounded-xl overflow-hidden border text-left",
                               isDark ? "bg-white/[0.06] border-white/[0.08]" : "bg-slate-200 border-slate-200"
                             )}>
                               {[
-                                { label: 'Demonstrativo Contábil', desc: 'Receitas de juros detalhadas' },
-                                { label: 'Metas e Rendimento', desc: 'Performance sobre contratos ativos' },
-                                { label: 'Distribuição de Fluxo', desc: 'Comparativo juros e amortizações' },
-                                { label: 'Autenticação Digital', desc: 'Rastreabilidade com QR Code' }
+                                { label: 'Capital Liberado', val: formatCurrency(monthlyReportStats.totalLent) },
+                                { label: 'Total Recebido', val: formatCurrency(monthlyReportStats.totalPayments) },
+                                { label: 'Lucro (Juros)', val: formatCurrency(monthlyReportStats.interestPayments) },
+                                { label: 'Capital Aberto', val: formatCurrency(monthlyReportStats.pendingCapital || 0) }
                               ].map((item, index) => (
                                 <div key={index} className={cn(
                                   "p-3.5 flex flex-col gap-0.5",
                                   isDark ? "bg-[#090A0D]" : "bg-white"
                                 )}>
-                                  <span className={cn("text-xs font-semibold", isDark ? "text-zinc-200" : "text-slate-800")}>
-                                    {item.label}
+                                  <span className="text-[11px] text-zinc-400">{item.label}</span>
+                                  <span className={cn("text-sm font-semibold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                                    {item.val}
                                   </span>
-                                  <span className="text-[11px] text-zinc-500">{item.desc}</span>
                                 </div>
                               ))}
                             </div>
                             
-                            <button
-                              onClick={() => setViewingReport(true)}
-                              className="w-full sm:w-auto flex items-center justify-center gap-3 px-10 py-5 bg-brand-primary text-slate-950 font-black uppercase tracking-widest text-[10px] rounded-2xl shadow-xl shadow-brand-primary/10 hover:shadow-brand-primary/30 hover:-translate-y-0.5 active:translate-y-0 transition-all"
-                            >
-                              <Eye className="w-4 h-4" />
-                              <span>Visualizar Relatório Completo</span>
-                            </button>
+                            <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
+                              <button
+                                onClick={() => setViewingReport(true)}
+                                className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-3 bg-[#F5F5F7] hover:bg-white text-black font-semibold text-xs rounded-xl transition-all active:scale-[0.98]"
+                              >
+                                <Eye className="w-4 h-4" />
+                                <span>Visualizar Relatório</span>
+                              </button>
+                              <button
+                                onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
+                                disabled={isGeneratingPDF}
+                                className={cn(
+                                  "w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 font-semibold text-xs rounded-xl border transition-all active:scale-[0.98] disabled:opacity-50",
+                                  isDark
+                                    ? "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border-white/[0.1]"
+                                    : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
+                                )}
+                              >
+                                {isGeneratingPDF ? (
+                                  <div className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                                ) : (
+                                  <Download className="w-4 h-4" />
+                                )}
+                                <span>{isGeneratingPDF ? 'Gerando PDF...' : 'Baixar PDF'}</span>
+                              </button>
+                            </div>
                           </div>
                         ) : (
-                          <div className="space-y-6">
-                            {/* Elegant Back Navigation */}
-                            <div className="flex justify-start no-print">
+                          <div className="space-y-4">
+                            {/* Top Actions */}
+                            <div className="flex items-center justify-between gap-3 no-print">
                               <button
                                 onClick={() => setViewingReport(false)}
                                 className={cn(
-                                  "flex items-center gap-2 px-5 py-3 border rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
+                                  "flex items-center gap-2 px-4 py-2.5 border rounded-xl text-xs font-medium transition-all",
                                   isDark 
-                                    ? "bg-white/5 border-white/10 hover:bg-white/10 text-slate-300" 
+                                    ? "bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-zinc-200" 
                                     : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm"
                                 )}
                               >
                                 <ChevronLeft className="w-4 h-4" />
-                                Voltar para Controle
+                                Voltar
                               </button>
-                            </div>
-
-                            <div id="printable-report" className="space-y-8 printable-content">
-                              <div className="report-page font-sans shadow-none border-none p-5 sm:p-10 rounded-[24px] sm:rounded-[40px] bg-white text-black">
-                            {/* Clean Professional Header */}
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-10 mb-12 gap-8 border-slate-200">
-                              <div className="space-y-1">
-                                <h1 className="text-2xl font-black tracking-tight uppercase leading-none text-slate-900">{userProfile?.displayName || 'Nexus Private'}</h1>
-                                <p className="text-[10px] font-bold uppercase tracking-[0.4em] mt-2 text-slate-400">Relatório Mensal de Performance</p>
-                              </div>
-                              <div className="text-left sm:text-right flex flex-col items-start sm:items-end w-full sm:w-auto">
-                                 <div className="text-[10px] font-black px-4 py-2 rounded-xl mb-3 uppercase tracking-widest border w-full sm:w-auto text-center bg-slate-50 text-slate-900 border-slate-100">
-                                   Ref: {ptBrMonths[reportMonth]} / {reportYear}
-                                 </div>
-                                 <p className="text-[8px] font-bold uppercase tracking-widest text-slate-400">Emissão: {safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy')}</p>
-                              </div>
-                            </div>
-
-                            {/* Executive Summary */}
-                            <div className="mb-14">
-                              <h3 className="text-xs font-black uppercase tracking-[0.3em] mb-6 flex items-center gap-3 text-slate-900">
-                                <span className="w-2 h-2 bg-brand-primary rounded-full" />
-                                Sumário Executivo
-                              </h3>
-                              <div className="border-l-4 border-brand-primary p-6 sm:p-8 rounded-tr-3xl rounded-br-3xl bg-slate-50">
-                                <p className="text-xs sm:text-sm leading-relaxed font-medium text-slate-700">
-                                  Este documento oficial apresenta a consolidação das operações financeiras de <b>{userProfile?.displayName || 'Nexus Private'}</b> referente ao ciclo de <b>{ptBrMonths[reportMonth]} de {reportYear}</b>. 
-                                  Os dados aqui contidos refletem o movimento de capital liberado, as amortizações processadas e a colheita de rendimentos ativos sob gestão institucional. Esta análise visa fornecer transparência total sobre a liquidez e rentabilidade do portfólio no período.
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* Clean Stats Grid */}
-                            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4 mb-8">
-                              {[
-                                { label: 'Capital Liberado', value: monthlyReportStats.totalLent, sub: `${monthlyReportStats.loanCount} Contratos`, color: 'slate-900' },
-                                { label: 'Total Recebido', value: monthlyReportStats.totalPayments, sub: `${monthlyReportStats.paymentCount} Transações`, color: 'emerald-600' },
-                                { label: 'Falta Receber (Juros)', value: monthlyReportStats.pendingInterest, sub: 'Juros do Mês Pendentes', color: 'rose-600' },
-                                { label: 'Lucro (Juros)', value: monthlyReportStats.interestPayments, sub: 'Rendimentos Reais', color: 'emerald-600' },
-                                { label: 'Renda Estimada', value: monthlyReportStats.estimatedInterest, sub: 'Expectativa de Juros', color: 'slate-700' },
-                                { label: 'Capital Aberto', value: monthlyReportStats.pendingCapital || 0, sub: 'Principal a Cobrar', color: 'slate-900' }
-                              ].map((stat, i) => (
-                                <div key={i} className={cn(
-                                  "border p-5 rounded-2xl flex flex-col justify-between items-center text-center bg-white border-slate-100 shadow-sm",
-                                  stat.color === 'rose-600' ? "border-rose-200 bg-rose-50/30" : ""
-                                )}>
-                                  <span className="text-[9px] font-black uppercase tracking-widest mb-3 text-slate-400">{stat.label}</span>
-                                  <div>
-                                    <div className={cn(
-                                      "text-lg sm:text-xl font-black tracking-tight font-mono", 
-                                      stat.color === 'emerald-600' ? "text-emerald-600" : 
-                                      stat.color === 'slate-700' ? "text-slate-700" : 
-                                      stat.color === 'rose-600' ? "text-rose-600" : "text-slate-900"
-                                    )}>
-                                      {formatCurrency(stat.value)}
-                                    </div>
-                                    <span className="text-[8px] font-bold uppercase tracking-wider mt-1 block text-slate-400">{stat.sub}</span>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-
-                            {/* Highlighted Banner for Valor que Falta Receber (Juros do Mês) */}
-                            <div className="mb-14 p-6 sm:p-8 rounded-[28px] bg-slate-900 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 shadow-xl">
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-                                  <span className="text-[9px] font-black uppercase tracking-[0.25em] text-rose-400">Detalhamento de Rendimentos</span>
-                                </div>
-                                <h4 className="text-base sm:text-lg font-black tracking-tight uppercase">Juros do Mês que Falta Receber</h4>
-                                <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
-                                  Soma pendente referente exclusivamente aos juros do mês atual (Renda Estimada de Juros do Mês − Juros Já Recebidos).
-                                </p>
-                              </div>
-                              <div className="text-left sm:text-right bg-white/10 p-5 rounded-2xl border border-white/10 w-full sm:w-auto shrink-0">
-                                <span className="text-[9px] font-black uppercase tracking-widest text-slate-300 block mb-1">Juros Pendentes do Mês</span>
-                                <span className="text-2xl sm:text-3xl font-black text-rose-400 font-mono tracking-tight">
-                                  {formatCurrency(monthlyReportStats.pendingInterest)}
-                                </span>
-                              </div>
-                            </div>
-
-                             {/* Performance Chart & Distribution Section */}
-                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-14">
-                               {/* Performance Chart */}
-                               <div className="lg:col-span-8 border p-8 rounded-[32px] border-slate-100 bg-white flex flex-col justify-between">
-                                 <div className="w-full">
-                                   <div className="flex justify-between items-center mb-6 border-b pb-4 border-slate-100">
-                                     <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Evolução de Performance (Últimos 6 Meses)</h3>
-                                     <div className="flex gap-4">
-                                       <div className="flex items-center gap-1.5">
-                                         <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                                         <span className="text-[8px] font-black uppercase tracking-wider text-slate-500">Total Recebido</span>
-                                       </div>
-                                       <div className="flex items-center gap-1.5">
-                                         <div className="w-2 h-2 rounded-full bg-slate-900" />
-                                         <span className="text-[8px] font-black uppercase tracking-wider text-slate-500">Capital Liberado</span>
-                                       </div>
-                                     </div>
-                                   </div>
-                                   
-                                   {/* Render vector chart */}
-                                   {(() => {
-                                     const maxVal = Math.max(...monthlyPerformanceHistory.map(d => Math.max(d.totalReceived, d.totalLent, 1000)));
-                                     const scaleLimit = Math.ceil(maxVal * 1.15 / 1000) * 1000 || 1000;
-                                     
-                                     const width = 600;
-                                     const height = 180;
-                                     const paddingX = 40;
-                                     const paddingY = 20;
-                                     const chartWidth = width - paddingX * 2;
-                                     const chartHeight = height - paddingY * 2;
-                                     
-                                     const getX = (index: number) => paddingX + (index / 5) * chartWidth;
-                                     const getY = (val: number) => paddingY + chartHeight - (val / scaleLimit) * chartHeight;
-                                     
-                                     const receivedPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalReceived) }));
-                                     const lentPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalLent) }));
-                                     
-                                     const receivedLinePath = receivedPoints.length > 0
-                                       ? receivedPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
-                                       : '';
-                                       
-                                     const receivedAreaPath = receivedPoints.length > 0
-                                       ? `${receivedLinePath} L ${receivedPoints[receivedPoints.length - 1].x} ${paddingY + chartHeight} L ${receivedPoints[0].x} ${paddingY + chartHeight} Z`
-                                       : '';
-                                       
-                                     const lentLinePath = lentPoints.length > 0
-                                       ? lentPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
-                                       : '';
-
-                                     const ticks = [scaleLimit, scaleLimit * 0.66, scaleLimit * 0.33, 0];
-
-                                     return (
-                                       <div className="relative w-full overflow-hidden">
-                                         <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto text-slate-400 font-bold text-[8px]" style={{ overflow: 'visible' }}>
-                                           <defs>
-                                             <linearGradient id="chart-received-gradient" x1="0" y1="0" x2="0" y2="1">
-                                               <stop offset="0%" stopColor="#10b981" stopOpacity="0.15" />
-                                               <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
-                                             </linearGradient>
-                                           </defs>
-                                           
-                                           {/* Horizontal Gridlines */}
-                                           {ticks.map((tick, index) => {
-                                             const y = getY(tick);
-                                             return (
-                                               <g key={index} className="opacity-40">
-                                                 <line 
-                                                   x1={paddingX} 
-                                                   y1={y} 
-                                                   x2={width - paddingX} 
-                                                   y2={y} 
-                                                   stroke="#e2e8f0" 
-                                                   strokeWidth="0.5" 
-                                                   strokeDasharray="3 3" 
-                                                 />
-                                                 <text 
-                                                   x={paddingX - 8} 
-                                                   y={y + 3} 
-                                                   textAnchor="end" 
-                                                   fill="#94a3b8" 
-                                                   className="font-bold font-sans text-[7px]"
-                                                 >
-                                                   {formatCurrency(tick).replace('R$', '').trim()}
-                                                 </text>
-                                               </g>
-                                             );
-                                           })}
-                                           
-                                           {/* Vertical Gridlines & X labels */}
-                                           {monthlyPerformanceHistory.map((d, index) => {
-                                             const x = getX(index);
-                                             return (
-                                               <g key={index}>
-                                                 <line 
-                                                   x1={x} 
-                                                   y1={paddingY} 
-                                                   x2={x} 
-                                                   y2={paddingY + chartHeight} 
-                                                   stroke="#e2e8f0" 
-                                                   strokeWidth="0.5" 
-                                                   className="opacity-20"
-                                                 />
-                                                 <text 
-                                                   x={x} 
-                                                   y={paddingY + chartHeight + 14} 
-                                                   textAnchor="middle" 
-                                                   fill="#64748b" 
-                                                   className="font-bold text-[8px] uppercase tracking-wider font-sans"
-                                                 >
-                                                   {d.monthName}
-                                                 </text>
-                                               </g>
-                                             );
-                                           })}
-                                           
-                                           {/* Total Received Area (Lucro / Retorno) */}
-                                           {receivedPoints.length > 0 && (
-                                             <>
-                                               <path 
-                                                 d={receivedAreaPath} 
-                                                 fill="url(#chart-received-gradient)" 
-                                               />
-                                               <path 
-                                                 d={receivedLinePath} 
-                                                 fill="none" 
-                                                 stroke="#10b981" 
-                                                 strokeWidth="2" 
-                                                 strokeLinecap="round" 
-                                                 strokeLinejoin="round" 
-                                               />
-                                             </>
-                                           )}
-                                           
-                                           {/* Capital Deployed Line (Novos Aportes) */}
-                                           {lentPoints.length > 0 && (
-                                             <path 
-                                               d={lentLinePath} 
-                                               fill="none" 
-                                               stroke="#0f172a" 
-                                               strokeWidth="1.5" 
-                                               strokeDasharray="4 2"
-                                               strokeLinecap="round" 
-                                               strokeLinejoin="round" 
-                                               className="opacity-70"
-                                             />
-                                           )}
-                                           
-                                           {/* Data dots on the lines */}
-                                           {monthlyPerformanceHistory.map((d, index) => {
-                                             const rx = getX(index);
-                                             const ry = getY(d.totalReceived);
-                                             const lx = getX(index);
-                                             const ly = getY(d.totalLent);
-                                             
-                                             return (
-                                               <g key={index}>
-                                                 {/* Capital Deployed Dot */}
-                                                 {d.totalLent > 0 && (
-                                                   <circle 
-                                                     cx={lx} 
-                                                     cy={ly} 
-                                                     r="3" 
-                                                     fill="#0f172a" 
-                                                     stroke="#ffffff" 
-                                                     strokeWidth="1" 
-                                                   />
-                                                 )}
-                                                 
-                                                 {/* Total Received Dot */}
-                                                 <circle 
-                                                   cx={rx} 
-                                                   cy={ry} 
-                                                   r="4.5" 
-                                                   fill="#10b981" 
-                                                   stroke="#ffffff" 
-                                                   strokeWidth="1.5" 
-                                                 />
-                                                 
-                                                 {/* Values above final point of selected month or non-zero points */}
-                                                 {(index === 5 || (index % 2 === 0 && d.totalReceived > 0)) && (
-                                                   <text
-                                                     x={rx}
-                                                     y={ry - 8}
-                                                     textAnchor="middle"
-                                                     fill="#059669"
-                                                     className="font-bold text-[7.5px] font-sans"
-                                                   >
-                                                     {formatCurrency(d.totalReceived).replace('R$', '').trim()}
-                                                   </text>
-                                                 )}
-                                               </g>
-                                             );
-                                           })}
-                                         </svg>
-                                       </div>
-                                     );
-                                   })()}
-                                 </div>
-                               </div>
-                               
-                               {/* Simplified Progress Section / Distribution */}
-                               <div className="lg:col-span-4 border p-8 rounded-[32px] border-slate-100 bg-white flex flex-col justify-between">
-                                 <div className="w-full">
-                                   <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-8 pb-4 border-b border-slate-100">Distribuição de Receita</h3>
-                                   <div className="space-y-10">
-                                     <div className="space-y-4">
-                                       <div className="flex justify-between items-end">
-                                         <span className="text-[10px] font-black uppercase tracking-[0.1em] text-slate-900">Amortização de Capital</span>
-                                         <span className="text-xs font-black text-slate-900">{(monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%</span>
-                                       </div>
-                                       <div className="h-1 rounded-full overflow-hidden bg-slate-100">
-                                         <div className="h-full rounded-full bg-slate-900" style={{ width: `${(monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1)) * 100}%` }} />
-                                       </div>
-                                     </div>
-                                     <div className="space-y-4">
-                                       <div className="flex justify-between items-end">
-                                         <span className="text-[10px] font-black uppercase tracking-[0.1em] text-slate-900">Rendimento de Juros</span>
-                                         <span className="text-xs font-black text-slate-900 font-sans">{(monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%</span>
-                                       </div>
-                                       <div className="h-1 rounded-full overflow-hidden bg-slate-100">
-                                         <div className="h-full bg-brand-primary rounded-full" style={{ width: `${(monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1)) * 100}%` }} />
-                                       </div>
-                                     </div>
-                                   </div>
-                                 </div>
-                               </div>
-                             </div>
-
-                            {/* Professional Sign-off & Footer */}
-                            <div className={cn("mt-auto grid grid-cols-2 lg:grid-cols-4 gap-12 pt-12 border-t", isDark ? "border-white/5" : "border-slate-200")}>
-                              <div className="col-span-1 lg:col-span-3">
-                                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-10">
-                                   <div className={cn("w-24 h-24 border rounded-2xl flex items-center justify-center p-3", isDark ? "bg-white/5 border-white/10" : "bg-slate-50 border-slate-100")}>
-                                     <QrCode className={cn("w-full h-full", isDark ? "text-white/10" : "text-slate-200")} />
-                                   </div>
-                                   <div className="w-full">
-                                    <p className={cn("text-[9px] font-black uppercase tracking-widest", isDark ? "text-white" : "text-slate-900")}>Controle de Autenticidade</p>
-                                    <p className="text-[8px] font-mono text-slate-400 uppercase tracking-tighter w-full">REF-{reportYear}{String(reportMonth + 1).padStart(2, '0')}-0229384-NXB-SECURE</p>
-                                    <p className="text-[8px] text-slate-400 font-bold uppercase tracking-[0.2em] pt-2">Nexus Private Asset Management <br/> Divisão de Controle Interno</p>
-                                  </div>
-                                 </div>
-                              </div>
-                              <div className="text-right flex flex-col items-end justify-end space-y-4">
-                                 <div className="text-right">
-                                   <p className="text-[10px] font-black text-slate-900 tracking-[0.2em] uppercase">Documento Confidencial</p>
-                                   <p className="text-[8px] text-slate-400 font-bold uppercase tracking-widest mt-1">Página 01 / 01</p>
-                                 </div>
-                                 <div className="h-1 w-20 bg-brand-primary" />
-                              </div>
-                            </div>
-
-                            {/* Action Buttons (Hidden in PDF) - MIRRORING CONTRACT PATTERN */}
-                            <div className="mt-16 pt-12 border-t border-slate-100 flex flex-col gap-4 no-print-section no-print relative z-20">
                               <button
-                                onClick={() => shareAsPDF(true, 'pdf')}
+                                onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
                                 disabled={isGeneratingPDF}
-                                className="w-full flex items-center justify-center gap-3 px-6 py-5 bg-slate-100 text-slate-900 font-black uppercase tracking-widest text-[10px] rounded-3xl hover:bg-slate-200 transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-50 border border-slate-200"
+                                className="flex items-center gap-2 px-4 py-2.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-50"
                               >
                                 {isGeneratingPDF ? (
-                                  <div className="w-4 h-4 border-2 border-slate-900/35 border-t-slate-900 rounded-full animate-spin" />
+                                  <div className="w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                                 ) : (
-                                  <Download className="w-4 h-4" />
+                                  <Download className="w-3.5 h-3.5" />
                                 )}
-                                <span>{isGeneratingPDF ? 'Gerando...' : 'Baixar'}</span>
+                                <span>{isGeneratingPDF ? 'Gerando PDF...' : 'Baixar PDF'}</span>
                               </button>
                             </div>
+
+                            <div id="printable-report">
+                              <div className={cn(
+                                "font-sans p-4 sm:p-7 rounded-2xl border space-y-6 transition-colors",
+                                isDark
+                                  ? "bg-[#090A0D] border-white/[0.08] text-white"
+                                  : "bg-white border-slate-200 text-slate-900 shadow-sm"
+                              )}>
+                                {/* Compact Institutional Header */}
+                                <div className={cn(
+                                  "flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-5 gap-4",
+                                  isDark ? "border-white/[0.08]" : "border-slate-200"
+                                )}>
+                                  <div className="space-y-1">
+                                    <h1 className={cn("text-lg sm:text-xl font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                                      {userProfile?.displayName || 'Nexus Private'}
+                                    </h1>
+                                    <p className="text-xs text-zinc-400">
+                                      Relatório de Performance · {monthlyReportStats.loanCount} operação(ões) e {monthlyReportStats.paymentCount} recebimento(s) no período
+                                    </p>
+                                  </div>
+                                  <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-1.5">
+                                    <div className={cn(
+                                      "text-xs font-medium px-3 py-1.5 rounded-lg border tabular-nums",
+                                      isDark ? "bg-white/[0.04] border-white/[0.08] text-zinc-200" : "bg-slate-50 border-slate-200 text-slate-800"
+                                    )}>
+                                      {ptBrMonths[reportMonth]} / {reportYear}
+                                    </div>
+                                    <p className="text-[11px] text-zinc-500 tabular-nums">
+                                      Emissão: {safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy')}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {/* Clean 5-KPI Grid + Discreet Pending Interest Line */}
+                                <div className="space-y-3">
+                                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                                    {[
+                                      {
+                                        label: 'Capital Liberado',
+                                        value: monthlyReportStats.totalLent,
+                                        sub: `${monthlyReportStats.loanCount} contrato(s)`,
+                                        tone: 'default' as const,
+                                        spanFullMobile: false
+                                      },
+                                      {
+                                        label: 'Capital Aberto',
+                                        value: monthlyReportStats.pendingCapital || 0,
+                                        sub: 'Principal ativo',
+                                        tone: 'silver' as const,
+                                        spanFullMobile: false
+                                      },
+                                      {
+                                        label: 'Total Recebido',
+                                        value: monthlyReportStats.totalPayments,
+                                        sub: `${monthlyReportStats.paymentCount} transação(ões)`,
+                                        tone: 'emerald' as const,
+                                        spanFullMobile: false
+                                      },
+                                      {
+                                        label: 'Lucro (Juros)',
+                                        value: monthlyReportStats.interestPayments,
+                                        sub: 'Juros realizados',
+                                        tone: 'emerald' as const,
+                                        spanFullMobile: false
+                                      },
+                                      {
+                                        label: 'Renda Estimada',
+                                        value: monthlyReportStats.estimatedInterest,
+                                        sub: 'Expectativa mensal',
+                                        tone: 'silver' as const,
+                                        spanFullMobile: true
+                                      }
+                                    ].map((stat, i) => (
+                                      <div
+                                        key={i}
+                                        className={cn(
+                                          "p-4 rounded-xl border flex flex-col justify-between gap-2 transition-colors",
+                                          stat.spanFullMobile ? "col-span-2 lg:col-span-1" : "",
+                                          isDark ? "bg-white/[0.025] border-white/[0.07]" : "bg-slate-50/70 border-slate-200"
+                                        )}
+                                      >
+                                        <span className="text-[11px] font-medium text-zinc-400">
+                                          {stat.label}
+                                        </span>
+                                        <div>
+                                          <div className={cn(
+                                            "text-base sm:text-lg font-bold tracking-tight tabular-nums",
+                                            stat.tone === 'emerald'
+                                              ? (isDark ? "text-emerald-400" : "text-emerald-600")
+                                              : stat.tone === 'silver'
+                                              ? (isDark ? "text-zinc-200" : "text-slate-800")
+                                              : (isDark ? "text-white" : "text-slate-900")
+                                          )}>
+                                            {formatCurrency(stat.value)}
+                                          </div>
+                                          <span className="text-[11px] text-zinc-500 mt-0.5 block">
+                                            {stat.sub}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  {/* Discreet Single-Line Pending Interest */}
+                                  <div className={cn(
+                                    "px-4 py-2.5 rounded-xl border flex items-center justify-between gap-4",
+                                    isDark ? "bg-white/[0.015] border-white/[0.06]" : "bg-slate-50 border-slate-200"
+                                  )}>
+                                    <span className="text-xs text-zinc-400">
+                                      Juros pendentes no ciclo
+                                    </span>
+                                    <span className={cn(
+                                      "text-xs sm:text-sm font-semibold tabular-nums",
+                                      monthlyReportStats.pendingInterest > 0
+                                        ? (isDark ? "text-zinc-200" : "text-slate-800")
+                                        : (isDark ? "text-emerald-400" : "text-emerald-600")
+                                    )}>
+                                      {formatCurrency(monthlyReportStats.pendingInterest)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Performance Chart & Revenue Distribution */}
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                                  {/* Performance Chart */}
+                                  <div className={cn(
+                                    "lg:col-span-8 border p-4 sm:p-5 rounded-2xl flex flex-col justify-between",
+                                    isDark ? "border-white/[0.07] bg-white/[0.02]" : "border-slate-200 bg-slate-50/40"
+                                  )}>
+                                    <div className="w-full">
+                                      <div className={cn(
+                                        "flex flex-wrap justify-between items-center gap-2 mb-5 border-b pb-3.5",
+                                        isDark ? "border-white/[0.07]" : "border-slate-200"
+                                      )}>
+                                        <h3 className={cn("text-xs font-semibold", isDark ? "text-zinc-200" : "text-slate-800")}>
+                                          Evolução de Performance (6 Meses)
+                                        </h3>
+                                        <div className="flex items-center gap-4">
+                                          <div className="flex items-center gap-1.5">
+                                            <div className="w-2 h-2 rounded-full bg-emerald-400" />
+                                            <span className="text-[11px] text-zinc-400">Total Recebido</span>
+                                          </div>
+                                          <div className="flex items-center gap-1.5">
+                                            <div className={cn("w-2 h-2 rounded-full", isDark ? "bg-zinc-200" : "bg-slate-700")} />
+                                            <span className="text-[11px] text-zinc-400">Capital Liberado</span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                      
+                                      {/* Render vector chart */}
+                                      {(() => {
+                                        const maxVal = Math.max(...monthlyPerformanceHistory.map(d => Math.max(d.totalReceived, d.totalLent, 1000)));
+                                        const scaleLimit = Math.ceil(maxVal * 1.15 / 1000) * 1000 || 1000;
+                                        
+                                        const width = 600;
+                                        const height = 180;
+                                        const paddingX = 44;
+                                        const paddingY = 20;
+                                        const chartWidth = width - paddingX * 2;
+                                        const chartHeight = height - paddingY * 2;
+                                        
+                                        const getX = (index: number) => paddingX + (index / 5) * chartWidth;
+                                        const getY = (val: number) => paddingY + chartHeight - (val / scaleLimit) * chartHeight;
+                                        
+                                        const receivedPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalReceived) }));
+                                        const lentPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalLent) }));
+                                        
+                                        const receivedLinePath = receivedPoints.length > 0
+                                          ? receivedPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
+                                          : '';
+                                          
+                                        const receivedAreaPath = receivedPoints.length > 0
+                                          ? `${receivedLinePath} L ${receivedPoints[receivedPoints.length - 1].x} ${paddingY + chartHeight} L ${receivedPoints[0].x} ${paddingY + chartHeight} Z`
+                                          : '';
+                                          
+                                        const lentLinePath = lentPoints.length > 0
+                                          ? lentPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
+                                          : '';
+
+                                        const ticks = [scaleLimit, scaleLimit * 0.66, scaleLimit * 0.33, 0];
+
+                                        return (
+                                          <div className="relative w-full overflow-hidden">
+                                            <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" style={{ overflow: 'visible' }}>
+                                              <defs>
+                                                <linearGradient id="chart-received-gradient" x1="0" y1="0" x2="0" y2="1">
+                                                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
+                                                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                                                </linearGradient>
+                                              </defs>
+                                              
+                                              {/* Horizontal Gridlines */}
+                                              {ticks.map((tick, index) => {
+                                                const y = getY(tick);
+                                                return (
+                                                  <g key={index}>
+                                                    <line 
+                                                      x1={paddingX} 
+                                                      y1={y} 
+                                                      x2={width - paddingX} 
+                                                      y2={y} 
+                                                      stroke={isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0'}
+                                                      strokeWidth="0.75" 
+                                                      strokeDasharray="3 3" 
+                                                    />
+                                                    <text 
+                                                      x={paddingX - 8} 
+                                                      y={y + 3} 
+                                                      textAnchor="end" 
+                                                      fill={isDark ? '#a1a1aa' : '#64748b'}
+                                                      className="font-medium font-sans text-[8px] tabular-nums"
+                                                    >
+                                                      {Math.round(tick).toLocaleString('pt-BR')}
+                                                    </text>
+                                                  </g>
+                                                );
+                                              })}
+                                              
+                                              {/* Vertical Gridlines & X labels */}
+                                              {monthlyPerformanceHistory.map((d, index) => {
+                                                const x = getX(index);
+                                                return (
+                                                  <g key={index}>
+                                                    <line 
+                                                      x1={x} 
+                                                      y1={paddingY} 
+                                                      x2={x} 
+                                                      y2={paddingY + chartHeight} 
+                                                      stroke={isDark ? 'rgba(255,255,255,0.05)' : '#f1f5f9'}
+                                                      strokeWidth="0.75"
+                                                    />
+                                                    <text 
+                                                      x={x} 
+                                                      y={paddingY + chartHeight + 14} 
+                                                      textAnchor="middle" 
+                                                      fill={isDark ? '#a1a1aa' : '#64748b'}
+                                                      className="font-semibold text-[8.5px] uppercase tracking-wider font-sans"
+                                                    >
+                                                      {d.monthName}
+                                                    </text>
+                                                  </g>
+                                                );
+                                              })}
+                                              
+                                              {/* Total Received Area */}
+                                              {receivedPoints.length > 0 && (
+                                                <>
+                                                  <path 
+                                                    d={receivedAreaPath} 
+                                                    fill="url(#chart-received-gradient)" 
+                                                  />
+                                                  <path 
+                                                    d={receivedLinePath} 
+                                                    fill="none" 
+                                                    stroke="#10b981" 
+                                                    strokeWidth="2" 
+                                                    strokeLinecap="round" 
+                                                    strokeLinejoin="round" 
+                                                  />
+                                                </>
+                                              )}
+                                              
+                                              {/* Capital Deployed Line */}
+                                              {lentPoints.length > 0 && (
+                                                <path 
+                                                  d={lentLinePath} 
+                                                  fill="none" 
+                                                  stroke={isDark ? '#e4e4e7' : '#334155'}
+                                                  strokeOpacity={isDark ? '0.75' : '0.8'}
+                                                  strokeWidth="1.5" 
+                                                  strokeDasharray="4 3" 
+                                                  strokeLinecap="round" 
+                                                  strokeLinejoin="round" 
+                                                />
+                                              )}
+                                              
+                                              {/* Data dots */}
+                                              {monthlyPerformanceHistory.map((d, index) => {
+                                                const rx = getX(index);
+                                                const ry = getY(d.totalReceived);
+                                                const lx = getX(index);
+                                                const ly = getY(d.totalLent);
+                                                
+                                                return (
+                                                  <g key={index}>
+                                                    {d.totalLent > 0 && (
+                                                      <circle 
+                                                        cx={lx} 
+                                                        cy={ly} 
+                                                        r="3" 
+                                                        fill={isDark ? '#e4e4e7' : '#334155'} 
+                                                        stroke={isDark ? '#090A0D' : '#ffffff'} 
+                                                        strokeWidth="1.2" 
+                                                      />
+                                                    )}
+                                                    
+                                                    <circle 
+                                                      cx={rx} 
+                                                      cy={ry} 
+                                                      r="4" 
+                                                      fill="#10b981" 
+                                                      stroke={isDark ? '#090A0D' : '#ffffff'} 
+                                                      strokeWidth="1.5" 
+                                                    />
+                                                    
+                                                    {(index === 5 || (index % 2 === 0 && d.totalReceived > 0)) && (
+                                                      <text
+                                                        x={rx}
+                                                        y={ry - 8}
+                                                        textAnchor="middle"
+                                                        fill={isDark ? '#34d399' : '#059669'}
+                                                        className="font-semibold text-[8px] font-sans tabular-nums"
+                                                      >
+                                                        {Math.round(d.totalReceived).toLocaleString('pt-BR')}
+                                                      </text>
+                                                    )}
+                                                  </g>
+                                                );
+                                              })}
+                                            </svg>
+                                          </div>
+                                        );
+                                      })()}
+                                    </div>
+                                  </div>
+                                  
+                                  {/* Distribution Card */}
+                                  <div className={cn(
+                                    "lg:col-span-4 border p-4 sm:p-5 rounded-2xl flex flex-col justify-between",
+                                    isDark ? "border-white/[0.07] bg-white/[0.02]" : "border-slate-200 bg-slate-50/40"
+                                  )}>
+                                    <div className="w-full">
+                                      <h3 className={cn(
+                                        "text-xs font-semibold mb-5 pb-3.5 border-b",
+                                        isDark ? "text-zinc-200 border-white/[0.07]" : "text-slate-800 border-slate-200"
+                                      )}>
+                                        Distribuição de Receita
+                                      </h3>
+                                      <div className="space-y-6">
+                                        <div className="space-y-2">
+                                          <div className="flex justify-between items-baseline gap-2">
+                                            <span className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-700")}>Amortização de Capital</span>
+                                            <span className={cn("text-xs font-semibold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                                              {(monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%
+                                            </span>
+                                          </div>
+                                          <div className={cn("h-1.5 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
+                                            <div
+                                              className={cn("h-full rounded-full", isDark ? "bg-[#F5F5F7]" : "bg-slate-800")}
+                                              style={{ width: `${Math.min(100, (monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1)) * 100)}%` }}
+                                            />
+                                          </div>
+                                          <p className="text-[11px] text-zinc-500 tabular-nums">
+                                            {formatCurrency(monthlyReportStats.capitalPayments)}
+                                          </p>
+                                        </div>
+
+                                        <div className="space-y-2">
+                                          <div className="flex justify-between items-baseline gap-2">
+                                            <span className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-700")}>Rendimento de Juros</span>
+                                            <span className={cn("text-xs font-semibold tabular-nums", isDark ? "text-emerald-400" : "text-emerald-600")}>
+                                              {(monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%
+                                            </span>
+                                          </div>
+                                          <div className={cn("h-1.5 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
+                                            <div
+                                              className="h-full bg-emerald-400 rounded-full"
+                                              style={{ width: `${Math.min(100, (monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1)) * 100)}%` }}
+                                            />
+                                          </div>
+                                          <p className="text-[11px] text-zinc-500 tabular-nums">
+                                            {formatCurrency(monthlyReportStats.interestPayments)}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Compact Footer */}
+                                <div className={cn(
+                                  "flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-5 border-t",
+                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                )}>
+                                  <div className="flex items-center gap-3.5">
+                                    <div className={cn(
+                                      "w-11 h-11 border rounded-xl flex items-center justify-center p-2 shrink-0",
+                                      isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                                    )}>
+                                      <QrCode className={cn("w-full h-full", isDark ? "text-zinc-400" : "text-slate-500")} />
+                                    </div>
+                                    <div>
+                                      <p className={cn("text-xs font-semibold", isDark ? "text-zinc-200" : "text-slate-900")}>
+                                        Controle de Autenticidade
+                                      </p>
+                                      <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                                        REF-{reportYear}{String(reportMonth + 1).padStart(2, '0')}-0229384-NXB
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="sm:text-right">
+                                    <p className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-800")}>
+                                      Documento Confidencial
+                                    </p>
+                                    <p className="text-[11px] text-zinc-500">Nexus Private Asset Management</p>
+                                  </div>
+                                </div>
+
+                                {/* Bottom Download PDF Action */}
+                                <div className={cn(
+                                  "pt-4 border-t no-print-section no-print",
+                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                )}>
+                                  <button
+                                    onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
+                                    disabled={isGeneratingPDF}
+                                    className="w-full flex items-center justify-center gap-2.5 px-6 py-3.5 bg-[#F5F5F7] hover:bg-white text-black font-semibold text-xs rounded-xl transition-all active:scale-[0.99] disabled:opacity-50"
+                                  >
+                                    {isGeneratingPDF ? (
+                                      <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                                    ) : (
+                                      <Download className="w-4 h-4" />
+                                    )}
+                                    <span>{isGeneratingPDF ? 'Gerando Relatório em PDF...' : 'Baixar Relatório em PDF'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                        </div>
                         )}
                       </motion.div>
                     ) : (
                       <motion.div 
                         key="report-history"
-                        initial={{ opacity: 0, y: 20 }}
+                        initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -20 }}
-                        className="space-y-10"
+                        exit={{ opacity: 0, y: -12 }}
+                        className="space-y-4"
                       >
-                        <div className="flex items-center justify-between px-4">
-                          <h3 className="text-xs font-black uppercase tracking-[0.3em] text-slate-500 flex items-center gap-3">
-                            <span className="w-2 h-2 bg-brand-primary rounded-full" />
+                        <div className="flex items-center justify-between px-1">
+                          <h3 className={cn("text-xs font-semibold uppercase tracking-wider", isDark ? "text-zinc-400" : "text-slate-500")}>
                             Histórico de Fechamentos
                           </h3>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                           {monthlyClosures.length === 0 ? (
-                            <div className="col-span-full py-20 text-center glass-card border-white/5 bg-white/[0.01]">
-                               <div className="w-16 h-16 bg-white/[0.03] rounded-full flex items-center justify-center mx-auto mb-4 border border-white/5">
-                                 <Database className="w-8 h-8 text-slate-600" />
-                               </div>
-                               <p className="text-slate-500 font-medium">Nenhum fechamento registrado no sistema.</p>
+                            <div className={cn(
+                              "col-span-full py-16 text-center rounded-2xl border",
+                              isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200"
+                            )}>
+                              <div className={cn(
+                                "w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 border",
+                                isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+                              )}>
+                                <Database className="w-5 h-5 text-zinc-500" />
+                              </div>
+                              <p className="text-sm text-zinc-400 font-medium">Nenhum fechamento registrado no sistema.</p>
                             </div>
                           ) : (
                             [...monthlyClosures].sort((a,b) => b.year - a.year || b.month - a.month).map((closure) => (
-                              <div key={closure.id} className={cn("p-8 rounded-[32px] border transition-all hover:-translate-y-1", isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200 shadow-xl")}>
-                                <div className="flex justify-between items-start mb-6">
-                                  <div className="space-y-2">
-                                     <div className="flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 rounded-lg text-[8px] font-black uppercase tracking-widest w-fit">
-                                       <Check className="w-2.5 h-2.5" />
-                                       Validado
-                                     </div>
-                                     <h4 className={cn("text-lg font-black uppercase tracking-tight", isDark ? "text-white" : "text-slate-900")}>
-                                       {ptBrMonths[closure.month]} {closure.year}
-                                     </h4>
+                              <div key={closure.id} className={cn(
+                                "p-5 rounded-2xl border transition-all",
+                                isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                              )}>
+                                <div className="flex justify-between items-start mb-4">
+                                  <div className="space-y-1.5">
+                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-lg text-[10px] font-medium w-fit">
+                                      <Check className="w-3 h-3" />
+                                      Validado
+                                    </div>
+                                    <h4 className={cn("text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                                      {ptBrMonths[closure.month]} {closure.year}
+                                    </h4>
                                   </div>
                                   <div className="text-right">
-                                    <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest block mb-1">Arquivado em</span>
-                                    <span className="text-[10px] font-bold text-slate-400">{safeFormatDate(closure.closedAt, 'dd/MM/yyyy')}</span>
+                                    <span className="text-[10px] text-zinc-500 block">Arquivado em</span>
+                                    <span className="text-xs font-medium text-zinc-400 tabular-nums">{safeFormatDate(closure.closedAt, 'dd/MM/yyyy')}</span>
                                   </div>
                                 </div>
 
-                                <div className="grid grid-cols-3 gap-2 mb-8 pt-6 border-t border-white/10 text-center">
-                                  <div className="text-left">
-                                    <span className="text-[7px] font-black text-slate-600 uppercase tracking-widest block mb-1">Lucro Real</span>
-                                    <div className="text-emerald-500 font-black text-xs">R$ {(closure.stats.interestPayments || 0).toLocaleString('pt-BR')}</div>
-                                  </div>
+                                <div className={cn(
+                                  "grid grid-cols-3 gap-2 mb-4 pt-4 border-t",
+                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                )}>
                                   <div>
-                                    <span className="text-[7px] font-black text-slate-600 uppercase tracking-widest block mb-1">Renda Est.</span>
-                                    <div className={cn("font-black text-xs", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>R$ {(closure.stats.estimatedInterest ?? 0).toLocaleString('pt-BR')}</div>
+                                    <span className="text-[10px] text-zinc-500 block mb-0.5">Lucro Real</span>
+                                    <div className="text-emerald-400 font-semibold text-xs tabular-nums">R$ {(closure.stats.interestPayments || 0).toLocaleString('pt-BR')}</div>
+                                  </div>
+                                  <div className="text-center">
+                                    <span className="text-[10px] text-zinc-500 block mb-0.5">Renda Est.</span>
+                                    <div className={cn("font-semibold text-xs tabular-nums", isDark ? "text-zinc-200" : "text-slate-900")}>R$ {(closure.stats.estimatedInterest ?? 0).toLocaleString('pt-BR')}</div>
                                   </div>
                                   <div className="text-right">
-                                    <span className="text-[7px] font-black text-slate-600 uppercase tracking-widest block mb-1">Movimentado</span>
-                                    <div className={cn("font-black text-xs", isDark ? "text-white" : "text-slate-900")}>R$ {(closure.stats.totalPayments || 0).toLocaleString('pt-BR')}</div>
+                                    <span className="text-[10px] text-zinc-500 block mb-0.5">Movimentado</span>
+                                    <div className={cn("font-semibold text-xs tabular-nums", isDark ? "text-white" : "text-slate-900")}>R$ {(closure.stats.totalPayments || 0).toLocaleString('pt-BR')}</div>
                                   </div>
                                 </div>
 
@@ -7517,7 +8131,12 @@ export default function App() {
                                     setActiveReportTab('mensal');
                                     setViewingReport(true);
                                   }}
-                                  className="w-full py-4 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 rounded-2xl text-[9px] font-black uppercase tracking-widest transition-all"
+                                  className={cn(
+                                    "w-full py-2.5 border rounded-xl text-xs font-medium transition-all",
+                                    isDark
+                                      ? "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border-white/[0.08]"
+                                      : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
+                                  )}
                                 >
                                   Ver Relatório Detalhado
                                 </button>
