@@ -5103,7 +5103,7 @@ export default function App() {
         isSidebarCollapsed ? "w-20" : "w-60",
         isDark ? "bg-[#060709] border-white/[0.07]" : "bg-white border-slate-200/80"
       )}>
-        <div className={cn("p-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "p-5 justify-center" : "")}>
+        <div className={cn("px-6 pt-8 pb-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "px-5 pt-8 pb-5 justify-center" : "")}>
           <div className="p-0.5 rounded-2xl shrink-0">
             {userProfile?.profilePicture ? (
               <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-white/25 shadow-md" alt="Logo" />
@@ -5217,10 +5217,10 @@ export default function App() {
             onClick={() => setIsMobileSidebarOpen(false)}
           />
           <aside className={cn(
-            "absolute inset-y-0 left-0 w-[80vw] max-w-[272px] px-4 py-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-y-auto overflow-x-hidden animate-in slide-in-from-left duration-300",
+            "absolute inset-y-0 left-0 w-[80vw] max-w-[272px] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.5rem))] flex flex-col overflow-y-auto overflow-x-hidden animate-in slide-in-from-left duration-300",
             isDark ? "bg-[#050505] border-r border-surface-border" : "bg-white border-r border-slate-200"
           )}>
-            <div className="flex items-center justify-between mb-5 shrink-0">
+            <div className="flex items-center justify-between pt-1 mb-5 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <NexusLogo className="w-8 h-8 shrink-0" />
                 <div className="min-w-0">
