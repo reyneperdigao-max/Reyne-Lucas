@@ -3,7 +3,6 @@ import {
   Link2,
   Copy,
   Check,
-  MessageCircle,
   RefreshCw,
   ExternalLink,
   CheckCircle2,
@@ -28,6 +27,7 @@ import {
 import { format, addMonths } from 'date-fns';
 import { cn } from '../lib/utils';
 import { ClientRegistration, RegistrationLink } from '../types/registration';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { formatBRL, formatBrPhone, formatCurrencyInputBRL, parseCurrencyBRL } from '../utils/brFormatters';
 
 interface OnlineRegistrationTabProps {
@@ -196,216 +196,184 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
   const previewTotal = Math.round((previewCapital + previewInterest) * 100) / 100;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Link Generator & Sharing Card */}
       <div
         className={cn(
-          "rounded-[32px] border p-6 sm:p-8 relative overflow-hidden transition-all",
+          "rounded-2xl border overflow-hidden transition-colors",
           isDark
-            ? "bg-gradient-to-br from-[#121319] via-[#0d0e13] to-black border-white/20 shadow-2xl"
-            : "bg-white border-slate-200 shadow-xl"
+            ? "bg-[#090A0D] border-white/[0.08]"
+            : "bg-white border-slate-200 shadow-sm"
         )}
       >
-        <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-white/[0.06] blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className={cn(
-                "w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0",
-                isDark ? "bg-white/10 border-white/25 text-[#F5F5F7]" : "bg-slate-100 border-slate-200 text-slate-900"
-              )}>
-                <Link2 className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3
-                    className={cn(
-                      "text-base sm:text-lg font-black uppercase tracking-tight",
-                      isDark ? "text-white" : "text-slate-900"
-                    )}
-                  >
-                    Link de Cadastro Online
-                  </h3>
-                  {activeLink && (
-                    <span
-                      className={cn(
-                        "px-2.5 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest border",
-                        activeLink.active
-                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                          : isDark
-                          ? "bg-white/10 text-slate-200 border-white/25"
-                          : "bg-slate-100 text-slate-700 border-slate-300"
-                      )}
-                    >
-                      {activeLink.active ? 'Ativo' : 'Pausado'}
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Envie este link para o cliente preencher os dados, profissão, renda, chave PIX e valor desejado.
-                </p>
-              </div>
+        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className={cn(
+              "w-10 h-10 rounded-xl border flex items-center justify-center shrink-0",
+              isDark ? "bg-white/[0.05] border-white/[0.08] text-zinc-200" : "bg-slate-100 border-slate-200 text-slate-900"
+            )}>
+              <Link2 className="w-5 h-5" />
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {activeLink && (
-                <button
-                  type="button"
-                  onClick={() => onToggleLinkActive(activeLink)}
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h3
                   className={cn(
-                    "px-3.5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all flex items-center gap-2 active:scale-95",
-                    activeLink.active
-                      ? isDark
-                        ? "bg-white/5 border-white/10 text-slate-300 hover:bg-white/15 hover:text-white"
-                        : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
-                      : "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
+                    "text-base font-semibold tracking-tight",
+                    isDark ? "text-white" : "text-slate-900"
                   )}
                 >
-                  <Power className="w-3.5 h-3.5" />
-                  {activeLink.active ? 'Pausar Link' : 'Reativar Link'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={isGeneratingLink}
-                onClick={onGenerateNewLink}
-                className={cn(
-                  "px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all flex items-center gap-2 active:scale-95",
-                  isDark
-                    ? "bg-white/10 border-white/25 text-[#F5F5F7] hover:bg-white/20"
-                    : "bg-slate-100 border-slate-300 text-slate-900 hover:bg-slate-200"
+                  Link de Cadastro Online
+                </h3>
+                {activeLink && (
+                  <span
+                    className={cn(
+                      "text-xs font-medium",
+                      activeLink.active ? "text-emerald-400" : "text-zinc-400"
+                    )}
+                  >
+                    · {activeLink.active ? 'Ativo' : 'Pausado'}
+                  </span>
                 )}
-              >
-                <RefreshCw className={cn("w-3.5 h-3.5", isGeneratingLink && "animate-spin")} />
-                {activeLink ? 'Gerar Novo Link' : 'Gerar Link'}
-              </button>
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Envie o link seguro para o cliente preencher dados, renda, chave PIX e valor desejado.
+              </p>
             </div>
           </div>
 
-          {activeLink ? (
-            <div className="space-y-4">
-              {/* Presentation Preview Banner */}
-              <div
+          <div className="flex flex-wrap items-center gap-2">
+            {activeLink && (
+              <button
+                type="button"
+                onClick={() => onToggleLinkActive(activeLink)}
                 className={cn(
-                  "flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 rounded-2xl border",
-                  isDark ? "bg-white/[0.05] border-white/20" : "bg-slate-100/90 border-slate-200"
+                  "px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 active:scale-95",
+                  activeLink.active
+                    ? isDark
+                      ? "bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+                      : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
+                    : "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
                 )}
               >
-                <div>
-                  <p className={cn("text-xs font-black uppercase tracking-[0.2em]", isDark ? "text-white" : "text-slate-900")}>
-                    Nexus <span className={isDark ? "text-[#E5E5E5]" : "text-slate-600"}>Private</span>
-                  </p>
-                  <p className={cn("text-xs font-bold mt-0.5", isDark ? "text-slate-300" : "text-slate-700")}>
-                    <span className={cn("text-[10px] font-black uppercase tracking-wider mr-1.5", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>
-                      Credor:
-                    </span>
-                    {resolvedLenderName}
-                  </p>
+                <Power className="w-3.5 h-3.5" />
+                {activeLink.active ? 'Pausar Link' : 'Reativar Link'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={isGeneratingLink}
+              onClick={onGenerateNewLink}
+              className={cn(
+                "px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 active:scale-95",
+                isDark
+                  ? "bg-white/[0.08] border-white/[0.12] text-white hover:bg-white/[0.14]"
+                  : "bg-slate-100 border-slate-300 text-slate-900 hover:bg-slate-200"
+              )}
+            >
+              <RefreshCw className={cn("w-3.5 h-3.5", isGeneratingLink && "animate-spin")} />
+              {activeLink ? 'Gerar Novo Link' : 'Gerar Link'}
+            </button>
+          </div>
+        </div>
+
+        {activeLink ? (
+          <div className={cn("border-t divide-y", isDark ? "border-white/[0.06] divide-white/[0.06]" : "border-slate-100 divide-slate-100")}>
+            {/* Presentation Info + URL */}
+            <div className="px-5 py-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1">
+                  <span>Credor exibido:</span>
+                  <span className={cn("font-semibold", isDark ? "text-zinc-200" : "text-slate-800")}>{resolvedLenderName}</span>
                 </div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                  Apresentação exibida no link
-                </span>
+                <p
+                  className={cn(
+                    "text-xs font-mono truncate select-all",
+                    isDark ? "text-zinc-300" : "text-slate-700"
+                  )}
+                >
+                  {registrationUrl}
+                </p>
               </div>
 
-              {/* URL Display + Copy + Preview */}
-              <div
-                className={cn(
-                  "flex flex-col md:flex-row items-stretch md:items-center gap-3 p-3 rounded-2xl border",
-                  isDark ? "bg-black/50 border-white/10" : "bg-slate-50 border-slate-200"
-                )}
-              >
-                <div className="flex-1 min-w-0 px-2 py-1">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-0.5">
-                    Endereço exclusivo do seu formulário
-                  </span>
-                  <p
-                    className={cn(
-                      "text-xs font-mono truncate select-all",
-                      isDark ? "text-[#F5F5F7]" : "text-slate-800"
-                    )}
-                  >
-                    {registrationUrl}
-                  </p>
-                </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => copyText(registrationUrl)}
+                  className={cn(
+                    "flex-1 sm:flex-none px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95",
+                    copiedLink
+                      ? "bg-emerald-500 text-white"
+                      : isDark ? "bg-white text-black hover:bg-zinc-200" : "bg-slate-900 text-white hover:bg-slate-800"
+                  )}
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedLink ? 'Copiado!' : 'Copiar Link'}
+                </button>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => copyText(registrationUrl)}
-                    className={cn(
-                      "flex-1 md:flex-none px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 active:scale-95",
-                      copiedLink
-                        ? "bg-emerald-500 text-white"
-                        : "bg-brand-primary text-black hover:brightness-110"
-                    )}
-                  >
-                    {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    {copiedLink ? 'Link Copiado!' : 'Copiar Link'}
-                  </button>
-
-                  <a
-                    href={registrationUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn(
-                      "px-4 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all flex items-center justify-center gap-2 active:scale-95",
-                      isDark
-                        ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
-                        : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
-                    )}
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Abrir
-                  </a>
-                </div>
-              </div>
-
-              {/* Direct WhatsApp Send Bar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="relative flex-1">
-                  <Phone className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    value={whatsappTargetPhone}
-                    onChange={(e) => setWhatsappTargetPhone(formatBrPhone(e.target.value))}
-                    placeholder="WhatsApp do cliente (opcional) — ex: (11) 99999-9999"
-                    className={cn(
-                      "w-full rounded-2xl border pl-11 pr-4 py-3 text-xs outline-none transition-all",
-                      isDark
-                        ? "bg-white/[0.03] border-white/10 text-white placeholder:text-slate-600 focus:border-emerald-500/50"
-                        : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500"
-                    )}
-                  />
-                </div>
                 <a
-                  href={getWhatsAppInviteUrl()}
+                  href={registrationUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] font-black uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95 shrink-0"
+                  className={cn(
+                    "px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center justify-center gap-1.5 active:scale-95",
+                    isDark
+                      ? "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]"
+                      : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                  )}
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  Enviar Link no WhatsApp
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Abrir
                 </a>
               </div>
             </div>
-          ) : (
-            <div className={cn("p-6 rounded-2xl border border-dashed text-center space-y-3", isDark ? "border-white/25" : "border-slate-300")}>
-              <p className="text-xs text-slate-400">
-                Clique em <strong>Gerar Link</strong> para criar seu link exclusivo de cadastro online.
-              </p>
+
+            {/* Direct WhatsApp Send Bar */}
+            <div className="px-5 py-4 sm:px-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1">
+                <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  value={whatsappTargetPhone}
+                  onChange={(e) => setWhatsappTargetPhone(formatBrPhone(e.target.value))}
+                  placeholder="WhatsApp do cliente (opcional) — ex: (11) 99999-9999"
+                  className={cn(
+                    "w-full rounded-xl border pl-10 pr-4 py-2.5 text-xs outline-none transition-colors",
+                    isDark
+                      ? "bg-white/[0.03] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-emerald-500/50"
+                      : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-emerald-500"
+                  )}
+                />
+              </div>
+              <a
+                href={getWhatsAppInviteUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 text-xs font-semibold transition-colors flex items-center justify-center gap-2 active:scale-95 shrink-0"
+              >
+                <WhatsAppIcon variant="brand" className="w-4 h-4" />
+                Enviar Link no WhatsApp
+              </a>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className={cn("p-6 border-t text-center", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+            <p className="text-xs text-zinc-400">
+              Clique em <strong>Gerar Link</strong> para criar seu link exclusivo de cadastro online.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Filters & Search */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className={cn(
+          "inline-flex items-center gap-1 p-1 rounded-xl border overflow-x-auto max-w-full scrollbar-none",
+          isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+        )}>
           {(
             [
-              { id: 'pending', label: 'Aguardando Análise', count: counts.pending },
+              { id: 'pending', label: 'Aguardando', count: counts.pending },
               { id: 'approved', label: 'Aprovados', count: counts.approved },
               { id: 'rejected', label: 'Recusados', count: counts.rejected },
               { id: 'all', label: 'Todos', count: counts.all }
@@ -416,23 +384,19 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               type="button"
               onClick={() => setStatusFilter(tab.id)}
               className={cn(
-                "px-4 py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-widest border transition-all flex items-center gap-2",
+                "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0",
                 statusFilter === tab.id
-                  ? "bg-brand-primary text-black border-brand-primary shadow-lg shadow-brand-primary/20"
-                  : isDark
-                  ? "bg-white/[0.02] border-white/10 text-slate-400 hover:text-white"
-                  : "bg-white border-slate-200 text-slate-600 hover:text-slate-900"
+                  ? isDark ? "bg-white text-black" : "bg-slate-900 text-white"
+                  : isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
               )}
             >
               <span>{tab.label}</span>
               <span
                 className={cn(
-                  "px-1.5 py-0.5 rounded-md text-[9px] font-mono",
+                  "text-[11px] tabular-nums",
                   statusFilter === tab.id
-                    ? "bg-black/20 text-black"
-                    : isDark
-                    ? "bg-white/10 text-slate-300"
-                    : "bg-slate-100 text-slate-700"
+                    ? isDark ? "text-black/60" : "text-white/70"
+                    : "text-zinc-500"
                 )}
               >
                 {tab.count}
@@ -442,17 +406,17 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
         </div>
 
         <div className="relative w-full lg:w-72">
-          <Search className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Buscar nome, CPF ou profissão..."
             className={cn(
-              "w-full rounded-2xl border pl-11 pr-4 py-2.5 text-xs outline-none transition-all",
+              "w-full rounded-xl border pl-10 pr-4 py-2 text-xs outline-none transition-colors",
               isDark
-                ? "bg-white/[0.03] border-white/10 text-white placeholder:text-slate-500 focus:border-brand-primary"
-                : "bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-brand-primary"
+                ? "bg-[#090A0D] border-white/[0.08] text-white placeholder:text-zinc-500 focus:border-white/25"
+                : "bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-slate-400"
             )}
           />
         </div>
@@ -462,29 +426,27 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
       {filteredRegistrations.length === 0 ? (
         <div
           className={cn(
-            "rounded-[32px] border p-12 text-center space-y-4",
-            isDark ? "bg-white/[0.02] border-white/5" : "bg-white border-slate-200"
+            "rounded-2xl border p-12 text-center space-y-3",
+            isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
           )}
         >
-          <div className="w-16 h-16 rounded-2xl bg-brand-primary/10 text-brand-primary flex items-center justify-center mx-auto">
-            <UserPlus className="w-8 h-8" />
-          </div>
+          <UserPlus className={cn("w-7 h-7 mx-auto", isDark ? "text-zinc-600" : "text-slate-400")} />
           <div className="space-y-1">
             <h4
               className={cn(
-                "text-sm font-black uppercase tracking-widest",
+                "text-sm font-semibold",
                 isDark ? "text-white" : "text-slate-900"
               )}
             >
               Nenhuma solicitação {statusFilter === 'pending' ? 'pendente' : 'encontrada'}
             </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Compartilhe seu link acima com seus clientes. Assim que preencherem e enviarem o cadastro, eles aparecerão aqui para aprovação imediata.
+            <p className="text-xs text-zinc-500 max-w-md mx-auto">
+              Compartilhe seu link acima com seus clientes. Assim que preencherem o cadastro, eles aparecerão aqui para análise imediata.
             </p>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {filteredRegistrations.map((reg) => {
             const submittedDateStr = (() => {
               try {
@@ -498,31 +460,31 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               <div
                 key={reg.id}
                 className={cn(
-                  "rounded-[32px] border p-6 sm:p-7 space-y-5 transition-all relative overflow-hidden",
+                  "rounded-2xl border overflow-hidden transition-colors",
                   isDark
-                    ? "bg-white/[0.02] border-white/10 hover:border-white/30"
-                    : "bg-white border-slate-200 shadow-lg"
+                    ? "bg-[#090A0D] border-white/[0.08] hover:border-white/[0.15]"
+                    : "bg-white border-slate-200 shadow-sm"
                 )}
               >
                 {/* Header */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
+                <div className="p-5 flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div className={cn(
-                      "w-12 h-12 rounded-2xl border flex items-center justify-center font-black text-base uppercase shrink-0",
-                      isDark ? "bg-white/10 border-white/25 text-[#F5F5F7]" : "bg-slate-100 border-slate-300 text-slate-900"
+                      "w-10 h-10 rounded-full border flex items-center justify-center font-semibold text-sm uppercase shrink-0",
+                      isDark ? "bg-white/[0.06] border-white/[0.1] text-zinc-200" : "bg-slate-100 border-slate-200 text-slate-800"
                     )}>
                       {reg.fullName.charAt(0)}
                     </div>
                     <div className="min-w-0">
                       <h4
                         className={cn(
-                          "text-base font-black uppercase tracking-tight break-words leading-snug",
+                          "text-sm sm:text-base font-semibold tracking-tight break-words leading-snug",
                           isDark ? "text-white" : "text-slate-900"
                         )}
                       >
                         {reg.fullName}
                       </h4>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-500 font-bold mt-0.5">
+                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 mt-0.5 tabular-nums">
                         <Clock className="w-3 h-3" />
                         <span>Enviado em {submittedDateStr}</span>
                       </div>
@@ -531,14 +493,12 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
                   <span
                     className={cn(
-                      "px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-widest border shrink-0",
+                      "text-xs font-semibold shrink-0",
                       reg.status === 'pending'
-                        ? isDark
-                          ? "bg-white/10 text-[#F5F5F7] border-white/25"
-                          : "bg-slate-100 text-slate-800 border-slate-300"
+                        ? isDark ? "text-zinc-300" : "text-slate-700"
                         : reg.status === 'approved'
-                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                        : "bg-rose-500/10 text-rose-400 border-rose-500/25"
+                        ? "text-emerald-400"
+                        : "text-red-400"
                     )}
                   >
                     {reg.status === 'pending'
@@ -549,63 +509,35 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                   </span>
                 </div>
 
-                {/* Highlight Financial Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div
-                    className={cn(
-                      "p-3.5 rounded-2xl border",
-                      isDark ? "bg-white/[0.05] border-white/20" : "bg-slate-100/80 border-slate-200"
-                    )}
-                  >
-                    <span className={cn("text-[9px] font-black uppercase tracking-widest block mb-1", isDark ? "text-[#E5E5E5]" : "text-slate-600")}>
-                      Valor Solicitado
-                    </span>
-                    <p className={cn("text-base font-black font-mono", isDark ? "text-white" : "text-slate-900")}>
+                {/* Unified 3-Metric Strip */}
+                <div className={cn(
+                  "border-t border-b grid grid-cols-2 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x",
+                  isDark ? "bg-white/[0.015] border-white/[0.06] divide-white/[0.06]" : "bg-slate-50/70 border-slate-100 divide-slate-200"
+                )}>
+                  <div className="px-4 py-3">
+                    <span className="text-[11px] font-medium text-zinc-400 block">Valor Solicitado</span>
+                    <p className={cn("text-sm sm:text-base font-bold tabular-nums mt-0.5", isDark ? "text-white" : "text-slate-900")}>
                       {formatBRL(reg.requestedAmount)}
                     </p>
                   </div>
 
-                  <div
-                    className={cn(
-                      "p-3.5 rounded-2xl border",
-                      isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
-                    )}
-                  >
-                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-1">
-                      Renda Mensal
-                    </span>
-                    <p
-                      className={cn(
-                        "text-sm font-black font-mono",
-                        isDark ? "text-white" : "text-slate-900"
-                      )}
-                    >
+                  <div className="px-4 py-3">
+                    <span className="text-[11px] font-medium text-zinc-400 block">Renda Mensal</span>
+                    <p className={cn("text-sm font-semibold tabular-nums mt-0.5", isDark ? "text-zinc-200" : "text-slate-800")}>
                       {formatBRL(reg.monthlyIncome)}
                     </p>
                   </div>
 
-                  <div
-                    className={cn(
-                      "col-span-2 sm:col-span-1 p-3.5 rounded-2xl border",
-                      isDark ? "bg-white/[0.03] border-white/10" : "bg-slate-50 border-slate-200"
-                    )}
-                  >
-                    <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-1">
-                      CPF
-                    </span>
-                    <div className="flex items-center justify-between gap-2">
-                      <p
-                        className={cn(
-                          "text-xs font-black font-mono break-all",
-                          isDark ? "text-slate-200" : "text-slate-800"
-                        )}
-                      >
+                  <div className="col-span-2 sm:col-span-1 px-4 py-3">
+                    <span className="text-[11px] font-medium text-zinc-400 block">CPF</span>
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <p className={cn("text-xs font-mono font-medium tabular-nums truncate", isDark ? "text-zinc-200" : "text-slate-800")}>
                         {reg.cpf}
                       </p>
                       <button
                         type="button"
                         onClick={() => copyText(reg.cpf, `cpf-${reg.id}`)}
-                        className="text-slate-400 hover:text-brand-primary transition-colors"
+                        className="text-zinc-400 hover:text-white transition-colors shrink-0"
                         title="Copiar CPF"
                       >
                         {copiedFieldId === `cpf-${reg.id}` ? (
@@ -619,14 +551,12 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                 </div>
 
                 {/* Details List */}
-                <div className="space-y-2.5 text-xs">
+                <div className="p-5 space-y-3 text-xs">
                   <div className="flex items-start gap-2.5">
-                    <Briefcase className="w-4 h-4 text-brand-primary shrink-0 mt-0.5" />
+                    <Briefcase className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
                     <div>
-                      <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 block">
-                        Profissão
-                      </span>
-                      <span className={cn("font-bold", isDark ? "text-slate-200" : "text-slate-800")}>
+                      <span className="text-[11px] text-zinc-500 block">Profissão</span>
+                      <span className={cn("font-medium", isDark ? "text-zinc-200" : "text-slate-800")}>
                         {reg.profession}
                       </span>
                     </div>
@@ -636,10 +566,8 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div className="flex-1 flex items-center justify-between gap-2">
                       <div>
-                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 block">
-                          Contato / WhatsApp
-                        </span>
-                        <span className={cn("font-bold font-mono", isDark ? "text-slate-200" : "text-slate-800")}>
+                        <span className="text-[11px] text-zinc-500 block">Contato / WhatsApp</span>
+                        <span className={cn("font-medium tabular-nums", isDark ? "text-zinc-200" : "text-slate-800")}>
                           {reg.phone}
                         </span>
                       </div>
@@ -647,9 +575,9 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                         href={getClientWhatsAppUrl(reg, reg.status === 'approved')}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white border border-emerald-500/20 text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-[11px] font-semibold transition-colors flex items-center gap-1.5"
                       >
-                        <MessageCircle className="w-3 h-3" />
+                        <WhatsAppIcon variant="brand" className="w-3.5 h-3.5" />
                         WhatsApp
                       </a>
                     </div>
@@ -657,12 +585,10 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
                   {reg.email && (
                     <div className="flex items-start gap-2.5">
-                      <Mail className={cn("w-4 h-4 shrink-0 mt-0.5", isDark ? "text-[#F5F5F7]" : "text-slate-700")} />
+                      <Mail className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 block">
-                          E-mail (Portal e Cobranças)
-                        </span>
-                        <span className={cn("font-bold", isDark ? "text-slate-200" : "text-slate-800")}>
+                        <span className="text-[11px] text-zinc-500 block">E-mail</span>
+                        <span className={cn("font-medium", isDark ? "text-zinc-200" : "text-slate-800")}>
                           {reg.email}
                         </span>
                       </div>
@@ -670,30 +596,23 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                   )}
 
                   <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                    <MapPin className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
                     <div>
-                      <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 block">
-                        Endereço
-                      </span>
-                      <span className={cn("font-medium", isDark ? "text-slate-300" : "text-slate-700")}>
+                      <span className="text-[11px] text-zinc-500 block">Endereço</span>
+                      <span className={cn("font-medium", isDark ? "text-zinc-300" : "text-slate-700")}>
                         {reg.address}
                       </span>
                     </div>
                   </div>
 
-                  <div
-                    className={cn(
-                      "p-3.5 rounded-2xl border flex items-start justify-between gap-3",
-                      isDark ? "bg-black/30 border-white/10" : "bg-slate-50 border-slate-200"
-                    )}
-                  >
+                  <div className={cn("pt-3 border-t flex items-start justify-between gap-3", isDark ? "border-white/[0.06]" : "border-slate-100")}>
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <Landmark className={cn("w-4 h-4 shrink-0 mt-0.5", isDark ? "text-[#F5F5F7]" : "text-slate-700")} />
+                      <Landmark className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <span className={cn("text-[9px] font-black uppercase tracking-wider block", isDark ? "text-[#E5E5E5]" : "text-slate-600")}>
+                        <span className="text-[11px] text-zinc-500 block">
                           Dados para Recebimento ({reg.receivingType === 'PIX' ? 'PIX' : 'Conta Bancária'})
                         </span>
-                        <p className={cn("text-xs font-bold break-words mt-0.5", isDark ? "text-white" : "text-slate-900")}>
+                        <p className={cn("text-xs font-medium break-words mt-0.5", isDark ? "text-white" : "text-slate-900")}>
                           {reg.receivingDetails}
                         </p>
                       </div>
@@ -702,11 +621,11 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                       type="button"
                       onClick={() => copyText(reg.pixKey || reg.receivingDetails, `pix-${reg.id}`)}
                       className={cn(
-                        "px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider border shrink-0 transition-all flex items-center gap-1",
+                        "px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 transition-colors flex items-center gap-1",
                         copiedFieldId === `pix-${reg.id}`
                           ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
                           : isDark
-                          ? "bg-white/5 border-white/10 text-slate-300 hover:text-white"
+                          ? "bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:text-white"
                           : "bg-white border-slate-200 text-slate-700"
                       )}
                     >
@@ -717,25 +636,23 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
                   {reg.notes && (
                     <div className="flex items-start gap-2.5 pt-1">
-                      <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                      <FileText className="w-4 h-4 text-zinc-500 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 block">
-                          Observações do Cliente
-                        </span>
-                        <span className="text-xs italic text-slate-400">{reg.notes}</span>
+                        <span className="text-[11px] text-zinc-500 block">Observações</span>
+                        <span className="text-xs text-zinc-400">{reg.notes}</span>
                       </div>
                     </div>
                   )}
                 </div>
 
                 {/* Card Actions */}
-                <div className="pt-2 border-t border-white/5 flex flex-wrap items-center gap-2.5">
+                <div className={cn("px-5 py-3.5 border-t flex flex-wrap items-center gap-2", isDark ? "border-white/[0.06] bg-white/[0.015]" : "border-slate-100 bg-slate-50/50")}>
                   {reg.status === 'pending' && (
                     <>
                       <button
                         type="button"
                         onClick={() => openApprovalModal(reg)}
-                        className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-[10px] font-black uppercase tracking-[0.2em] shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2"
+                        className="flex-1 py-2 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-semibold active:scale-95 transition-all flex items-center justify-center gap-1.5"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         Aprovar Crédito
@@ -744,10 +661,10 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                         type="button"
                         onClick={() => onRejectRegistration(reg)}
                         className={cn(
-                          "py-3 px-4 rounded-2xl border text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 active:scale-95",
+                          "py-2 px-3.5 rounded-xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 active:scale-95",
                           isDark
-                            ? "bg-rose-500/10 border-rose-500/20 text-rose-400 hover:bg-rose-500 hover:text-white"
-                            : "bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-500 hover:text-white"
+                            ? "bg-red-500/10 border-red-500/20 text-red-400 hover:bg-red-500/20"
+                            : "bg-red-50 border-red-200 text-red-600 hover:bg-red-100"
                         )}
                       >
                         <XCircle className="w-4 h-4" />
@@ -758,7 +675,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
                   {reg.status === 'approved' && (
                     <>
-                      <div className="flex-1 text-xs font-bold text-emerald-400 flex items-center gap-2">
+                      <div className="flex-1 text-xs font-semibold text-emerald-400 flex items-center gap-2 tabular-nums">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
                         <span>
                           Aprovado: {formatBRL(reg.approvedAmount || reg.requestedAmount)}
@@ -767,7 +684,10 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onGoToClient(reg.fullName)}
-                        className="py-2.5 px-4 rounded-xl bg-brand-primary/15 border border-brand-primary/30 text-brand-primary hover:bg-brand-primary hover:text-black text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 active:scale-95"
+                        className={cn(
+                          "py-2 px-3.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 active:scale-95",
+                          isDark ? "bg-white/[0.08] hover:bg-white/[0.15] text-white" : "bg-slate-200 hover:bg-slate-300 text-slate-900"
+                        )}
                       >
                         <Users className="w-3.5 h-3.5" />
                         Ver em Clientes
@@ -779,7 +699,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openApprovalModal(reg)}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 hover:bg-emerald-500 hover:text-white text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+                      className="flex-1 py-2 px-4 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 hover:bg-emerald-500/25 text-xs font-semibold transition-colors flex items-center justify-center gap-2"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       Reanalisar e Aprovar
@@ -790,10 +710,10 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     type="button"
                     onClick={() => onDeleteRegistration(reg)}
                     className={cn(
-                      "p-3 rounded-2xl border transition-all active:scale-95",
+                      "p-2 rounded-xl transition-colors active:scale-95",
                       isDark
-                        ? "bg-white/5 border-white/10 text-slate-400 hover:text-rose-400 hover:border-rose-500/30"
-                        : "bg-slate-50 border-slate-200 text-slate-500 hover:text-rose-500"
+                        ? "text-zinc-500 hover:text-red-400 hover:bg-red-500/10"
+                        : "text-slate-400 hover:text-red-500 hover:bg-red-50"
                     )}
                     title="Excluir Solicitação"
                   >
@@ -813,17 +733,17 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
             onClick={() => setApprovingReg(null)}
             className="absolute inset-0 bg-black/85 backdrop-blur-sm"
           />
-          <div className="relative w-full h-full sm:h-auto sm:max-w-lg glass-card p-6 sm:p-8 overflow-y-auto sm:rounded-[32px] rounded-none shadow-2xl space-y-6">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+          <div className="relative w-full h-full sm:h-auto sm:max-w-lg bg-[#090A0D] border border-white/[0.1] p-6 sm:p-7 overflow-y-auto sm:rounded-3xl rounded-none shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-white uppercase tracking-tight">
+                  <h3 className="text-base font-bold text-white tracking-tight">
                     Aprovar Crédito
                   </h3>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                  <p className="text-xs text-zinc-400">
                     {approvingReg.fullName}
                   </p>
                 </div>
@@ -831,57 +751,57 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               <button
                 type="button"
                 onClick={() => setApprovingReg(null)}
-                className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white"
+                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Client Receiving Details for Transfer */}
-            <div className="p-4 rounded-2xl bg-white/[0.08] border border-white/25 space-y-2">
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[9px] font-black uppercase tracking-widest text-[#F5F5F7]">
-                  Dados para Transferência ao Cliente
+                <span className="text-[11px] font-medium text-zinc-400">
+                  Dados para Transferência
                 </span>
                 <button
                   type="button"
                   onClick={() => copyText(approvingReg.pixKey || approvingReg.receivingDetails, 'modal-pix')}
-                  className="text-[9px] font-black uppercase tracking-wider text-white bg-black/40 px-2.5 py-1 rounded-lg flex items-center gap-1"
+                  className="text-[11px] font-semibold text-white bg-white/[0.08] hover:bg-white/[0.15] px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
                 >
                   {copiedFieldId === 'modal-pix' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   {copiedFieldId === 'modal-pix' ? 'Copiado' : 'Copiar Chave'}
                 </button>
               </div>
-              <p className="text-xs font-bold text-white break-words">
+              <p className="text-xs font-medium text-white break-words">
                 {approvingReg.receivingDetails}
               </p>
-              <div className="flex flex-wrap gap-4 pt-1 text-[10px] text-slate-300">
-                <span>CPF: <strong>{approvingReg.cpf}</strong></span>
-                <span>Renda: <strong>{formatBRL(approvingReg.monthlyIncome)}</strong></span>
+              <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-zinc-400 tabular-nums">
+                <span>CPF: <strong className="text-zinc-200">{approvingReg.cpf}</strong></span>
+                <span>Renda: <strong className="text-zinc-200">{formatBRL(approvingReg.monthlyIncome)}</strong></span>
               </div>
             </div>
 
             <form onSubmit={handleConfirmApproval} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
                     Valor Aprovado (R$)
                   </label>
                   <div className="relative">
-                    <DollarSign className="w-4 h-4 text-[#F5F5F7] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <DollarSign className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       inputMode="numeric"
                       required
                       value={approvalCapitalStr}
                       onChange={(e) => setApprovalCapitalStr(formatCurrencyInputBRL(e.target.value))}
-                      className="w-full glass-input pl-10 font-mono font-bold"
+                      className="w-full glass-input pl-10 font-mono font-bold tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
                     Taxa de Juros (% a.m.)
                   </label>
                   <input
@@ -890,56 +810,56 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     required
                     value={approvalInterestStr}
                     onChange={(e) => setApprovalInterestStr(e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))}
-                    className="w-full glass-input font-mono font-bold"
+                    className="w-full glass-input font-mono font-bold tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
                     Data de Liberação
                   </label>
                   <div className="relative">
-                    <Calendar className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="date"
                       required
                       value={approvalDate}
                       onChange={(e) => setApprovalDate(e.target.value)}
-                      className="w-full glass-input pl-10"
+                      className="w-full glass-input pl-10 tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
                     Vencimento
                   </label>
                   <div className="relative">
-                    <Calendar className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="date"
                       required
                       value={approvalDueDate}
                       onChange={(e) => setApprovalDueDate(e.target.value)}
-                      className="w-full glass-input pl-10"
+                      className="w-full glass-input pl-10 tabular-nums"
                     />
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
-                  Situação Inicial do Empréstimo
+                <label className="text-xs font-medium text-zinc-400 ml-0.5">
+                  Situação Inicial
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setApprovalStatus('Pendente')}
                     className={cn(
-                      "py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all",
+                      "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
                       approvalStatus === 'Pendente'
-                        ? "bg-emerald-500/20 border-emerald-500 text-emerald-400"
-                        : "bg-white/5 border-white/10 text-slate-400"
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                        : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
                     )}
                   >
                     Liberado Agora
@@ -948,10 +868,10 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     type="button"
                     onClick={() => setApprovalStatus('Agendado')}
                     className={cn(
-                      "py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all",
+                      "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
                       approvalStatus === 'Agendado'
-                        ? "bg-white/15 border-white text-white"
-                        : "bg-white/5 border-white/10 text-slate-400"
+                        ? "bg-white/[0.12] border-white/30 text-white"
+                        : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
                     )}
                   >
                     Agendado
@@ -960,20 +880,20 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               </div>
 
               {/* Calculation Preview */}
-              <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
                 <div>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block">
+                  <span className="text-[11px] text-zinc-500 block">
                     Juros do Ciclo
                   </span>
-                  <span className="text-sm font-black text-emerald-400 font-mono">
+                  <span className="text-sm font-semibold text-emerald-400 tabular-nums">
                     {formatBRL(previewInterest)}
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block">
+                  <span className="text-[11px] text-zinc-500 block">
                     Total a Receber
                   </span>
-                  <span className="text-base font-black text-[#F5F5F7] font-mono">
+                  <span className="text-base font-bold text-white tabular-nums">
                     {formatBRL(previewTotal)}
                   </span>
                 </div>
@@ -982,11 +902,11 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               <button
                 type="submit"
                 disabled={isApproving || previewCapital <= 0}
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-black text-xs uppercase tracking-[0.2em] shadow-xl shadow-emerald-500/25 hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isApproving ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                     <span>Cadastrando Cliente...</span>
                   </>
                 ) : (
