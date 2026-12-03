@@ -5316,12 +5316,12 @@ export default function App() {
 
         {/* Header */}
         <header className={cn(
-          "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] pb-1.5 lg:pt-0 lg:pb-0",
+          "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.75rem,calc(env(safe-area-inset-top)+1.15rem))] pb-2 lg:pt-0 lg:pb-0",
           isDark ? "bg-black/80 border-white/[0.08]" : "bg-white/85 border-slate-200"
         )}>
-          <div className="w-full px-3.5 sm:px-6 h-[50px] sm:h-20 flex items-center justify-between gap-2">
+          <div className="w-full px-4 sm:px-7 h-[54px] sm:h-20 flex items-center justify-between gap-2.5">
             {/* Mobile Sidebar Toggle & Live Clock */}
-            <div className="flex lg:hidden items-center gap-2.5 min-w-0">
+            <div className="flex lg:hidden items-center gap-3 min-w-0">
               <button 
                 onClick={() => setIsMobileSidebarOpen(true)}
                 className="p-0.5 text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
