@@ -5403,7 +5403,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(6.25rem+env(safe-area-inset-bottom)*0.45)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
         {/* Error Alert */}
         {error && (
           <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
@@ -11644,7 +11644,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(58px+max(0.25rem,calc(env(safe-area-inset-bottom)*0.45)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(70px+max(0.35rem,calc(env(safe-area-inset-bottom)*0.5)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -11746,67 +11746,63 @@ export default function App() {
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(
-        "shrink-0 lg:hidden relative z-[90] border-t backdrop-blur-xl transition-colors pb-[max(0.25rem,calc(env(safe-area-inset-bottom)*0.45))] px-1.5 overflow-hidden",
-        isDark ? "bg-[#050608]/85 border-white/[0.09]" : "bg-white/88 border-slate-200"
+        "shrink-0 lg:hidden relative z-[90] border-t backdrop-blur-xl transition-colors pt-1.5 pb-[max(0.35rem,calc(env(safe-area-inset-bottom)*0.5))] px-2.5 overflow-hidden",
+        isDark
+          ? "bg-black/90 border-white/[0.1]"
+          : "bg-white/92 border-slate-200"
       )}>
-        <div className="grid grid-cols-6 gap-0.5 items-center h-[48px] w-full max-w-full">
-          {menuItems.slice(0, 5).map((item) => {
+        <div className="grid grid-cols-4 gap-1 items-center h-[56px] w-full max-w-md mx-auto">
+          {[
+            { id: 'Principal' as const, label: 'Início', icon: BarChart3 },
+            { id: 'Empréstimos' as const, label: 'Empréstimos', icon: DollarSign },
+            { id: 'Clientes' as const, label: 'Clientes', icon: Users },
+            { id: 'Transações' as const, label: 'Transações', icon: Wallet },
+          ].map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
-            const shortLabel =
-              item.label === 'Principal' ? 'Início' : 
-              item.label === 'Empréstimos' ? 'Empréstimos' :
-              item.label === 'Quitados' ? 'Pagos' :
-              item.label === 'Clientes' ? 'Clientes' :
-              item.label === 'Cadastro Online' ? 'Cadastro' :
-              item.label === 'Transações' ? 'Transações' : item.label;
             return (
               <button
                 key={`bottom-nav-${item.id}`}
-                onClick={() => changeTab(item.id as typeof activeTab)}
+                type="button"
+                onClick={() => changeTab(item.id)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-0.5 transition-all active:scale-90",
-                  isActive ? (isDark ? "text-white" : "text-slate-900") : "text-slate-500"
+                  "relative flex flex-col items-center justify-center gap-1.5 min-w-0 w-full h-full min-h-[48px] px-1 py-1 bg-transparent transition-all duration-200 active:scale-95 focus:outline-none",
+                  isActive
+                    ? isDark ? "text-white" : "text-slate-950"
+                    : isDark ? "text-zinc-500 hover:text-zinc-300" : "text-slate-400 hover:text-slate-600"
                 )}
               >
-                <div 
+                <span
+                  aria-hidden="true"
                   className={cn(
-                    "p-1 rounded-lg transition-colors relative overflow-visible shrink-0",
-                    isActive ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
+                    "absolute top-0 left-1/2 -translate-x-1/2 h-[2px] rounded-full transition-all duration-200",
+                    isActive
+                      ? isDark ? "w-5 bg-white/90 opacity-100" : "w-5 bg-slate-900 opacity-100"
+                      : "w-0 opacity-0"
+                  )}
+                />
+                <Icon
+                  strokeWidth={isActive ? 2.15 : 1.8}
+                  className={cn(
+                    "w-[19px] h-[19px] shrink-0 transition-colors duration-200",
+                    isActive
+                      ? isDark ? "text-white" : "text-slate-950"
+                      : isDark ? "text-zinc-500" : "text-slate-400"
+                  )}
+                />
+                <span
+                  className={cn(
+                    "text-[10.5px] leading-none tracking-tight w-full text-center truncate transition-colors duration-200",
+                    isActive
+                      ? isDark ? "font-semibold text-white" : "font-semibold text-slate-950"
+                      : isDark ? "font-medium text-zinc-500" : "font-medium text-slate-400"
                   )}
                 >
-                  <Icon className={cn("w-4 h-4 relative z-10", isActive ? "text-black" : "text-slate-400")} />
-                  {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 z-20 px-1 py-0.5 rounded-full bg-brand-primary text-black text-[8px] font-black leading-none border border-black/20">
-                      {pendingRegistrationsCount}
-                    </span>
-                  )}
-                </div>
-                <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 transition-all", isActive ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
-                  {shortLabel}
+                  {item.label}
                 </span>
               </button>
             );
           })}
-          <button
-            onClick={() => changeTab('Configurações')}
-            className={cn(
-              "relative flex flex-col items-center justify-center gap-0.5 min-w-0 w-full h-full px-0.5 py-0.5 transition-all active:scale-90",
-              activeTab === 'Configurações' ? (isDark ? "text-white" : "text-slate-900") : "text-slate-500"
-            )}
-          >
-            <div 
-              className={cn(
-                "p-1 rounded-lg transition-colors relative overflow-hidden shrink-0",
-                activeTab === 'Configurações' ? "bg-brand-primary border border-brand-primary shadow-md shadow-brand-primary/20" : ""
-              )}
-            >
-              <Settings className={cn("w-4 h-4 relative z-10", activeTab === 'Configurações' ? "text-black" : "text-slate-400")} />
-            </div>
-            <span className={cn("text-[9px] leading-none font-bold tracking-[-0.02em] w-full text-center px-0.5 transition-all", activeTab === 'Configurações' ? (isDark ? "opacity-100 font-extrabold text-white" : "opacity-100 font-extrabold text-slate-900") : "opacity-75")}>
-              Ajustes
-            </span>
-          </button>
         </div>
       </nav>
     </div>
