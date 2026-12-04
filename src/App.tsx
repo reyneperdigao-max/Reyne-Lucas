@@ -72,8 +72,6 @@ import {
   onAuthStateChanged, 
   User,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  updateProfile,
   EmailAuthProvider,
   reauthenticateWithCredential
 } from 'firebase/auth';
@@ -643,10 +641,6 @@ export default function App() {
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isClientSignupMode, setIsClientSignupMode] = useState(false);
-  const [clientSignupName, setClientSignupName] = useState('');
-  const [clientSignupCpf, setClientSignupCpf] = useState('');
-  const pendingSignupInfoRef = useRef<{ name: string; cpf: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [, setIsFaceIDSupported] = useState(false);
   const [isFaceIDRegistered, setIsFaceIDRegistered] = useState(() => {
@@ -2154,21 +2148,16 @@ export default function App() {
           } else {
             // Create profile if doesn't exist
             const normalizedEmail = (u.email || '').trim().toLowerCase();
-            const signupInfo = pendingSignupInfoRef.current;
             const assignedRole: 'admin' | 'client' = normalizedEmail === 'reyneperdigao@gmail.com' ? 'admin' : 'client';
             const newProfilePayload: Record<string, unknown> = {
               email: normalizedEmail || u.email || '',
               role: assignedRole,
               uid: u.uid,
-              displayName: signupInfo?.name || u.displayName || '',
+              displayName: u.displayName || '',
               pixKey: '',
               pixName: '',
               pixBank: ''
             };
-            if (signupInfo?.cpf) {
-              newProfilePayload.cpf = signupInfo.cpf;
-            }
-            pendingSignupInfoRef.current = null;
             setDoc(userRef, newProfilePayload, { merge: true }).catch(err => {
               handleFirestoreError(err, OperationType.WRITE, `users/${u.uid}`);
             });
@@ -2276,58 +2265,6 @@ export default function App() {
           break;
         default:
           setError("Falha ao entrar. Tente novamente.");
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleClientSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = clientSignupName.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanCpf = clientSignupCpf.trim();
-    if (cleanName.length < 3) {
-      setError("Informe seu nome completo (mínimo 3 letras).");
-      return;
-    }
-    if (!cleanEmail || !password || password.length < 6) {
-      setError("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
-      return;
-    }
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      pendingSignupInfoRef.current = { name: cleanName, cpf: cleanCpf };
-      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
-      const assignedRole = cleanEmail === 'reyneperdigao@gmail.com' ? 'admin' : 'client';
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        email: cleanEmail,
-        role: assignedRole,
-        uid: cred.user.uid,
-        displayName: cleanName,
-        ...(cleanCpf ? { cpf: cleanCpf } : {}),
-        pixKey: '',
-        pixName: '',
-        pixBank: ''
-      }, { merge: true });
-      setIsClientSignupMode(false);
-    } catch (err: unknown) {
-      pendingSignupInfoRef.current = null;
-      const error = err as { code?: string };
-      switch (error.code) {
-        case 'auth/email-already-in-use':
-          setError("Este e-mail já possui conta. Clique em 'Já tenho conta' para entrar.");
-          break;
-        case 'auth/weak-password':
-          setError("A senha deve ter pelo menos 6 caracteres.");
-          break;
-        case 'auth/invalid-email':
-          setError("E-mail inválido.");
-          break;
-        default:
-          setError("Não foi possível criar a conta. Tente novamente.");
       }
     } finally {
       setIsSubmitting(false);
@@ -5232,7 +5169,7 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              /* STANDARD EMAIL + PASSWORD FORM OR CLIENT SIGNUP */
+              /* STANDARD EMAIL + PASSWORD FORM */
               <div>
                 {savedAccount && (
                   <button
@@ -5248,116 +5185,6 @@ export default function App() {
                   </button>
                 )}
 
-                <div className="flex items-center gap-1 p-1 rounded-2xl bg-white/[0.04] border border-white/10 mb-5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsClientSignupMode(false);
-                      setError(null);
-                    }}
-                    className={cn(
-                      "flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      !isClientSignupMode ? "bg-[#F5F5F7] text-black" : "text-slate-400 hover:text-white"
-                    )}
-                  >
-                    Já tenho conta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsClientSignupMode(true);
-                      setError(null);
-                    }}
-                    className={cn(
-                      "flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      isClientSignupMode ? "bg-[#F5F5F7] text-black" : "text-slate-400 hover:text-white"
-                    )}
-                  >
-                    1º Acesso (Cliente)
-                  </button>
-                </div>
-
-                {isClientSignupMode ? (
-                  <form onSubmit={handleClientSignup} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <label className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Nome Completo</label>
-                      <div className="relative group">
-                        <UserIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 transition-colors text-slate-500 group-focus-within:text-[#F5F5F7]" />
-                        <input
-                          type="text"
-                          placeholder="Seu nome completo"
-                          value={clientSignupName}
-                          onChange={(e) => setClientSignupName(e.target.value)}
-                          className="w-full rounded-[16px] sm:rounded-[20px] py-3 sm:py-3.5 pl-12 pr-4 text-xs sm:text-sm transition-all border outline-none bg-white/[0.04] border-white/10 text-white placeholder:text-slate-600 focus:border-[#F5F5F7]/50 focus:bg-white/[0.08]"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">CPF (Opcional)</label>
-                      <div className="relative group">
-                        <ShieldCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 transition-colors text-slate-500 group-focus-within:text-[#F5F5F7]" />
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          placeholder="000.000.000-00"
-                          value={clientSignupCpf}
-                          onChange={(e) => setClientSignupCpf(formatCPF(e.target.value))}
-                          className="w-full rounded-[16px] sm:rounded-[20px] py-3 sm:py-3.5 pl-12 pr-4 text-xs sm:text-sm transition-all border outline-none bg-white/[0.04] border-white/10 text-white placeholder:text-slate-600 focus:border-[#F5F5F7]/50 focus:bg-white/[0.08]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">E-mail do Contrato</label>
-                      <div className="relative group">
-                        <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 transition-colors text-slate-500 group-focus-within:text-[#F5F5F7]" />
-                        <input
-                          type="email"
-                          placeholder="seu@email.com"
-                          value={email || ""}
-                          onChange={(e) => setEmail(e.target.value)}
-                          className="w-full rounded-[16px] sm:rounded-[20px] py-3 sm:py-3.5 pl-12 pr-4 text-xs sm:text-sm transition-all border outline-none bg-white/[0.04] border-white/10 text-white placeholder:text-slate-600 focus:border-[#F5F5F7]/50 focus:bg-white/[0.08]"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Criar Senha (mín. 6 dígitos)</label>
-                      <div className="relative group">
-                        <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 transition-colors text-slate-500 group-focus-within:text-[#F5F5F7]" />
-                        <input
-                          type="password"
-                          placeholder="••••••••••••"
-                          value={password || ""}
-                          onChange={(e) => setPassword(e.target.value)}
-                          className="w-full rounded-[16px] sm:rounded-[20px] py-3 sm:py-3.5 pl-12 pr-4 text-xs sm:text-sm transition-all border outline-none bg-white/[0.04] border-white/10 text-white placeholder:text-slate-600 focus:border-[#F5F5F7]/50 focus:bg-white/[0.08]"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Utilize o mesmo e-mail informado ao credor para visualizar suas parcelas, histórico e opções de pagamento PIX/Boleto.
-                    </p>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="w-full relative group pt-1"
-                    >
-                      <div className="relative w-full bg-gradient-to-br from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black uppercase tracking-[0.2em] text-[10px] sm:text-[11px] py-4 rounded-[16px] sm:rounded-[20px] shadow-2xl flex items-center justify-center gap-3 transition-all">
-                        {isSubmitting ? (
-                          <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                        ) : (
-                          <span>Criar Minha Conta de Cliente</span>
-                        )}
-                      </div>
-                    </button>
-                  </form>
-                ) : (
                 <form onSubmit={handleEmailLogin} className="space-y-4 sm:space-y-6">
                   <div className="space-y-1.5 sm:space-y-2">
                     <label className="text-[9px] sm:text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">E-mail</label>
@@ -5434,7 +5261,6 @@ export default function App() {
                     )}
                   </div>
                 </form>
-                )}
               </div>
             )}
           </motion.div>
