@@ -207,7 +207,8 @@
         "whatsappTemplate": { "type": "string" },
         "whatsappOverdueTemplate": { "type": "string" },
         "defaultInterestRate": { "type": "number" },
-        "accentColor": { "type": "string", "enum": ["yellow", "green", "blue", "violet", "red"] }
+        "accentColor": { "type": "string", "enum": ["yellow", "green", "blue", "violet", "red"] },
+        "defaultListSort": { "type": "string", "enum": ["alpha", "amount"] }
       },
       "required": ["whatsappTemplate", "defaultInterestRate", "accentColor"]
     },

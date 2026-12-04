@@ -51,6 +51,7 @@ import {
   ArrowLeftRight,
   RotateCcw,
   ArrowUpRight,
+  ArrowUpDown,
 } from 'lucide-react';
 import { 
   collection, 
@@ -313,13 +314,15 @@ interface SystemSettings {
   whatsappOverdueTemplate: string;
   defaultInterestRate: number;
   accentColor: 'yellow' | 'green' | 'blue' | 'violet' | 'red';
+  defaultListSort?: 'alpha' | 'amount';
 }
 
 const DEFAULT_SETTINGS: SystemSettings = {
   whatsappTemplate: 'Boa noite {nome}! Tudo bem? Passando para lembrar que o vencimento do seu empréstimo no valor de R$ {capital} é hoje.\n\nCaso precise de mais tempo, você pode pagar apenas os juros de R$ {juros} para renovar por mais 30 dias.',
   whatsappOverdueTemplate: 'Olá {nome}, passando para lembrar que constam {meses_atraso} {termo_meses} em atraso do seu empréstimo de {capital}, e estamos próximos de mais um vencimento.\n\nCaso prefira, você pode pagar os juros acumulados de {juros} para regularizar e renovar por mais 30 dias.',
   defaultInterestRate: 0,
-  accentColor: 'yellow'
+  accentColor: 'yellow',
+  defaultListSort: 'amount'
 };
 
 export const BRAZILIAN_BANKS = [
@@ -731,7 +734,11 @@ export default function App() {
   }, [clientRegistrations]);
   const [activeReportTab, setActiveReportTab] = useState<'mensal' | 'fechamentos'>('mensal');
   const [previousTab, setPreviousTab] = useState<typeof activeTab>('Principal');
-  const [systemSettings, setSystemSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
+  const [systemSettings, setSystemSettings] = useState<SystemSettings>(() => {
+    const savedSort = localStorage.getItem('nexus_default_list_sort');
+    const validSort = savedSort === 'alpha' || savedSort === 'amount' ? savedSort : 'amount';
+    return { ...DEFAULT_SETTINGS, defaultListSort: validSort };
+  });
   const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
   const [visibleTransactionsCount, setVisibleTransactionsCount] = useState(50);
 
@@ -2788,14 +2795,18 @@ export default function App() {
 
         const rawAccent = data.accentColor;
         const validAccent = (rawAccent === 'blue' || !rawAccent) ? 'yellow' : rawAccent;
+        const validSort: 'alpha' | 'amount' = data.defaultListSort === 'alpha' ? 'alpha' : 'amount';
 
         setSystemSettings({
           ...DEFAULT_SETTINGS,
           ...data,
           whatsappTemplate: loadedTemplate,
           accentColor: validAccent,
-          whatsappOverdueTemplate: loadedOverdueTemplate
+          whatsappOverdueTemplate: loadedOverdueTemplate,
+          defaultListSort: validSort
         } as SystemSettings);
+
+        localStorage.setItem('nexus_default_list_sort', validSort);
       }
       setIsSettingsLoaded(true);
     }, (err) => {
@@ -4199,8 +4210,20 @@ export default function App() {
 
     if (activeTab === 'Empréstimos') {
       result = result.filter(l => l.status !== 'Agendado' && (l.status !== 'Pago' || l.capital > 0));
-      // Always sort by due date in loans tab, and remove the slice to show all loans
-      result = [...result].sort((a, b) => (toDate(a.dueDate)?.getTime() || 0) - (toDate(b.dueDate)?.getTime() || 0));
+      if ((systemSettings.defaultListSort || 'amount') === 'alpha') {
+        result = [...result].sort((a, b) => {
+          const cmp = a.clientName.localeCompare(b.clientName, 'pt-BR', { sensitivity: 'base' });
+          if (cmp !== 0) return cmp;
+          return (toDate(a.dueDate)?.getTime() || 0) - (toDate(b.dueDate)?.getTime() || 0);
+        });
+      } else {
+        result = [...result].sort((a, b) => {
+          const valA = a.totalBruto ?? a.capital ?? 0;
+          const valB = b.totalBruto ?? b.capital ?? 0;
+          if (valB !== valA) return valB - valA;
+          return a.clientName.localeCompare(b.clientName, 'pt-BR', { sensitivity: 'base' });
+        });
+      }
     } else if (activeTab === 'Quitados') {
       result = result.filter(l => l.status === 'Pago' && l.capital <= 0);
       result = [...result].sort((a, b) => (toDate(b.dueDate)?.getTime() || 0) - (toDate(a.dueDate)?.getTime() || 0));
@@ -4221,7 +4244,7 @@ export default function App() {
     }
     
     return result;
-  }, [loans, activeTab, command, showOnlyOverdue, filterDate]);
+  }, [loans, activeTab, command, showOnlyOverdue, filterDate, systemSettings.defaultListSort]);
 
   const fullClients = useMemo(() => {
     const clientMap = new Map<string, { 
@@ -4366,8 +4389,17 @@ export default function App() {
       }
     }
     
-    return result.sort((a, b) => b.activeDebt - a.activeDebt);
-  }, [fullClients, command, filterDate, loans]);
+    if ((systemSettings.defaultListSort || 'amount') === 'alpha') {
+      return result.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
+    }
+
+    return result.sort((a, b) => {
+      const valA = a.activeDebt || a.activeCapital || 0;
+      const valB = b.activeDebt || b.activeCapital || 0;
+      if (valB !== valA) return valB - valA;
+      return a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' });
+    });
+  }, [fullClients, command, filterDate, loans, systemSettings.defaultListSort]);
 
   const filteredActions = useMemo(() => {
     if (command.trim()) {
@@ -6876,7 +6908,7 @@ export default function App() {
               >
                 {(activeTab === 'Clientes' || activeTab === 'Empréstimos' || activeTab === 'Quitados') && (
                   <div className="flex flex-row items-center gap-2.5">
-                    <div className="relative flex-1">
+                    <div className="relative flex-1 min-w-0">
                       <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
                       <input 
                         type="text"
@@ -8282,35 +8314,89 @@ export default function App() {
                   className="max-w-xl mx-auto py-2 sm:py-4"
                 >
                   {activeSettingsSection === 'menu' ? (
-                    <div className={cn(
-                      "rounded-2xl border overflow-hidden divide-y",
-                      isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
-                    )}>
-                      {[
-                        { id: 'perfil', title: 'Perfil', subtitle: 'Identidade e branding da conta', icon: <UserIcon className="w-4 h-4" /> },
-                        { id: 'recebimentos', title: 'Financeiro', subtitle: 'Chave PIX e instituição bancária', icon: <Wallet className="w-4 h-4" /> },
-                        { id: 'mensagem', title: 'Cobrança', subtitle: 'Templates de mensagem WhatsApp', icon: <WhatsAppIcon variant="brand" className="w-4 h-4" /> },
-                        { id: 'dados', title: 'Sistema & Segurança', subtitle: 'Backup, Face ID e sincronização', icon: <Database className="w-4 h-4" /> },
-                      ].map((item) => (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            setActiveSettingsSection(item.id as typeof activeSettingsSection);
-                          }}
-                          className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] group"
-                        >
-                          <div className="flex items-center gap-3.5 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors shrink-0">
-                              {item.icon}
+                    <div className="space-y-4">
+                      <div className={cn(
+                        "rounded-2xl border overflow-hidden divide-y",
+                        isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                      )}>
+                        {[
+                          { id: 'perfil', title: 'Perfil', subtitle: 'Identidade e branding da conta', icon: <UserIcon className="w-4 h-4" /> },
+                          { id: 'recebimentos', title: 'Financeiro', subtitle: 'Chave PIX e instituição bancária', icon: <Wallet className="w-4 h-4" /> },
+                          { id: 'mensagem', title: 'Cobrança', subtitle: 'Templates de mensagem WhatsApp', icon: <WhatsAppIcon variant="brand" className="w-4 h-4" /> },
+                          { id: 'dados', title: 'Sistema & Segurança', subtitle: 'Backup, Face ID e sincronização', icon: <Database className="w-4 h-4" /> },
+                        ].map((item) => (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              setActiveSettingsSection(item.id as typeof activeSettingsSection);
+                            }}
+                            className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] group"
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <div className="w-9 h-9 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors shrink-0">
+                                {item.icon}
+                              </div>
+                              <div className="min-w-0">
+                                <h4 className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>{item.title}</h4>
+                                <p className="text-xs text-zinc-500 truncate">{item.subtitle}</p>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <h4 className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>{item.title}</h4>
-                              <p className="text-xs text-zinc-500 truncate">{item.subtitle}</p>
-                            </div>
+                            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className={cn(
+                        "rounded-2xl border p-4 sm:p-5 space-y-3.5",
+                        isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                      )}>
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0">
+                            <ArrowUpDown className="w-4 h-4" />
                           </div>
-                          <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
-                        </button>
-                      ))}
+                          <div className="min-w-0">
+                            <h4 className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>
+                              Ordenação Padrão das Listas
+                            </h4>
+                            <p className="text-xs text-zinc-500">
+                              Aplicada automaticamente em Clientes e Empréstimos
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className={cn(
+                          "grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 rounded-xl border",
+                          isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+                        )}>
+                          {([
+                            { id: 'alpha', label: 'Ordem alfabética (A–Z)' },
+                            { id: 'amount', label: 'Maior valor para o menor' }
+                          ] as const).map((opt) => {
+                            const active = (systemSettings.defaultListSort || 'amount') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  const nextSettings: SystemSettings = { ...systemSettings, defaultListSort: opt.id };
+                                  localStorage.setItem('nexus_default_list_sort', opt.id);
+                                  setSystemSettings(nextSettings);
+                                  handleSaveSystemSettings(nextSettings);
+                                  setAddSuccess(`Ordenação padrão alterada para ${opt.label}.`);
+                                }}
+                                className={cn(
+                                  "px-3 py-2 rounded-lg text-xs font-medium transition-colors text-center",
+                                  active
+                                    ? (isDark ? "bg-[#F5F5F7] text-black font-semibold" : "bg-slate-900 text-white font-semibold")
+                                    : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   ) : (
                     <motion.div 
