@@ -6368,12 +6368,12 @@ export default function App() {
                               </h3>
                             </div>
                             <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider shrink-0">
-                              <span className="inline-flex items-center gap-1.5 text-slate-300">
-                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-[#F5F5F7]" : "bg-slate-900")} />
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-emerald-400" : "bg-emerald-500")} />
                                 <span className={isDark ? "text-slate-300" : "text-slate-700"}>Juros</span>
                               </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-xs bg-emerald-400 inline-block" />
+                              <span className="inline-flex items-center gap-1.5 text-slate-300">
+                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-[#F5F5F7]" : "bg-slate-900")} />
                                 <span className={isDark ? "text-slate-300" : "text-slate-700"}>Capital</span>
                               </span>
                             </div>
@@ -6390,13 +6390,13 @@ export default function App() {
                             <div className="flex items-center gap-3 sm:gap-5 min-w-0">
                               <span className="tabular-nums truncate">
                                 <span className="text-slate-400 mr-1">Juros:</span>
-                                <strong className={isDark ? "text-white" : "text-slate-900"}>
+                                <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.interestPayments)}
                                 </strong>
                               </span>
                               <span className="tabular-nums truncate">
                                 <span className="text-slate-400 mr-1">Capital:</span>
-                                <strong className="text-emerald-400">
+                                <strong className={isDark ? "text-white" : "text-slate-900"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.capitalPayments)}
                                 </strong>
                               </span>
@@ -6432,7 +6432,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.interestPayments > 0
-                                          ? isDark ? "bg-gradient-to-t from-zinc-400 to-white" : "bg-slate-800"
+                                          ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
                                           : isDark ? "bg-white/10" : "bg-slate-200"
                                       )}
                                       style={{ height: `${interestHeight}%` }}
@@ -6441,7 +6441,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.capitalPayments > 0
-                                          ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                                          ? isDark ? "bg-gradient-to-t from-zinc-400 to-white" : "bg-slate-800"
                                           : isDark ? "bg-white/10" : "bg-slate-200"
                                       )}
                                       style={{ height: `${capitalHeight}%` }}
