@@ -9353,419 +9353,420 @@ export default function App() {
         )}
 
         {/* Payment Modal */}
-        {payingLoan && (
-          <div key="modal-payment" className="fixed inset-0 z-[150] flex items-center justify-center p-0 sm:p-4">
-            <div 
-              onClick={() => { setPayingLoan(null); setLastAction(null); }}
-              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
-            />
-            <div 
-              className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-md glass-card px-5 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 overflow-y-auto overflow-x-hidden sm:rounded-[32px] rounded-none shadow-2xl space-y-6 sm:space-y-8"
-            >
-              <div className="flex items-center gap-4 mb-8">
-                <button 
-                  onClick={() => { 
-                    setPayingLoan(null); 
-                    setLastAction(null); 
-                    setPendingPayment(null);
-                    setPixConfirmed(false);
-                    setIsConfirmingPix(false);
-                  }}
-                  className="p-3 bg-white/5 hover:bg-white/10 rounded-2xl transition-all active:scale-95 border border-white/10 group"
-                >
-                  <ChevronLeft className="w-5 h-5 text-slate-400 group-hover:text-brand-primary" />
-                </button>
-                <div>
-                  <h2 className="text-xl font-bold text-white tracking-tight">Pagamento</h2>
-                  <p className="text-slate-600 text-sm font-medium mt-1">{payingLoan.clientName}</p>
+        {payingLoan && (() => {
+          const todayStr = format(new Date(), 'yyyy-MM-dd');
+          const isDueOverdue = Boolean(payingLoan.dueDate && payingLoan.dueDate < todayStr && payingLoan.status !== 'Pago');
+          const interestValue = Math.max(0, payingLoan.totalBruto - payingLoan.capital);
+          const interestPctLabel = (payingLoan.interestRate * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+
+          return (
+            <div key="modal-payment" className="fixed inset-0 z-[150] flex items-center justify-center p-0 sm:p-4">
+              <div
+                onClick={() => { setPayingLoan(null); setLastAction(null); }}
+                className="absolute inset-0 bg-black/85 backdrop-blur-sm"
+              />
+              <div
+                className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-[420px] bg-[#000000] text-white sm:border sm:border-[#27272A] sm:rounded-2xl rounded-none px-5 sm:px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:py-6 overflow-y-auto overflow-x-hidden space-y-5"
+              >
+                {/* Clean Header */}
+                <div className="flex items-center gap-3.5 pb-4 border-b border-[#27272A]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayingLoan(null);
+                      setLastAction(null);
+                      setPendingPayment(null);
+                      setPixConfirmed(false);
+                      setIsConfirmingPix(false);
+                    }}
+                    aria-label="Voltar"
+                    className="w-9 h-9 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#27272A] flex items-center justify-center text-[#A1A1AA] hover:text-white transition-colors shrink-0 active:scale-95"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-white tracking-tight leading-tight">Pagamento</h2>
+                    <p className="text-xs text-[#A1A1AA] truncate mt-0.5">{payingLoan.clientName}</p>
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                {pendingPayment ? (() => {
-                  const pixPayload = userProfile?.pixKey ? generatePixPayload(
-                    userProfile.pixKey, 
-                    userProfile.pixName || 'Nexus Client', 
-                    'SAO PAULO', 
-                    pendingPayment.amount
-                  ) : '';
+                <div>
+                  {pendingPayment ? (() => {
+                    const pixPayload = userProfile?.pixKey ? generatePixPayload(
+                      userProfile.pixKey,
+                      userProfile.pixName || 'Nexus Client',
+                      'SAO PAULO',
+                      pendingPayment.amount
+                    ) : '';
 
-                  return (
-                    <div className="space-y-6">
-                      <div className="text-center space-y-4">
+                    return (
+                      <div className="space-y-4">
                         {isConfirmingPix ? (
-                        <div className="py-12 space-y-6 flex flex-col items-center">
-                          {pixConfirmed ? (
-                            <>
-                              <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center animate-bounce">
-                                <Plus className="w-10 h-10 text-emerald-500" />
-                              </div>
-                              <h3 className="text-xl font-bold text-white tracking-tight">Pagamento Confirmado!</h3>
-                              <p className="text-slate-400 text-sm">Aguarde, estamos processando a baixa...</p>
-                            </>
-                          ) : (
-                            <>
-                              <div className="w-20 h-20 border-4 border-brand-primary/20 border-t-brand-primary rounded-full animate-spin" />
-                              <h3 className="text-xl font-bold text-white tracking-tight">
-                                {pendingPayment.method === 'PIX' ? 'Monitorando PIX...' : 'Processando Dinheiro...'}
-                              </h3>
-                              <p className="text-slate-400 text-sm">
-                                {pendingPayment.method === 'PIX' 
-                                  ? `Verificando recebimento de ${formatCurrency(pendingPayment.amount)}`
-                                  : `Registrando recebimento físico de ${formatCurrency(pendingPayment.amount)}`
-                                }
-                              </p>
-                            </>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-6">
-                           <div className="glass-card bg-brand-primary/5 border-brand-primary/20 p-4">
-                              <span className="text-[10px] font-black text-brand-primary uppercase tracking-widest block mb-1">Total a Receber</span>
-                              <div className="text-2xl font-black text-white">{formatCurrency(pendingPayment.amount)}</div>
-                              <div className="text-[9px] font-bold text-slate-500 uppercase mt-1">Ref: {pendingPayment.label}</div>
-                           </div>
-
-                           <div className="grid grid-cols-2 gap-3 p-1 bg-white/5 rounded-2xl border border-white/10">
-                            <button 
-                              onClick={() => setPendingPayment({ ...pendingPayment, method: 'PIX' })}
-                              className={`py-3 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
-                                pendingPayment.method === 'PIX' 
-                                  ? 'bg-brand-primary text-black shadow-lg shadow-brand-primary/20' 
-                                  : 'text-slate-500 hover:text-slate-300'
-                              }`}
-                            >
-                              <QrCode className="w-4 h-4" />
-                              PIX
-                            </button>
-                            <button 
-                              onClick={() => setPendingPayment({ ...pendingPayment, method: 'DINHEIRO' })}
-                              className={`py-3 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
-                                pendingPayment.method === 'DINHEIRO' 
-                                  ? 'bg-brand-primary text-black shadow-lg shadow-brand-primary/20' 
-                                  : 'text-slate-500 hover:text-slate-300'
-                              }`}
-                            >
-                              <DollarSign className="w-4 h-4" />
-                              Dinheiro
-                            </button>
-                          </div>
-
-                          {pendingPayment.method === 'PIX' ? (
-                            <>
-                              <div className="bg-white p-4 rounded-3xl mx-auto inline-block border-8 border-white/5 relative group cursor-pointer"
-                                onClick={() => {
-                                  if (pixPayload) {
-                                    navigator.clipboard.writeText(pixPayload);
-                                    setPixCopied(true);
-                                    setTimeout(() => setPixCopied(false), 2000);
+                          <div className="py-10 space-y-4 flex flex-col items-center text-center">
+                            {pixConfirmed ? (
+                              <>
+                                <div className="w-12 h-12 rounded-full bg-[#141417] border border-[#3F3F46] flex items-center justify-center">
+                                  <Check className="w-6 h-6 text-white" />
+                                </div>
+                                <h3 className="text-base font-semibold text-white tracking-tight">Pagamento Confirmado</h3>
+                                <p className="text-xs text-[#A1A1AA]">Processando atualização do contrato...</p>
+                              </>
+                            ) : (
+                              <>
+                                <div className="w-12 h-12 border-2 border-[#27272A] border-t-white rounded-full animate-spin" />
+                                <h3 className="text-base font-semibold text-white tracking-tight">
+                                  {pendingPayment.method === 'PIX' ? 'Monitorando PIX...' : 'Processando Dinheiro...'}
+                                </h3>
+                                <p className="text-xs text-[#A1A1AA] tabular-nums">
+                                  {pendingPayment.method === 'PIX'
+                                    ? `Verificando recebimento de ${formatCurrency(pendingPayment.amount)}`
+                                    : `Registrando recebimento físico de ${formatCurrency(pendingPayment.amount)}`
                                   }
-                                }}
-                              >
-                                {userProfile?.pixKey ? (
-                                  <QRCodeSVG 
-                                    value={pixPayload} 
-                                    size={220}
-                                    level="H"
-                                    includeMargin={true}
-                                  />
-                                ) : (
-                                  <div className="w-[220px] h-[220px] flex items-center justify-center text-slate-400 bg-slate-100 rounded-2xl italic text-xs text-center p-4">
-                                    PIX não configurado nas configurações do sistema.
-                                  </div>
-                                )}
-                                {pixPayload && (
-                                  <div className="absolute inset-0 bg-brand-primary/90 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-[24px]">
-                                    <Copy className="w-8 h-8 text-black mb-2" />
-                                    <span className="text-black font-black uppercase text-[10px] tracking-widest">Clique para Copiar</span>
-                                  </div>
-                                )}
-                              </div>
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-4 text-center">
+                            <div className="bg-[#09090B] border border-[#27272A] rounded-xl p-3.5">
+                              <span className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em] block mb-1">Total a Receber</span>
+                              <div className="text-xl font-semibold text-white tabular-nums">{formatCurrency(pendingPayment.amount)}</div>
+                              <div className="text-[11px] text-[#A1A1AA] mt-1">{pendingPayment.label}</div>
+                            </div>
 
-                              {pixPayload && (
-                                <div className="px-2">
-                                  <div className="p-3 bg-white/5 rounded-xl border border-white/10 flex items-start gap-3 text-left">
+                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#09090B] rounded-xl border border-[#27272A]">
+                              <button
+                                type="button"
+                                onClick={() => setPendingPayment({ ...pendingPayment, method: 'PIX' })}
+                                className={cn(
+                                  "py-2 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                                  pendingPayment.method === 'PIX'
+                                    ? "bg-white text-black"
+                                    : "text-[#A1A1AA] hover:text-white"
+                                )}
+                              >
+                                <QrCode className="w-3.5 h-3.5" />
+                                PIX
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingPayment({ ...pendingPayment, method: 'DINHEIRO' })}
+                                className={cn(
+                                  "py-2 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                                  pendingPayment.method === 'DINHEIRO'
+                                    ? "bg-white text-black"
+                                    : "text-[#A1A1AA] hover:text-white"
+                                )}
+                              >
+                                <DollarSign className="w-3.5 h-3.5" />
+                                Dinheiro
+                              </button>
+                            </div>
+
+                            {pendingPayment.method === 'PIX' ? (
+                              <>
+                                <div
+                                  className="bg-white p-3 rounded-2xl mx-auto inline-block border border-[#27272A] relative group cursor-pointer"
+                                  onClick={() => {
+                                    if (pixPayload) {
+                                      navigator.clipboard.writeText(pixPayload);
+                                      setPixCopied(true);
+                                      setTimeout(() => setPixCopied(false), 2000);
+                                    }
+                                  }}
+                                >
+                                  {userProfile?.pixKey ? (
+                                    <QRCodeSVG
+                                      value={pixPayload}
+                                      size={196}
+                                      level="H"
+                                      includeMargin={true}
+                                    />
+                                  ) : (
+                                    <div className="w-[196px] h-[196px] flex items-center justify-center text-[#71717A] bg-[#F4F4F5] rounded-xl text-xs text-center p-4">
+                                      PIX não configurado nas configurações do sistema.
+                                    </div>
+                                  )}
+                                  {pixPayload && (
+                                    <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-2xl">
+                                      <Copy className="w-6 h-6 text-white mb-1.5" />
+                                      <span className="text-white font-semibold uppercase text-[10px] tracking-widest">Clique para Copiar</span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {pixPayload && (
+                                  <div className="p-3 bg-[#09090B] rounded-xl border border-[#27272A] flex items-start gap-2.5 text-left">
                                     <div className="flex-1 min-w-0">
-                                      <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Código Copia e Cola</span>
-                                      <p className="text-[10px] font-mono text-slate-300 break-all leading-relaxed opacity-75">
+                                      <span className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-wider block mb-0.5">Código Copia e Cola</span>
+                                      <p className="text-[10px] font-mono text-[#D4D4D8] break-all leading-relaxed">
                                         {pixPayload}
                                       </p>
                                     </div>
-                                    <button 
+                                    <button
+                                      type="button"
                                       onClick={() => {
                                         navigator.clipboard.writeText(pixPayload);
                                         setPixCopied(true);
                                         setTimeout(() => setPixCopied(false), 2000);
                                       }}
-                                      className={`p-2 rounded-lg transition-all ${pixCopied ? 'bg-emerald-500/20 text-emerald-400' : 'bg-brand-primary/10 text-brand-primary hover:bg-brand-primary/20'}`}
+                                      className="p-2 rounded-lg border border-[#27272A] bg-[#141417] text-[#D4D4D8] hover:text-white transition-colors shrink-0"
+                                      aria-label="Copiar código PIX"
                                     >
-                                      {pixCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                                      {pixCopied ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
                                     </button>
                                   </div>
+                                )}
+
+                                <div className="space-y-2.5 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={!userProfile?.pixKey}
+                                    onClick={() => {
+                                      if (pixPayload) {
+                                        shareAsPDF(false, 'image', 'pix-payment-share-template', pixPayload);
+                                      }
+                                    }}
+                                    className="w-full flex items-center justify-center gap-2 py-3 bg-[#09090B] hover:bg-[#141417] text-white rounded-xl font-medium transition-colors border border-[#27272A] active:scale-[0.99] text-xs disabled:opacity-40"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                                    Compartilhar QR + Código
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const payment = pendingPayment;
+                                      if (!payment) return;
+                                      setIsConfirmingPix(true);
+                                      setTimeout(() => {
+                                        setPixConfirmed(true);
+                                        setTimeout(() => {
+                                          if (payment.type === 'interest') handleInterestPayment(payment.method);
+                                          else if (payment.type === 'renew') handleRenewLoan(payment.method);
+                                          else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
+                                          else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
+
+                                          setPendingPayment(null);
+                                          setIsConfirmingPix(false);
+                                          setPixConfirmed(false);
+                                        }, 600);
+                                      }, 800);
+                                    }}
+                                    className="w-full py-3.5 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors active:scale-[0.99]"
+                                  >
+                                    Confirmar Recebimento
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingPayment(null)}
+                                    className="w-full py-2.5 text-[#A1A1AA] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
+                                  >
+                                    Voltar / Alterar Valor
+                                  </button>
                                 </div>
-                              )}
+                              </>
+                            ) : (
+                              <div className="space-y-4 pt-2">
+                                <div className="w-12 h-12 bg-[#09090B] border border-[#27272A] rounded-full flex items-center justify-center mx-auto">
+                                  <DollarSign className="w-5 h-5 text-white" />
+                                </div>
 
-                              <div className="space-y-3">
-                                <button 
-                                  disabled={!userProfile?.pixKey}
-                                  onClick={() => {
-                                    if (pixPayload) {
-                                      shareAsPDF(false, 'image', 'pix-payment-share-template', pixPayload);
-                                    }
-                                  }}
-                                  className="w-full flex items-center justify-center gap-2 py-4 bg-gradient-to-r from-brand-accent/20 to-emerald-600/20 hover:from-brand-accent/30 hover:to-emerald-600/30 text-emerald-400 rounded-2xl font-bold transition-all border border-emerald-500/30 active:scale-95 text-sm"
-                                >
-                                  <Share2 className="w-4 h-4" />
-                                  Compartilhar QR + Código
-                                </button>
-                                
-                                <button 
-                                  onClick={() => {
-                                    const payment = pendingPayment;
-                                    if (!payment) return;
-                                    setIsConfirmingPix(true);
-                                    setTimeout(() => {
-                                      setPixConfirmed(true);
+                                <p className="text-[#A1A1AA] text-center text-xs px-2 leading-relaxed">
+                                  Você está registrando um recebimento em <span className="text-white font-semibold">DINHEIRO</span>. Certifique-se de que o valor já está em mãos antes de confirmar.
+                                </p>
+
+                                <div className="space-y-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const payment = pendingPayment;
+                                      if (!payment) return;
+                                      setIsConfirmingPix(true);
                                       setTimeout(() => {
-                                        if (payment.type === 'interest') handleInterestPayment(payment.method);
-                                        else if (payment.type === 'renew') handleRenewLoan(payment.method);
-                                        else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
-                                        else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
-                                        
-                                        setPendingPayment(null);
-                                        setIsConfirmingPix(false);
-                                        setPixConfirmed(false);
+                                        setPixConfirmed(true);
+                                        setTimeout(() => {
+                                          if (payment.type === 'interest') handleInterestPayment(payment.method);
+                                          else if (payment.type === 'renew') handleRenewLoan(payment.method);
+                                          else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
+                                          else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
+
+                                          setPendingPayment(null);
+                                          setIsConfirmingPix(false);
+                                          setPixConfirmed(false);
+                                        }, 500);
                                       }, 600);
-                                    }, 800);
-                                  }}
-                                  className="w-full py-4 bg-brand-primary text-black rounded-2xl font-black text-sm uppercase tracking-widest shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 active:scale-95"
-                                >
-                                  Confirmar Recebimento
-                                </button>
-                                
-                                <button 
-                                  onClick={() => setPendingPayment(null)}
-                                  className="w-full py-4 text-slate-500 hover:text-white transition-colors text-[10px] font-bold uppercase tracking-widest"
-                                >
-                                  Voltar / Alterar Valor
-                                </button>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="space-y-6 pt-4">
-                              <div className="w-20 h-20 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-6">
-                                <DollarSign className="w-10 h-10 text-brand-primary" />
-                              </div>
-                              
-                              <p className="text-slate-400 text-center text-sm px-4 leading-relaxed">
-                                Você está registrando um recebimento em <span className="text-white font-bold">DINHEIRO</span>. 
-                                Certifique-se de que o valor já está em mãos antes de confirmar.
-                              </p>
+                                    }}
+                                    className="w-full py-3.5 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors active:scale-[0.99]"
+                                  >
+                                    Confirmar Recebimento em Dinheiro
+                                  </button>
 
-                              <div className="space-y-4">
-                                <button 
-                                  onClick={() => {
-                                    const payment = pendingPayment;
-                                    if (!payment) return;
-                                    setIsConfirmingPix(true);
-                                    setTimeout(() => {
-                                      setPixConfirmed(true);
-                                      setTimeout(() => {
-                                        if (payment.type === 'interest') handleInterestPayment(payment.method);
-                                        else if (payment.type === 'renew') handleRenewLoan(payment.method);
-                                        else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
-                                        else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
-                                        
-                                        setPendingPayment(null);
-                                        setIsConfirmingPix(false);
-                                        setPixConfirmed(false);
-                                      }, 500);
-                                    }, 600);
-                                  }}
-                                  className="w-full py-5 bg-brand-primary text-black rounded-2xl font-black text-sm uppercase tracking-widest shadow-xl shadow-brand-primary/20 hover:shadow-brand-primary/40 active:scale-95"
-                                >
-                                  Confirmar Recebimento em Dinheiro
-                                </button>
-                                
-                                <button 
-                                  onClick={() => setPendingPayment(null)}
-                                  className="w-full py-4 text-slate-500 hover:text-white transition-colors text-[10px] font-bold uppercase tracking-widest font-black"
-                                >
-                                  Voltar / Alterar
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingPayment(null)}
+                                    className="w-full py-2.5 text-[#A1A1AA] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
+                                  >
+                                    Voltar / Alterar
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })() : lastAction ? (
+                    <div className="py-4 text-center space-y-4">
+                      <div className="w-12 h-12 bg-[#09090B] border border-[#27272A] rounded-full flex items-center justify-center mx-auto">
+                        <Check className="w-5 h-5 text-white" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-semibold text-white">Ação Registrada</h3>
+                        <p className="text-white font-semibold text-base mt-1 tabular-nums">
+                          {formatCurrency(lastAction.amount || 0)}
+                        </p>
+                        <div className="bg-[#09090B] p-3.5 rounded-xl mt-3 text-left border border-[#27272A]">
+                          <p className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-wider mb-1">Resumo do Recibo</p>
+                          <p className="text-[#D4D4D8] text-xs leading-relaxed">{lastAction.description}</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-col gap-2.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewingReceipt(lastAction);
+                            setPayingLoan(null);
+                            setLastAction(null);
+                          }}
+                          className="w-full py-3 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors"
+                        >
+                          Finalizar e Ver Recibo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLastAction(null)}
+                          className="w-full py-3 bg-[#09090B] hover:bg-[#141417] text-white rounded-xl font-medium text-xs transition-colors border border-[#27272A]"
+                        >
+                          Realizar outra ação
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {/* Resumo do Empréstimo */}
+                      <div className="space-y-2.5">
+                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
+                          Resumo do Empréstimo
+                        </h3>
+                        <div className="rounded-xl bg-[#09090B] border border-[#27272A] p-4">
+                          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                            <div>
+                              <span className="text-[11px] text-[#A1A1AA] block">Capital Atual</span>
+                              <div className="text-sm font-semibold text-white tabular-nums mt-0.5">
+                                {formatCurrency(payingLoan.capital)}
                               </div>
                             </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })() : lastAction ? (
-                  <div 
-                    className="py-8 text-center space-y-6"
-                  >
-                    <div className="w-20 h-20 bg-brand-accent/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                      <TrendingUp className="w-10 h-10 text-brand-accent" />
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-bold text-white">Ações Registradas!</h3>
-                      <p className="text-brand-accent font-bold text-lg mt-1">
-                        Total: R$ {lastAction.amount?.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </p>
-                      <div className="bg-white/5 p-4 rounded-xl mt-4 text-left border border-white/10">
-                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Resumo do Recibo:</p>
-                        <p className="text-slate-300 text-xs leading-relaxed">{lastAction.description}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-3 pt-4">
-                      <button 
-                        onClick={() => setLastAction(null)}
-                        className="w-full py-4 bg-white/5 hover:bg-white/10 text-white rounded-2xl font-bold transition-all border border-white/10"
-                      >
-                        Realizar outra ação
-                      </button>
-                      <button 
-                        onClick={() => {
-                          setViewingReceipt(lastAction);
-                          setPayingLoan(null);
-                          setLastAction(null);
-                        }}
-                        className="w-full py-4 bg-gradient-to-r from-brand-accent to-emerald-600 text-white rounded-2xl font-bold shadow-lg shadow-brand-accent/20"
-                      >
-                        Finalizar e Ver Recibo
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div 
-                    className="space-y-8"
-                  >
-                    {/* Loan Summary Section */}
-                    <div className="glass-card p-6 bg-white/[0.02] border-white/[0.05] space-y-4">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="w-1 h-4 bg-brand-primary rounded-full shadow-[0_0_8px_rgba(255,255,255,0.4)]" />
-                        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Resumo do Empréstimo</h3>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Capital Atual</span>
-                          <div className="text-sm font-bold text-white">{formatCurrency(payingLoan.capital)}</div>
-                        </div>
-                        <div className="space-y-1 text-right">
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Juros ({(payingLoan.interestRate * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%)</span>
-                          <div className="text-sm font-bold text-brand-accent">{formatCurrency(payingLoan.totalBruto - payingLoan.capital)}</div>
-                        </div>
-                        <div className="space-y-1">
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Vencimento</span>
-                          <div className="text-sm font-black text-neon-red">{safeFormatDate(payingLoan.dueDate, 'dd/MM/yyyy')}</div>
-                        </div>
-                        <div className="space-y-1 text-right">
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Total Bruto</span>
-                          <div className="text-sm font-bold text-brand-primary">R$ {payingLoan.totalBruto.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Amortization Section */}
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-1 h-4 bg-brand-accent rounded-full shadow-[0_0_8px_rgba(16,185,129,0.4)]" />
-                        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Amortização</h3>
-                      </div>
-                      <div className="flex gap-3">
-                        <input 
-                          type="number"
-                          placeholder="Valor (R$)"
-                          className="flex-1 glass-input"
-                          value={amortizationAmount || ""}
-                          onChange={(e) => setAmortizationAmount(e.target.value)}
-                        />
-                        <button 
-                          onClick={() => {
-                            const amount = parseFloat(amortizationAmount);
-                            if (amount > 0) {
-                              setPendingPayment({ amount, type: 'amortization', label: 'Amortização', method: 'PIX' });
-                            }
-                          }}
-                          className="px-6 bg-gradient-to-r from-brand-accent to-emerald-600 text-white rounded-2xl font-bold transition-all shadow-lg shadow-brand-accent/20 hover:shadow-brand-accent/40 active:scale-95"
-                        >
-                          Aplicar
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Interest Options */}
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-1 h-4 bg-brand-primary rounded-full shadow-[0_0_8px_rgba(99,102,241,0.4)]" />
-                        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Opções de Juros</h3>
-                      </div>
-                      <div className="grid gap-3">
-                        <button 
-                          onClick={() => setPendingPayment({ 
-                            amount: payingLoan.totalBruto - payingLoan.capital, 
-                            type: 'renew', 
-                            label: 'Pagar Juros e Renovar +30 dias',
-                            method: 'PIX'
-                          })}
-                          className="w-full py-5 bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black rounded-2xl font-bold transition-all shadow-lg shadow-white/15 hover:shadow-white/30 flex items-center justify-between px-6 active:scale-[0.98]"
-                        >
-                          <span className="text-sm">Pagar Juros e Renovar</span>
-                          <span className="text-white font-black text-[10px] bg-black px-2.5 py-1 rounded-lg uppercase tracking-tighter">
-                            +30 dias
-                          </span>
-                        </button>
-                        <button 
-                          onClick={() => setPendingPayment({ 
-                            amount: payingLoan.totalBruto, 
-                            type: 'payoff', 
-                            label: 'Quitação Total',
-                            method: 'PIX'
-                          })}
-                          className="w-full py-5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-2xl font-bold transition-all shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/40 flex items-center justify-between px-6 active:scale-[0.98]"
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="text-sm">Quitar Empréstimo</span>
+                            <div className="text-right">
+                              <span className="text-[11px] text-[#A1A1AA] block">Juros ({interestPctLabel}%)</span>
+                              <div className="text-sm font-semibold text-[#D4D4D8] tabular-nums mt-0.5">
+                                {formatCurrency(interestValue)}
+                              </div>
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-[#A1A1AA] block">Vencimento</span>
+                              <div className={cn(
+                                "text-sm font-semibold tabular-nums mt-0.5",
+                                isDueOverdue ? "text-red-400" : "text-white"
+                              )}>
+                                {safeFormatDate(payingLoan.dueDate, 'dd/MM/yyyy')}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-[11px] text-[#A1A1AA] block">Total Bruto</span>
+                              <div className="text-sm font-semibold text-white tabular-nums mt-0.5">
+                                {formatCurrency(payingLoan.totalBruto)}
+                              </div>
+                            </div>
                           </div>
-                          <span className="text-white font-black text-sm">
-                            R$ {payingLoan.totalBruto.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                          </span>
-                        </button>
+                        </div>
+                      </div>
+
+                      {/* Amortização */}
+                      <div className="space-y-2.5">
+                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
+                          Amortização
+                        </h3>
+                        <div className="flex items-center gap-2.5">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            placeholder="Valor (R$)"
+                            className="flex-1 min-w-0 h-10 rounded-xl bg-[#09090B] border border-[#27272A] px-3.5 text-sm text-white placeholder:text-[#71717A] focus:outline-none focus:border-[#A1A1AA] transition-colors tabular-nums"
+                            value={amortizationAmount || ""}
+                            onChange={(e) => setAmortizationAmount(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const amount = parseFloat(amortizationAmount);
+                              if (amount > 0) {
+                                setPendingPayment({ amount, type: 'amortization', label: 'Amortização', method: 'PIX' });
+                              }
+                            }}
+                            className="h-10 px-5 rounded-xl border border-[#3F3F46] bg-[#141417] hover:bg-[#1C1C21] hover:border-[#A1A1AA] text-white text-xs font-semibold tracking-wide transition-colors shrink-0 active:scale-[0.98]"
+                          >
+                            Aplicar
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Opções de Juros */}
+                      <div className="space-y-2.5">
+                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
+                          Opções de Juros
+                        </h3>
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => setPendingPayment({
+                              amount: interestValue,
+                              type: 'renew',
+                              label: 'Pagar Juros e Renovar +30 dias',
+                              method: 'PIX'
+                            })}
+                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#27272A] hover:border-[#52525B] text-white transition-colors flex items-center justify-between gap-3 active:scale-[0.99]"
+                          >
+                            <span className="text-sm font-medium text-white">Pagar Juros e Renovar</span>
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#D4D4D8] bg-[#18181B] border border-[#27272A] px-2.5 py-1 rounded-md shrink-0">
+                              +30 DIAS
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingPayment({
+                              amount: payingLoan.totalBruto,
+                              type: 'payoff',
+                              label: 'Quitação Total',
+                              method: 'PIX'
+                            })}
+                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#3F3F46] hover:border-[#A1A1AA] text-white transition-colors flex items-center justify-between gap-3 active:scale-[0.99]"
+                          >
+                            <span className="text-sm font-medium text-white">Quitar Empréstimo</span>
+                            <span className="text-sm font-semibold text-white tabular-nums shrink-0">
+                              {formatCurrency(payingLoan.totalBruto)}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-
-                    {(payingLoan.status !== 'Pago' || payingLoan.transferSnapshot) && (
-                      <div className="pt-2 border-t border-white/[0.06] space-y-2.5">
-                        {payingLoan.status !== 'Pago' && (
-                          <button
-                            type="button"
-                            onClick={() => openTransferModal(payingLoan)}
-                            className="w-full py-3.5 px-4 rounded-2xl bg-amber-500/10 hover:bg-amber-500/15 text-amber-400 border border-amber-500/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
-                          >
-                            <ArrowLeftRight className="w-4 h-4" />
-                            <span>Transferir Responsabilidade</span>
-                          </button>
-                        )}
-                        {payingLoan.transferSnapshot && (
-                          <button
-                            type="button"
-                            onClick={() => setCancelingTransferLoan(payingLoan)}
-                            className="w-full py-3.5 px-4 rounded-2xl bg-brand-danger/10 hover:bg-brand-danger/15 text-brand-danger border border-brand-danger/25 font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2.5 active:scale-[0.98]"
-                          >
-                            <RotateCcw className="w-4 h-4" />
-                            <span>Cancelar Transferência</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Transfer Loan Modal */}
         {transferringLoan && (
