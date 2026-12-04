@@ -9358,6 +9358,16 @@ export default function App() {
           const isDueOverdue = Boolean(payingLoan.dueDate && payingLoan.dueDate < todayStr && payingLoan.status !== 'Pago');
           const interestValue = Math.max(0, payingLoan.totalBruto - payingLoan.capital);
           const interestPctLabel = (payingLoan.interestRate * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+          const parsedAmortization = parseLocaleNumber(amortizationAmount);
+          const isAmortizationValid = Number.isFinite(parsedAmortization) && parsedAmortization > 0;
+          const projectedCapital = isAmortizationValid
+            ? Math.round(Math.max(0, payingLoan.capital - parsedAmortization) * 100) / 100
+            : null;
+          const statusLabel = payingLoan.status === 'Pago'
+            ? 'Liquidado'
+            : isDueOverdue
+              ? 'Em atraso'
+              : 'Em aberto';
 
           return (
             <div key="modal-payment" className="fixed inset-0 z-[150] flex items-center justify-center p-0 sm:p-4">
@@ -9366,28 +9376,40 @@ export default function App() {
                 className="absolute inset-0 bg-black/85 backdrop-blur-sm"
               />
               <div
-                className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-[420px] bg-[#000000] text-white sm:border sm:border-[#27272A] sm:rounded-2xl rounded-none px-5 sm:px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:py-6 overflow-y-auto overflow-x-hidden space-y-5"
+                className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-[440px] bg-[#000000] text-white sm:border sm:border-[#3F3F46] sm:rounded-2xl rounded-none px-4 sm:px-6 pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.25rem))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:py-6 overflow-y-auto overflow-x-hidden space-y-5"
               >
-                {/* Clean Header */}
-                <div className="flex items-center gap-3.5 pb-4 border-b border-[#27272A]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPayingLoan(null);
-                      setLastAction(null);
-                      setPendingPayment(null);
-                      setPixConfirmed(false);
-                      setIsConfirmingPix(false);
-                    }}
-                    aria-label="Voltar"
-                    className="w-9 h-9 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#27272A] flex items-center justify-center text-[#A1A1AA] hover:text-white transition-colors shrink-0 active:scale-95"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-white tracking-tight leading-tight">Pagamento</h2>
-                    <p className="text-xs text-[#A1A1AA] truncate mt-0.5">{payingLoan.clientName}</p>
+                {/* Clean Executive Header */}
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#3F3F46]">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayingLoan(null);
+                        setLastAction(null);
+                        setPendingPayment(null);
+                        setPixConfirmed(false);
+                        setIsConfirmingPix(false);
+                      }}
+                      aria-label="Voltar"
+                      className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#16181F] to-[#0D0E12] hover:from-[#1E212B] hover:to-[#13151B] border border-[#3F3F46] hover:border-[#A1A1AA] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] flex items-center justify-center text-white transition-all shrink-0 active:scale-95"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-[17px] font-semibold text-white tracking-tight leading-tight">Pagamento</h2>
+                      <p className="text-xs text-[#D4D4D8] truncate mt-0.5">{payingLoan.clientName}</p>
+                    </div>
                   </div>
+                  <span className={cn(
+                    "text-[11px] font-semibold tracking-wide shrink-0",
+                    isDueOverdue
+                      ? "text-red-400"
+                      : payingLoan.status === 'Pago'
+                        ? "text-emerald-400"
+                        : "text-[#D4D4D8]"
+                  )}>
+                    {statusLabel}
+                  </span>
                 </div>
 
                 <div>
@@ -9405,19 +9427,19 @@ export default function App() {
                           <div className="py-10 space-y-4 flex flex-col items-center text-center">
                             {pixConfirmed ? (
                               <>
-                                <div className="w-12 h-12 rounded-full bg-[#141417] border border-[#3F3F46] flex items-center justify-center">
+                                <div className="w-12 h-12 rounded-full bg-[#141417] border border-[#52525B] flex items-center justify-center">
                                   <Check className="w-6 h-6 text-white" />
                                 </div>
                                 <h3 className="text-base font-semibold text-white tracking-tight">Pagamento Confirmado</h3>
-                                <p className="text-xs text-[#A1A1AA]">Processando atualização do contrato...</p>
+                                <p className="text-xs text-[#D4D4D8]">Processando atualização do contrato...</p>
                               </>
                             ) : (
                               <>
-                                <div className="w-12 h-12 border-2 border-[#27272A] border-t-white rounded-full animate-spin" />
+                                <div className="w-12 h-12 border-2 border-[#3F3F46] border-t-white rounded-full animate-spin" />
                                 <h3 className="text-base font-semibold text-white tracking-tight">
                                   {pendingPayment.method === 'PIX' ? 'Monitorando PIX...' : 'Processando Dinheiro...'}
                                 </h3>
-                                <p className="text-xs text-[#A1A1AA] tabular-nums">
+                                <p className="text-xs text-[#D4D4D8] tabular-nums">
                                   {pendingPayment.method === 'PIX'
                                     ? `Verificando recebimento de ${formatCurrency(pendingPayment.amount)}`
                                     : `Registrando recebimento físico de ${formatCurrency(pendingPayment.amount)}`
@@ -9428,21 +9450,21 @@ export default function App() {
                           </div>
                         ) : (
                           <div className="space-y-4 text-center">
-                            <div className="bg-[#09090B] border border-[#27272A] rounded-xl p-3.5">
-                              <span className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em] block mb-1">Total a Receber</span>
-                              <div className="text-xl font-semibold text-white tabular-nums">{formatCurrency(pendingPayment.amount)}</div>
-                              <div className="text-[11px] text-[#A1A1AA] mt-1">{pendingPayment.label}</div>
+                            <div className="rounded-2xl bg-gradient-to-b from-[#14161D] to-[#090A0D] border border-[#3F3F46] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] p-4">
+                              <span className="text-[10px] font-semibold text-[#A1A1AA] uppercase tracking-[0.16em] block mb-1">Total a Receber</span>
+                              <div className="text-2xl font-bold text-white tabular-nums">{formatCurrency(pendingPayment.amount)}</div>
+                              <div className="text-xs text-[#D4D4D8] mt-1">{pendingPayment.label}</div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#09090B] rounded-xl border border-[#27272A]">
+                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#0B0C10] rounded-xl border border-[#3F3F46]">
                               <button
                                 type="button"
                                 onClick={() => setPendingPayment({ ...pendingPayment, method: 'PIX' })}
                                 className={cn(
-                                  "py-2 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                                  "py-2.5 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
                                   pendingPayment.method === 'PIX'
                                     ? "bg-white text-black"
-                                    : "text-[#A1A1AA] hover:text-white"
+                                    : "text-[#D4D4D8] hover:text-white"
                                 )}
                               >
                                 <QrCode className="w-3.5 h-3.5" />
@@ -9452,10 +9474,10 @@ export default function App() {
                                 type="button"
                                 onClick={() => setPendingPayment({ ...pendingPayment, method: 'DINHEIRO' })}
                                 className={cn(
-                                  "py-2 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                                  "py-2.5 px-3 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
                                   pendingPayment.method === 'DINHEIRO'
                                     ? "bg-white text-black"
-                                    : "text-[#A1A1AA] hover:text-white"
+                                    : "text-[#D4D4D8] hover:text-white"
                                 )}
                               >
                                 <DollarSign className="w-3.5 h-3.5" />
@@ -9466,7 +9488,7 @@ export default function App() {
                             {pendingPayment.method === 'PIX' ? (
                               <>
                                 <div
-                                  className="bg-white p-3 rounded-2xl mx-auto inline-block border border-[#27272A] relative group cursor-pointer"
+                                  className="bg-white p-3 rounded-2xl mx-auto inline-block border border-[#3F3F46] relative group cursor-pointer"
                                   onClick={() => {
                                     if (pixPayload) {
                                       navigator.clipboard.writeText(pixPayload);
@@ -9483,7 +9505,7 @@ export default function App() {
                                       includeMargin={true}
                                     />
                                   ) : (
-                                    <div className="w-[196px] h-[196px] flex items-center justify-center text-[#71717A] bg-[#F4F4F5] rounded-xl text-xs text-center p-4">
+                                    <div className="w-[196px] h-[196px] flex items-center justify-center text-[#52525B] bg-[#F4F4F5] rounded-xl text-xs text-center p-4">
                                       PIX não configurado nas configurações do sistema.
                                     </div>
                                   )}
@@ -9496,10 +9518,10 @@ export default function App() {
                                 </div>
 
                                 {pixPayload && (
-                                  <div className="p-3 bg-[#09090B] rounded-xl border border-[#27272A] flex items-start gap-2.5 text-left">
+                                  <div className="p-3 bg-[#0B0C10] rounded-xl border border-[#3F3F46] flex items-start gap-2.5 text-left">
                                     <div className="flex-1 min-w-0">
-                                      <span className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-wider block mb-0.5">Código Copia e Cola</span>
-                                      <p className="text-[10px] font-mono text-[#D4D4D8] break-all leading-relaxed">
+                                      <span className="text-[10px] font-semibold text-[#A1A1AA] uppercase tracking-wider block mb-0.5">Código Copia e Cola</span>
+                                      <p className="text-[10px] font-mono text-[#E4E4E7] break-all leading-relaxed">
                                         {pixPayload}
                                       </p>
                                     </div>
@@ -9510,7 +9532,7 @@ export default function App() {
                                         setPixCopied(true);
                                         setTimeout(() => setPixCopied(false), 2000);
                                       }}
-                                      className="p-2 rounded-lg border border-[#27272A] bg-[#141417] text-[#D4D4D8] hover:text-white transition-colors shrink-0"
+                                      className="p-2 rounded-lg border border-[#3F3F46] bg-[#141417] text-[#E4E4E7] hover:text-white hover:border-[#71717A] transition-colors shrink-0"
                                       aria-label="Copiar código PIX"
                                     >
                                       {pixCopied ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
@@ -9527,9 +9549,9 @@ export default function App() {
                                         shareAsPDF(false, 'image', 'pix-payment-share-template', pixPayload);
                                       }
                                     }}
-                                    className="w-full flex items-center justify-center gap-2 py-3 bg-[#09090B] hover:bg-[#141417] text-white rounded-xl font-medium transition-colors border border-[#27272A] active:scale-[0.99] text-xs disabled:opacity-40"
+                                    className="w-full flex items-center justify-center gap-2 py-3 bg-[#0B0C10] hover:bg-[#141417] text-white rounded-xl font-medium transition-colors border border-[#3F3F46] hover:border-[#71717A] active:scale-[0.99] text-xs disabled:opacity-40"
                                   >
-                                    <Share2 className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                                    <Share2 className="w-3.5 h-3.5 text-[#D4D4D8]" />
                                     Compartilhar QR + Código
                                   </button>
 
@@ -9561,7 +9583,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setPendingPayment(null)}
-                                    className="w-full py-2.5 text-[#A1A1AA] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
+                                    className="w-full py-2.5 text-[#D4D4D8] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
                                   >
                                     Voltar / Alterar Valor
                                   </button>
@@ -9569,11 +9591,11 @@ export default function App() {
                               </>
                             ) : (
                               <div className="space-y-4 pt-2">
-                                <div className="w-12 h-12 bg-[#09090B] border border-[#27272A] rounded-full flex items-center justify-center mx-auto">
+                                <div className="w-12 h-12 bg-[#0B0C10] border border-[#3F3F46] rounded-full flex items-center justify-center mx-auto">
                                   <DollarSign className="w-5 h-5 text-white" />
                                 </div>
 
-                                <p className="text-[#A1A1AA] text-center text-xs px-2 leading-relaxed">
+                                <p className="text-[#D4D4D8] text-center text-xs px-2 leading-relaxed">
                                   Você está registrando um recebimento em <span className="text-white font-semibold">DINHEIRO</span>. Certifique-se de que o valor já está em mãos antes de confirmar.
                                 </p>
 
@@ -9606,7 +9628,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setPendingPayment(null)}
-                                    className="w-full py-2.5 text-[#A1A1AA] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
+                                    className="w-full py-2.5 text-[#D4D4D8] hover:text-white transition-colors text-[11px] font-medium uppercase tracking-wider"
                                   >
                                     Voltar / Alterar
                                   </button>
@@ -9619,7 +9641,7 @@ export default function App() {
                     );
                   })() : lastAction ? (
                     <div className="py-4 text-center space-y-4">
-                      <div className="w-12 h-12 bg-[#09090B] border border-[#27272A] rounded-full flex items-center justify-center mx-auto">
+                      <div className="w-12 h-12 bg-[#0B0C10] border border-[#3F3F46] rounded-full flex items-center justify-center mx-auto">
                         <Check className="w-5 h-5 text-white" />
                       </div>
                       <div>
@@ -9627,9 +9649,9 @@ export default function App() {
                         <p className="text-white font-semibold text-base mt-1 tabular-nums">
                           {formatCurrency(lastAction.amount || 0)}
                         </p>
-                        <div className="bg-[#09090B] p-3.5 rounded-xl mt-3 text-left border border-[#27272A]">
-                          <p className="text-[10px] font-medium text-[#A1A1AA] uppercase tracking-wider mb-1">Resumo do Recibo</p>
-                          <p className="text-[#D4D4D8] text-xs leading-relaxed">{lastAction.description}</p>
+                        <div className="bg-[#0B0C10] p-3.5 rounded-xl mt-3 text-left border border-[#3F3F46]">
+                          <p className="text-[10px] font-semibold text-[#A1A1AA] uppercase tracking-wider mb-1">Resumo do Recibo</p>
+                          <p className="text-white text-xs leading-relaxed">{lastAction.description}</p>
                         </div>
                       </div>
                       <div className="flex flex-col gap-2.5 pt-2">
@@ -9647,7 +9669,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setLastAction(null)}
-                          className="w-full py-3 bg-[#09090B] hover:bg-[#141417] text-white rounded-xl font-medium text-xs transition-colors border border-[#27272A]"
+                          className="w-full py-3 bg-[#0B0C10] hover:bg-[#141417] text-white rounded-xl font-medium text-xs transition-colors border border-[#3F3F46] hover:border-[#71717A]"
                         >
                           Realizar outra ação
                         </button>
@@ -9655,38 +9677,57 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="space-y-5">
-                      {/* Resumo do Empréstimo */}
-                      <div className="space-y-2.5">
-                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
-                          Resumo do Empréstimo
-                        </h3>
-                        <div className="rounded-xl bg-[#09090B] border border-[#27272A] p-4">
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                      {/* Resumo do Empréstimo — Wealth Ledger Statement */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-[11px] font-semibold text-[#D4D4D8] uppercase tracking-[0.14em]">
+                            Resumo do Empréstimo
+                          </h3>
+                          <span className="text-[11px] text-[#A1A1AA] tabular-nums">
+                            Taxa {interestPctLabel}%
+                          </span>
+                        </div>
+
+                        <div className="rounded-2xl bg-gradient-to-b from-[#14161D] via-[#0B0C10] to-[#08090C] border border-[#3F3F46] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] overflow-hidden">
+                          {/* Focal Balance Band */}
+                          <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-end justify-between gap-3">
                             <div>
-                              <span className="text-[11px] text-[#A1A1AA] block">Capital Atual</span>
-                              <div className="text-sm font-semibold text-white tabular-nums mt-0.5">
-                                {formatCurrency(payingLoan.capital)}
+                              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A1A1AA] block">
+                                Total Bruto
+                              </span>
+                              <div className="text-[22px] sm:text-2xl font-bold text-white tracking-tight tabular-nums leading-none mt-1.5">
+                                {formatCurrency(payingLoan.totalBruto)}
                               </div>
                             </div>
-                            <div className="text-right">
-                              <span className="text-[11px] text-[#A1A1AA] block">Juros ({interestPctLabel}%)</span>
-                              <div className="text-sm font-semibold text-[#D4D4D8] tabular-nums mt-0.5">
-                                {formatCurrency(interestValue)}
-                              </div>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-[#A1A1AA] block">Vencimento</span>
+                            <div className="text-right shrink-0">
+                              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A1A1AA] block">
+                                Vencimento
+                              </span>
                               <div className={cn(
-                                "text-sm font-semibold tabular-nums mt-0.5",
-                                isDueOverdue ? "text-red-400" : "text-white"
+                                "text-[13px] font-semibold tabular-nums mt-1",
+                                isDueOverdue ? "text-red-400" : "text-[#E4E4E7]"
                               )}>
                                 {safeFormatDate(payingLoan.dueDate, 'dd/MM/yyyy')}
                               </div>
                             </div>
-                            <div className="text-right">
-                              <span className="text-[11px] text-[#A1A1AA] block">Total Bruto</span>
+                          </div>
+
+                          {/* 2-Column Ledger Breakdown */}
+                          <div className="grid grid-cols-2 divide-x divide-white/[0.08] bg-black/40">
+                            <div className="px-4 py-3">
+                              <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#A1A1AA] block">
+                                Capital Atual
+                              </span>
                               <div className="text-sm font-semibold text-white tabular-nums mt-0.5">
-                                {formatCurrency(payingLoan.totalBruto)}
+                                {formatCurrency(payingLoan.capital)}
+                              </div>
+                            </div>
+                            <div className="px-4 py-3 text-right">
+                              <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#A1A1AA] tabular-nums block">
+                                Juros ({interestPctLabel}%)
+                              </span>
+                              <div className="text-sm font-semibold text-[#E4E4E7] tabular-nums mt-0.5">
+                                {formatCurrency(interestValue)}
                               </div>
                             </div>
                           </div>
@@ -9694,28 +9735,40 @@ export default function App() {
                       </div>
 
                       {/* Amortização */}
-                      <div className="space-y-2.5">
-                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
-                          Amortização
-                        </h3>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-[11px] font-semibold text-[#D4D4D8] uppercase tracking-[0.14em]">
+                            Amortização
+                          </h3>
+                          {projectedCapital !== null && (
+                            <span className="text-[11px] text-[#D4D4D8] tabular-nums truncate">
+                              Novo capital: <strong className="text-white font-semibold">{formatCurrency(projectedCapital)}</strong>
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2.5">
                           <input
                             type="number"
                             inputMode="decimal"
                             placeholder="Valor (R$)"
-                            className="flex-1 min-w-0 h-10 rounded-xl bg-[#09090B] border border-[#27272A] px-3.5 text-sm text-white placeholder:text-[#71717A] focus:outline-none focus:border-[#A1A1AA] transition-colors tabular-nums"
+                            className="flex-1 min-w-0 h-11 rounded-xl bg-[#0B0C10] border border-[#52525B] focus:border-white px-3.5 text-sm font-medium text-white placeholder:text-[#A1A1AA] focus:outline-none transition-colors tabular-nums"
                             value={amortizationAmount || ""}
                             onChange={(e) => setAmortizationAmount(e.target.value)}
                           />
                           <button
                             type="button"
+                            disabled={!isAmortizationValid}
                             onClick={() => {
-                              const amount = parseFloat(amortizationAmount);
-                              if (amount > 0) {
-                                setPendingPayment({ amount, type: 'amortization', label: 'Amortização', method: 'PIX' });
+                              if (isAmortizationValid) {
+                                setPendingPayment({ amount: parsedAmortization, type: 'amortization', label: 'Amortização', method: 'PIX' });
                               }
                             }}
-                            className="h-10 px-5 rounded-xl border border-[#3F3F46] bg-[#141417] hover:bg-[#1C1C21] hover:border-[#A1A1AA] text-white text-xs font-semibold tracking-wide transition-colors shrink-0 active:scale-[0.98]"
+                            className={cn(
+                              "h-11 px-5 rounded-xl border text-xs font-semibold uppercase tracking-wider transition-all shrink-0",
+                              isAmortizationValid
+                                ? "bg-white hover:bg-[#E4E4E7] text-black border-white shadow-[0_2px_10px_rgba(255,255,255,0.12)] active:scale-[0.98]"
+                                : "bg-[#0B0C10] border-[#3F3F46] text-[#71717A] cursor-not-allowed"
+                            )}
                           >
                             Aplicar
                           </button>
@@ -9723,11 +9776,11 @@ export default function App() {
                       </div>
 
                       {/* Opções de Juros */}
-                      <div className="space-y-2.5">
-                        <h3 className="text-[11px] font-medium text-[#A1A1AA] uppercase tracking-[0.14em]">
+                      <div className="space-y-2">
+                        <h3 className="text-[11px] font-semibold text-[#D4D4D8] uppercase tracking-[0.14em]">
                           Opções de Juros
                         </h3>
-                        <div className="space-y-2">
+                        <div className="space-y-2.5">
                           <button
                             type="button"
                             onClick={() => setPendingPayment({
@@ -9736,13 +9789,22 @@ export default function App() {
                               label: 'Pagar Juros e Renovar +30 dias',
                               method: 'PIX'
                             })}
-                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#27272A] hover:border-[#52525B] text-white transition-colors flex items-center justify-between gap-3 active:scale-[0.99]"
+                            className="w-full px-3.5 py-3 rounded-2xl bg-gradient-to-b from-[#14161D] to-[#0A0B0F] hover:from-[#1B1E28] hover:to-[#101218] border border-[#52525B] hover:border-[#D4D4D8] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)] text-white transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99]"
                           >
-                            <span className="text-sm font-medium text-white">Pagar Juros e Renovar</span>
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#D4D4D8] bg-[#18181B] border border-[#27272A] px-2.5 py-1 rounded-md shrink-0">
-                              +30 DIAS
-                            </span>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-[#181A20] border border-[#3F3F46] flex items-center justify-center shrink-0">
+                                <Calendar className="w-4 h-4 text-[#E4E4E7]" />
+                              </div>
+                              <span className="text-sm font-semibold text-white truncate">Pagar Juros e Renovar</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-white bg-[#1D1F26] border border-[#71717A] px-2.5 py-1 rounded-md tabular-nums">
+                                +30 DIAS
+                              </span>
+                              <ChevronRight className="w-4 h-4 text-[#A1A1AA]" />
+                            </div>
                           </button>
+
                           <button
                             type="button"
                             onClick={() => setPendingPayment({
@@ -9751,12 +9813,20 @@ export default function App() {
                               label: 'Quitação Total',
                               method: 'PIX'
                             })}
-                            className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#09090B] hover:bg-[#141417] border border-[#3F3F46] hover:border-[#A1A1AA] text-white transition-colors flex items-center justify-between gap-3 active:scale-[0.99]"
+                            className="w-full px-3.5 py-3 rounded-2xl bg-gradient-to-b from-[#0A1813] to-[#060E0B] hover:from-[#0E221A] hover:to-[#08140F] border border-emerald-500/45 hover:border-emerald-400/75 shadow-[inset_0_1px_0_0_rgba(16,185,129,0.12)] text-white transition-all flex items-center justify-between gap-3 text-left active:scale-[0.99]"
                           >
-                            <span className="text-sm font-medium text-white">Quitar Empréstimo</span>
-                            <span className="text-sm font-semibold text-white tabular-nums shrink-0">
-                              {formatCurrency(payingLoan.totalBruto)}
-                            </span>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                              </div>
+                              <span className="text-sm font-semibold text-white truncate">Quitar Empréstimo</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-sm font-semibold text-emerald-400 tabular-nums">
+                                {formatCurrency(payingLoan.totalBruto)}
+                              </span>
+                              <ChevronRight className="w-4 h-4 text-emerald-400/75" />
+                            </div>
                           </button>
                         </div>
                       </div>
