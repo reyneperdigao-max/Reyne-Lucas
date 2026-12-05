@@ -317,7 +317,7 @@ interface SystemSettings {
 
 const DEFAULT_SETTINGS: SystemSettings = {
   whatsappTemplate: 'Boa noite {nome}! Tudo bem? Passando para lembrar que o vencimento do seu empréstimo no valor de R$ {capital} é hoje.\n\nCaso precise de mais tempo, você pode pagar apenas os juros de R$ {juros} para renovar por mais 30 dias.',
-  whatsappOverdueTemplate: 'Olá {nome}, passando para lembrar que constam {meses_atraso} {termo_meses} em atraso do seu empréstimo de {capital}, e estamos próximos de mais um vencimento.\n\nCaso prefira, você pode pagar os juros acumulados de {juros} para regularizar e renovar por mais 30 dias.',
+  whatsappOverdueTemplate: 'Boa noite, {nome}! Tudo bem? Passando para lembrar que hoje vence o prazo do seu empréstimo de R$ {valor_principal}, e consta {meses_atraso} em atraso.\nCaso prefira, você pode pagar os juros acumulados de R$ {valor_juros} para regularizar e renovar por mais 30 dias.',
   defaultInterestRate: 0,
   accentColor: 'yellow',
   defaultListSort: 'amount'
@@ -2725,8 +2725,18 @@ export default function App() {
 
         const oldDefault1 = 'Olá {nome}, passando para lembrar que constam {meses_atraso} {termo_meses} em atraso do seu empréstimo de R$ {capital}, e estamos próximos de mais um vencimento.\n\nCaso prefira, você pode pagar os juros acumulados de R$ {juros} para regularizar e renovar por mais 30 dias.';
         const oldDefault2 = 'Olá {nome}, tudo bem?\n\nIdentificamos que você possui {meses_atraso} {termo_meses} em atraso referente ao seu empréstimo de capital R$ {capital}. Além disso, está prestes a vencer mais uma parcela.\n\nAté o momento, o valor total em aberto é de R$ {total_bruto}.\n\nPara regularizar ou refinanciar, por favor, entre em contato.';
+        const oldDefault3 = 'Olá {nome}, passando para lembrar que constam {meses_atraso} {termo_meses} em atraso do seu empréstimo de {capital}, e estamos próximos de mais um vencimento.\n\nCaso prefira, você pode pagar os juros acumulados de {juros} para regularizar e renovar por mais 30 dias.';
+        const oldDefaultDoubleNewline = 'Boa noite, {nome}! Tudo bem? Passando para lembrar que hoje vence o prazo do seu empréstimo de R$ {valor_principal}, e consta {meses_atraso} em atraso.\n\nCaso prefira, você pode pagar os juros acumulados de R$ {valor_juros} para regularizar e renovar por mais 30 dias.';
         
-        if (loadedOverdueTemplate === oldDefault1 || loadedOverdueTemplate === oldDefault2) {
+        if (
+          !data.whatsappOverdueTemplate ||
+          loadedOverdueTemplate === oldDefault1 ||
+          loadedOverdueTemplate === oldDefault2 ||
+          loadedOverdueTemplate === oldDefault3 ||
+          loadedOverdueTemplate === oldDefaultDoubleNewline ||
+          loadedOverdueTemplate.includes('estamos próximos de mais um vencimento') ||
+          loadedOverdueTemplate.includes('prestes a vencer mais uma parcela')
+        ) {
           loadedOverdueTemplate = DEFAULT_SETTINGS.whatsappOverdueTemplate;
         }
 
@@ -3178,37 +3188,46 @@ export default function App() {
     // Use only first name
     const firstName = (loan.clientName || 'Cliente').trim().split(' ')[0];
     const interestAmount = Math.round((loan.totalBruto - loan.capital) * 100) / 100;
-    const capitalFormatted = formatCurrency(loan.capital);
-    const jurosFormatted = formatCurrency(interestAmount);
-    const vencimentoFormatted = format(parseISO(loan.dueDate), 'dd/MM/yyyy');
+    const capitalNumericFormatted = (loan.capital || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const jurosNumericFormatted = (interestAmount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const totalBrutoNumericFormatted = (loan.totalBruto || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const capitalWithCurrency = `R$ ${capitalNumericFormatted}`;
+    const jurosWithCurrency = `R$ ${jurosNumericFormatted}`;
+    const totalBrutoWithCurrency = `R$ ${totalBrutoNumericFormatted}`;
+    const vencimentoFormatted = safeFormatDate(loan.dueDate, 'dd/MM/yyyy');
     
     const isLoanOverdue = isOverdue(loan) || loan.status === 'Atrasado';
-    const overdueCount = getOverdueMonths(loan.dueDate) + 1;
+    const overdueCount = Math.max(1, getOverdueMonths(loan.dueDate));
     const termoMeses = overdueCount === 1 ? 'mês' : 'meses';
-    const totalBrutoFormatted = formatCurrency(loan.totalBruto);
+    const mesesAtrasoFormatted = `${overdueCount} ${termoMeses}`;
 
     const baseTemplate = isLoanOverdue 
       ? (systemSettings.whatsappOverdueTemplate || DEFAULT_SETTINGS.whatsappOverdueTemplate)
       : (systemSettings.whatsappTemplate || DEFAULT_SETTINGS.whatsappTemplate);
 
     let message = baseTemplate
-      .replace(/R\$\s*{capital}/gi, capitalFormatted)
-      .replace(/R\$\s*{valor}/gi, capitalFormatted)
-      .replace(/R\$\s*{juros}/gi, jurosFormatted)
-      .replace(/R\$\s*{valor do capital}/gi, capitalFormatted)
-      .replace(/R\$\s*{valor do juros}/gi, jurosFormatted)
-      .replace(/R\$\s*{total_bruto}/gi, totalBrutoFormatted)
+      .replace(/R\$\s*{valor_principal}/gi, capitalWithCurrency)
+      .replace(/R\$\s*{valor_juros}/gi, jurosWithCurrency)
+      .replace(/R\$\s*{capital}/gi, capitalWithCurrency)
+      .replace(/R\$\s*{valor}/gi, capitalWithCurrency)
+      .replace(/R\$\s*{juros}/gi, jurosWithCurrency)
+      .replace(/R\$\s*{valor do capital}/gi, capitalWithCurrency)
+      .replace(/R\$\s*{valor do juros}/gi, jurosWithCurrency)
+      .replace(/R\$\s*{total_bruto}/gi, totalBrutoWithCurrency)
       .replace(/{nome}/gi, firstName)
-      .replace(/{valor}/gi, capitalFormatted)
-      .replace(/{capital}/gi, capitalFormatted)
-      .replace(/{valor do capital}/gi, capitalFormatted)
-      .replace(/{valor do captal}/gi, capitalFormatted)
-      .replace(/{juros}/gi, jurosFormatted)
-      .replace(/{valor do juros}/gi, jurosFormatted)
+      .replace(/{valor_principal}/gi, capitalNumericFormatted)
+      .replace(/{valor_juros}/gi, jurosNumericFormatted)
+      .replace(/{valor}/gi, capitalWithCurrency)
+      .replace(/{capital}/gi, capitalWithCurrency)
+      .replace(/{valor do capital}/gi, capitalWithCurrency)
+      .replace(/{valor do captal}/gi, capitalWithCurrency)
+      .replace(/{juros}/gi, jurosWithCurrency)
+      .replace(/{valor do juros}/gi, jurosWithCurrency)
       .replace(/{vencimento}/gi, vencimentoFormatted)
-      .replace(/{meses_atraso}/gi, String(overdueCount))
+      .replace(/{meses_atraso}\s*{termo_meses}/gi, mesesAtrasoFormatted)
+      .replace(/{meses_atraso}/gi, mesesAtrasoFormatted)
       .replace(/{termo_meses}/gi, termoMeses)
-      .replace(/{total_bruto}/gi, totalBrutoFormatted)
+      .replace(/{total_bruto}/gi, totalBrutoWithCurrency)
       .replace(/R\$\s*R\$/gi, 'R$');
 
     if (userProfile?.pixKey) {
@@ -4129,12 +4148,13 @@ export default function App() {
     let result = loans;
 
     if (filterDate === 'TODAY') {
-      const today = new Date();
+      const now = new Date();
+      const todayDay = now.getDate();
+      const todayStart = startOfDay(now).getTime();
       result = result.filter(l => {
+        if (l.status === 'Pago' || l.status === 'Agendado') return false;
         const d = toDate(l.dueDate);
-        return d && d.getDate() === today.getDate() && 
-               d.getMonth() === today.getMonth() && 
-               d.getFullYear() === today.getFullYear();
+        return Boolean(d && d.getDate() === todayDay && startOfDay(d).getTime() <= todayStart);
       });
     } else if (filterDate) {
       const dateInt = parseInt(filterDate);
@@ -4292,15 +4312,14 @@ export default function App() {
     let result = [...fullClients];
     
     if (filterDate === 'TODAY') {
-      const today = new Date();
+      const now = new Date();
+      const todayDay = now.getDate();
+      const todayStart = startOfDay(now).getTime();
       result = result.filter(c => 
         loans.some(l => {
+          if (l.clientName !== c.name || l.status === 'Pago' || l.status === 'Agendado') return false;
           const d = toDate(l.dueDate);
-          return l.clientName === c.name && 
-                 d && d.getDate() === today.getDate() && 
-                 d.getMonth() === today.getMonth() && 
-                 d.getFullYear() === today.getFullYear() &&
-                 l.status !== 'Pago' && l.status !== 'Agendado';
+          return Boolean(d && d.getDate() === todayDay && startOfDay(d).getTime() <= todayStart);
         })
       );
     } else if (filterDate) {
@@ -4437,11 +4456,14 @@ export default function App() {
     const atrasado = Math.round(overdueLoans.reduce((acc, curr) => acc + curr.totalBruto, 0) * 100) / 100;
     const atrasadosCount = overdueLoans.length;
 
-    // Calculate due today
-    const today = startOfDay(new Date());
+    // Calculate due today (contracts whose due day matches today, including overdue ones falling on today's day)
+    const nowForDueToday = new Date();
+    const todayDay = nowForDueToday.getDate();
+    const todayStart = startOfDay(nowForDueToday).getTime();
     const dueTodayCount = activeLoans.filter(l => {
+      if (l.status === 'Pago' || l.status === 'Agendado') return false;
       const d = toDate(l.dueDate);
-      return d && startOfDay(d).getTime() === today.getTime();
+      return Boolean(d && d.getDate() === todayDay && startOfDay(d).getTime() <= todayStart);
     }).length;
     
     // Calculate total unique clients
@@ -5806,7 +5828,7 @@ export default function App() {
                           className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-white/[0.06] border border-white/10 rounded-full text-[11px] font-medium text-zinc-200 hover:bg-white/10 transition-colors"
                         >
                           <Calendar className="w-3 h-3 text-zinc-400" />
-                          <span>Dia {filterDate}</span>
+                          <span>{filterDate === 'TODAY' ? 'Vence Hoje' : `Dia ${filterDate}`}</span>
                           <X className="w-3 h-3 text-zinc-400" />
                         </button>
                       )}
@@ -6795,6 +6817,7 @@ export default function App() {
                           }}
                         >
                           <option value="">Dia</option>
+                          {activeTab === 'Empréstimos' && <option value="TODAY">Vence Hoje</option>}
                           {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
                             <option key={day} value={day.toString()}>Dia {day}</option>
                           ))}
@@ -8356,7 +8379,18 @@ export default function App() {
 
                             {/* Overdue Template */}
                             <div className="space-y-2.5 pt-5 border-t border-white/[0.06]">
-                              <label className="text-xs font-medium text-zinc-400 block">Template de Cobrança de Atrasados</label>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-xs font-medium text-zinc-400 block">Template de Cobrança de Atrasados</label>
+                                {systemSettings.whatsappOverdueTemplate !== DEFAULT_SETTINGS.whatsappOverdueTemplate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSystemSettings(prev => ({ ...prev, whatsappOverdueTemplate: DEFAULT_SETTINGS.whatsappOverdueTemplate }))}
+                                    className="text-[11px] font-medium text-zinc-400 hover:text-white transition-colors"
+                                  >
+                                    Restaurar padrão
+                                  </button>
+                                )}
+                              </div>
                               <textarea 
                                 value={systemSettings.whatsappOverdueTemplate || ''}
                                 onChange={(e) => setSystemSettings(prev => ({ ...prev, whatsappOverdueTemplate: e.target.value }))}
@@ -8364,7 +8398,7 @@ export default function App() {
                                 className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl p-4 text-xs leading-relaxed text-zinc-200 focus:border-white/30 focus:outline-none transition-all"
                               />
                               <div className="flex flex-wrap gap-1.5">
-                                {['{nome}', '{capital}', '{juros}', '{total_bruto}', '{meses_atraso}', '{termo_meses}'].map(tag => (
+                                {['{nome}', '{valor_principal}', '{valor_juros}', '{meses_atraso}', '{total_bruto}', '{pix}'].map(tag => (
                                   <button 
                                     key={tag}
                                     onClick={() => setSystemSettings(prev => ({ ...prev, whatsappOverdueTemplate: (prev.whatsappOverdueTemplate || '') + tag }))}
@@ -8375,7 +8409,7 @@ export default function App() {
                                 ))}
                               </div>
                               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                                Utilize <span className="text-zinc-300 font-medium">{'{meses_atraso}'}</span> e <span className="text-zinc-300 font-medium">{'{termo_meses}'}</span> (mês/meses) dinamicamente.
+                                Utilize <span className="text-zinc-300 font-medium">{'{meses_atraso}'}</span> (ex: 1 mês / 2 meses), <span className="text-zinc-300 font-medium">{'{valor_principal}'}</span> e <span className="text-zinc-300 font-medium">{'{valor_juros}'}</span> dinamicamente.
                               </p>
                             </div>
                           </div>
@@ -8613,6 +8647,22 @@ export default function App() {
                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                            className="space-y-3"
                          >
+                  {activeTab === 'Empréstimos' && filterDate === 'TODAY' && (() => {
+                    const overdueInToday = filteredLoans.filter(l => isOverdue(l) || l.status === 'Atrasado').length;
+                    return (
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+                          Vence Hoje · {filteredLoans.length === 1 ? '1 contrato' : `${filteredLoans.length} contratos`}
+                        </span>
+                        {overdueInToday > 0 && (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-400 tabular-nums">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
+                            {overdueInToday} em atraso
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {/* Desktop Table */}
                   <div className={cn(
                     "hidden lg:block overflow-x-auto rounded-2xl border",
@@ -8672,11 +8722,14 @@ export default function App() {
                             </td>
                           </tr>
                         ) : (
-                          filteredLoans.map((loan) => (
+                          filteredLoans.map((loan) => {
+                            const loanIsOverdue = isOverdue(loan) || loan.status === 'Atrasado';
+                            const loanDaysDiff = getDaysDiff(loan.dueDate);
+                            return (
                             <tr key={loan.id} className={cn(
                               "group transition-colors", 
                               isDark ? "hover:bg-white/[0.025]" : "hover:bg-slate-50/80",
-                              isOverdue(loan) && (isDark ? "bg-red-500/[0.03]" : "bg-red-50/40")
+                              loanIsOverdue && (isDark ? "bg-red-500/[0.03]" : "bg-red-50/40")
                             )}>
                               <td className="px-5 py-3.5">
                                 {activeTab === 'Quitados' ? (
@@ -8727,17 +8780,19 @@ export default function App() {
                                   </td>
                                   <td className="px-5 py-3.5 whitespace-nowrap">
                                     <div className="flex flex-col">
-                                      <span className={cn("text-xs font-semibold tabular-nums", isOverdue(loan) ? "text-red-400" : isDark ? "text-zinc-200" : "text-slate-800")}>
+                                      <span className={cn("text-xs font-semibold tabular-nums", loanIsOverdue ? "text-red-400" : isDark ? "text-zinc-200" : "text-slate-800")}>
                                         {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                       </span>
                                       {(loan.status === 'Pendente' || loan.status === 'Atrasado') && (
                                         <span className={cn(
                                           "text-[11px]",
-                                          (isOverdue(loan) || (loan.status === 'Atrasado' && getDaysDiff(loan.dueDate) !== 0)) ? "text-red-400/90" : "text-zinc-500"
+                                          loanIsOverdue ? "text-red-400/90" : loanDaysDiff === 0 ? "text-zinc-200" : "text-zinc-500"
                                         )}>
-                                          {getDaysDiff(loan.dueDate) === 0 ? 'Vence hoje' :
-                                           getDaysDiff(loan.dueDate) > 0 ? `Em ${getDaysDiff(loan.dueDate)}d` :
-                                           `Atrasado ${Math.abs(getDaysDiff(loan.dueDate))}d`}
+                                          {loanDaysDiff === 0
+                                            ? (loanIsOverdue ? 'Vence hoje · Em atraso' : 'Vence hoje')
+                                            : loanDaysDiff > 0
+                                              ? `Em ${loanDaysDiff}d`
+                                              : `Em atraso ${Math.abs(loanDaysDiff)}d`}
                                         </span>
                                       )}
                                     </div>
@@ -8749,7 +8804,7 @@ export default function App() {
                                     R$ {loan.totalBruto.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                   </td>
                                   <td className="px-5 py-3.5 whitespace-nowrap">
-                                    <StatusBadge status={isOverdue(loan) ? 'Atrasado' : loan.status} isDark={isDark} />
+                                    <StatusBadge status={loanIsOverdue ? 'Atrasado' : loan.status} isDark={isDark} />
                                   </td>
                                 </>
                               )}
@@ -8851,7 +8906,8 @@ export default function App() {
                                 </div>
                               </td>
                             </tr>
-                          ))
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -8881,7 +8937,7 @@ export default function App() {
                       </div>
                     ) : (
                       filteredLoans.map((loan) => {
-                        const overdue = isOverdue(loan);
+                        const overdue = isOverdue(loan) || loan.status === 'Atrasado';
                         const daysDiff = getDaysDiff(loan.dueDate);
                         return (
                           <div
@@ -8949,12 +9005,20 @@ export default function App() {
                               <>
                                 <div className="flex items-start justify-between gap-3">
                                   <div className="min-w-0">
-                                    <button 
-                                      onClick={() => setViewingClientLoans(loan.clientName)}
-                                      className={cn("font-semibold text-[15px] leading-snug text-left truncate block w-full hover:underline", isDark ? "text-white" : "text-slate-900")}
-                                    >
-                                      {loan.clientName}
-                                    </button>
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <button 
+                                        onClick={() => setViewingClientLoans(loan.clientName)}
+                                        className={cn("font-semibold text-[15px] leading-snug text-left truncate block hover:underline min-w-0", isDark ? "text-white" : "text-slate-900")}
+                                      >
+                                        {loan.clientName}
+                                      </button>
+                                      {overdue && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-red-500/25 bg-red-500/[0.08] text-[9.5px] font-semibold text-red-400 uppercase tracking-wider shrink-0">
+                                          <span className="w-1 h-1 rounded-full bg-red-400" />
+                                          Em atraso
+                                        </span>
+                                      )}
+                                    </div>
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500 mt-0.5">
                                       {activeTab === 'Agendados' ? (
                                         <span className="tabular-nums">Efetuar em {safeFormatDate(loan.date, 'dd/MM/yyyy')}</span>
@@ -8964,11 +9028,13 @@ export default function App() {
                                           {(loan.status === 'Pendente' || loan.status === 'Atrasado') && (
                                             <span className={cn(
                                               "font-medium",
-                                              (overdue || (loan.status === 'Atrasado' && daysDiff !== 0)) ? "text-red-400" : daysDiff === 0 ? "text-amber-400" : "text-zinc-400"
+                                              overdue ? "text-red-400" : daysDiff === 0 ? "text-zinc-200" : "text-zinc-400"
                                             )}>
-                                              · {daysDiff === 0 ? 'Vence hoje' :
-                                                 daysDiff > 0 ? `Faltam ${daysDiff}d` :
-                                                 `Atrasado ${Math.abs(daysDiff)}d`}
+                                              · {daysDiff === 0
+                                                ? (overdue ? 'Vence hoje · Atrasado' : 'Vence hoje')
+                                                : daysDiff > 0
+                                                  ? `Faltam ${daysDiff}d`
+                                                  : `Atrasado ${Math.abs(daysDiff)}d`}
                                             </span>
                                           )}
                                         </>
