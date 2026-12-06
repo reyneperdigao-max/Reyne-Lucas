@@ -39,7 +39,6 @@ import {
   Download,
   Eye,
   EyeOff,
-  LayoutGrid,
   ShieldCheck,
   Headphones,
   ScanFace,
@@ -5667,20 +5666,36 @@ export default function App() {
         isDark ? "bg-black border-[#27272A]" : "bg-white border-slate-200/80"
       )}>
         <div className={cn("px-6 pt-8 pb-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "px-5 pt-8 pb-5 justify-center" : "")}>
-          <div className="p-0.5 rounded-2xl shrink-0">
-            {userProfile?.profilePicture ? (
-              <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-[#3F3F46]" alt="Logo" />
-            ) : (
-              <NexusLogo className="w-10 h-10" />
+          <button
+            type="button"
+            onClick={() => {
+              const newValue = !isSidebarCollapsed;
+              setIsSidebarCollapsed(newValue);
+              localStorage.setItem('nexus_sidebar_collapsed', String(newValue));
+            }}
+            aria-label={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
+            aria-expanded={!isSidebarCollapsed}
+            title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
+            className={cn(
+              "w-10 h-10 rounded-xl border flex items-center justify-center overflow-hidden shrink-0 cursor-pointer transition-all duration-200 active:scale-95 focus:outline-none focus-visible:ring-1",
+              isDark
+                ? "bg-black border-[#3F3F46] hover:border-[#A1A1AA] focus-visible:ring-[#D4D4D8]"
+                : "bg-white border-slate-300 hover:border-slate-500 focus-visible:ring-slate-900"
             )}
-          </div>
+          >
+            {userProfile?.profilePicture ? (
+              <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="Perfil" />
+            ) : (
+              <NexusLogo className="w-9 h-9" />
+            )}
+          </button>
           {!isSidebarCollapsed && (
-            <div className="animate-in fade-in slide-in-from-left-2 duration-300">
+            <div className="animate-in fade-in slide-in-from-left-2 duration-300 min-w-0">
               <h1 className={cn(
                 "text-lg font-bold tracking-[0.04em] leading-none transition-colors",
                 isDark ? "text-white" : "text-slate-900"
               )}>Nexus</h1>
-              <span className="text-[10px] uppercase tracking-[0.28em] text-[#D4D4D8] font-bold">Private</span>
+              <span className={cn("text-[10px] uppercase tracking-[0.28em] font-bold", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Private</span>
             </div>
           )}
         </div>
@@ -5914,22 +5929,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="hidden lg:flex items-center gap-4">
-              <button 
-                onClick={() => {
-                  const newValue = !isSidebarCollapsed;
-                  setIsSidebarCollapsed(newValue);
-                  localStorage.setItem('nexus_sidebar_collapsed', String(newValue));
-                }}
-                className={cn(
-                  "p-2.5 border transition-colors duration-200 active:scale-95 rounded-xl group",
-                  isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-                )}
-                title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
-              >
-                <LayoutGrid className={cn("w-[18px] h-[18px] transition-transform duration-300", !isSidebarCollapsed ? "rotate-90" : "rotate-0")} />
-              </button>
-
+            <div className="hidden lg:flex items-center">
               {/* Professional Live Clock & Date */}
               <DesktopLiveClock isDark={isDark} />
             </div>
