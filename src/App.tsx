@@ -124,14 +124,36 @@ const RealisticCoin = ({ className = "w-4 h-4" }: { className?: string }) => (
   </svg>
 );
 
+function buildSmoothCurvePath(pts: { x: number; y: number }[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  return pts.reduce((acc, p, idx) => {
+    if (idx === 0) return `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+    const prev = pts[idx - 1];
+    const midX = ((prev.x + p.x) / 2).toFixed(1);
+    return `${acc} C ${midX} ${prev.y.toFixed(1)}, ${midX} ${p.y.toFixed(1)}, ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  }, '');
+}
+
 const OverdueSparkline = () => (
-  <div className="w-full h-10 sm:h-14 mt-2.5 sm:mt-4 opacity-70 dark:opacity-80">
-    <svg className="w-full h-full" viewBox="0 0 200 60" preserveAspectRatio="none">
+  <div className="w-full h-10 sm:h-14 mt-2.5 sm:mt-4 opacity-90">
+    <svg className="w-full h-full overflow-visible" viewBox="0 0 200 60" preserveAspectRatio="none">
       <defs>
         <linearGradient id="overdueGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#EF4444" stopOpacity="0.12" />
-          <stop offset="100%" stopColor="#EF4444" stopOpacity="0.0" />
+          <stop offset="0%" stopColor="#EF4444" stopOpacity="0.16" />
+          <stop offset="55%" stopColor="#EF4444" stopOpacity="0.03" />
+          <stop offset="100%" stopColor="#000000" stopOpacity="0.0" />
         </linearGradient>
+        <filter id="overdueLineGlow" x="-20%" y="-80%" width="140%" height="260%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="blur" />
+          <feComponentTransfer in="blur" result="softBlur">
+            <feFuncA type="linear" slope="0.48" />
+          </feComponentTransfer>
+          <feMerge>
+            <feMergeNode in="softBlur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
       </defs>
       <path
         d="M 0 15 Q 40 40 80 20 T 140 42 T 200 25 L 200 60 L 0 60 Z"
@@ -140,24 +162,25 @@ const OverdueSparkline = () => (
       <path
         d="M 0 15 Q 40 40 80 20 T 140 42 T 200 25"
         fill="none"
-        stroke="#EF4444"
-        strokeWidth="1.5"
+        stroke="#F87171"
+        strokeWidth="1.65"
         strokeLinecap="round"
+        filter="url(#overdueLineGlow)"
       />
-      <circle cx="200" cy="25" r="3" fill="#EF4444" />
+      <circle cx="200" cy="25" r="2.8" fill="#FCA5A5" stroke="rgba(239,68,68,0.35)" strokeWidth="3.5" />
     </svg>
   </div>
 );
 
 const LiquidationBars = () => (
-  <div className="w-full h-10 sm:h-12 mt-3 flex items-end justify-between gap-1 opacity-85">
-    <div className="w-full bg-slate-200 dark:bg-[#27272A] rounded-t-[2px] transition-colors duration-300" style={{ height: '35%' }}></div>
-    <div className="w-full bg-slate-200 dark:bg-[#27272A] rounded-t-[2px] transition-colors duration-300" style={{ height: '55%' }}></div>
-    <div className="w-full bg-slate-300 dark:bg-[#3F3F46] rounded-t-[2px] transition-colors duration-300" style={{ height: '40%' }}></div>
-    <div className="w-full bg-slate-300 dark:bg-[#3F3F46] rounded-t-[2px] transition-colors duration-300" style={{ height: '70%' }}></div>
-    <div className="w-full bg-slate-400 dark:bg-[#52525B] rounded-t-[2px] transition-colors duration-300" style={{ height: '60%' }}></div>
-    <div className="w-full bg-slate-500 dark:bg-[#A1A1AA] rounded-t-[2px] transition-colors duration-300" style={{ height: '85%' }}></div>
-    <div className="w-full bg-slate-900 dark:bg-white rounded-t-[2px] transition-colors duration-300" style={{ height: '95%' }}></div>
+  <div className="w-full h-10 sm:h-12 mt-3 flex items-end justify-between gap-1 opacity-90">
+    <div className="w-full bg-slate-200 dark:bg-gradient-to-b dark:from-[#3F3F46]/65 dark:to-transparent rounded-t-[2px] transition-colors duration-300" style={{ height: '35%' }}></div>
+    <div className="w-full bg-slate-200 dark:bg-gradient-to-b dark:from-[#52525B]/70 dark:to-transparent rounded-t-[2px] transition-colors duration-300" style={{ height: '55%' }}></div>
+    <div className="w-full bg-slate-300 dark:bg-gradient-to-b dark:from-[#52525B]/75 dark:to-transparent rounded-t-[2px] transition-colors duration-300" style={{ height: '40%' }}></div>
+    <div className="w-full bg-slate-300 dark:bg-gradient-to-b dark:from-[#71717A]/80 dark:to-transparent rounded-t-[2px] transition-colors duration-300" style={{ height: '70%' }}></div>
+    <div className="w-full bg-slate-400 dark:bg-gradient-to-b dark:from-[#A1A1AA]/80 dark:to-transparent rounded-t-[2px] transition-colors duration-300" style={{ height: '60%' }}></div>
+    <div className="w-full bg-slate-500 dark:bg-gradient-to-b dark:from-[#D4D4D8]/85 dark:to-[#D4D4D8]/10 rounded-t-[2px] transition-colors duration-300" style={{ height: '85%' }}></div>
+    <div className="w-full bg-slate-900 dark:bg-gradient-to-b dark:from-white dark:via-white/45 dark:to-white/5 dark:border-t dark:border-white rounded-t-[2px] transition-colors duration-300" style={{ height: '95%' }}></div>
   </div>
 );
 
@@ -6283,35 +6306,47 @@ export default function App() {
                           x: (idx / Math.max(1, pts.length - 1)) * w,
                           y: h - padY - ((v - minV) / range) * (h - padY * 2)
                         }));
-                        const lineD = coords.reduce((acc, p, idx) => acc + `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)} `, '');
-                        const areaD = `${lineD}L ${w} ${h} L 0 ${h} Z`;
+                        const lineD = buildSmoothCurvePath(coords);
+                        const areaD = `${lineD} L ${w} ${h} L 0 ${h} Z`;
                         const lastPt = coords[coords.length - 1];
                         return (
                           <div className="w-full h-12 sm:h-14 mt-3.5">
                             <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
                               <defs>
                                 <linearGradient id="heroSilverGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="0%" stopColor={isDark ? "#E4E4E7" : "#0F172A"} stopOpacity="0.16" />
-                                  <stop offset="100%" stopColor={isDark ? "#E4E4E7" : "#0F172A"} stopOpacity="0.0" />
+                                  <stop offset="0%" stopColor={isDark ? "#FFFFFF" : "#0F172A"} stopOpacity={isDark ? "0.18" : "0.12"} />
+                                  <stop offset="55%" stopColor={isDark ? "#E4E4E7" : "#0F172A"} stopOpacity={isDark ? "0.035" : "0.02"} />
+                                  <stop offset="100%" stopColor={isDark ? "#000000" : "#0F172A"} stopOpacity="0.0" />
                                 </linearGradient>
+                                <filter id="heroLineGlow" x="-20%" y="-80%" width="140%" height="260%">
+                                  <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="blur" />
+                                  <feComponentTransfer in="blur" result="softBlur">
+                                    <feFuncA type="linear" slope="0.52" />
+                                  </feComponentTransfer>
+                                  <feMerge>
+                                    <feMergeNode in="softBlur" />
+                                    <feMergeNode in="SourceGraphic" />
+                                  </feMerge>
+                                </filter>
                               </defs>
                               <path d={areaD} fill="url(#heroSilverGrad)" />
                               <path
                                 d={lineD}
                                 fill="none"
-                                stroke={isDark ? "#E4E4E7" : "#1E293B"}
-                                strokeWidth="1.75"
+                                stroke={isDark ? "#FFFFFF" : "#1E293B"}
+                                strokeWidth="1.85"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
+                                filter={isDark ? "url(#heroLineGlow)" : undefined}
                               />
                               {lastPt && (
                                 <circle
                                   cx={lastPt.x}
                                   cy={lastPt.y}
-                                  r="3.2"
+                                  r="3"
                                   fill={isDark ? "#FFFFFF" : "#0F172A"}
-                                  stroke={isDark ? "rgba(255,255,255,0.35)" : "rgba(15,23,42,0.25)"}
-                                  strokeWidth="4"
+                                  stroke={isDark ? "rgba(255,255,255,0.28)" : "rgba(15,23,42,0.2)"}
+                                  strokeWidth="3.5"
                                 />
                               )}
                             </svg>
@@ -6522,7 +6557,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.interestPayments > 0
-                                          ? (isDark ? "bg-emerald-400/85" : "bg-emerald-600")
+                                          ? (isDark ? "bg-gradient-to-b from-emerald-400 via-emerald-400/45 to-emerald-400/5 border-t border-emerald-200/80" : "bg-emerald-600")
                                           : isDark ? "bg-[#27272A]" : "bg-slate-200"
                                       )}
                                       style={{ height: `${interestHeight}%` }}
@@ -6531,7 +6566,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.capitalPayments > 0
-                                          ? isDark ? "bg-[#D4D4D8]" : "bg-slate-800"
+                                          ? (isDark ? "bg-gradient-to-b from-white via-[#D4D4D8]/45 to-white/5 border-t border-white/90" : "bg-slate-800")
                                           : isDark ? "bg-[#27272A]" : "bg-slate-200"
                                       )}
                                       style={{ height: `${capitalHeight}%` }}
@@ -7998,17 +8033,13 @@ export default function App() {
                                         const receivedPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalReceived) }));
                                         const lentPoints = monthlyPerformanceHistory.map((d, index) => ({ x: getX(index), y: getY(d.totalLent) }));
                                         
-                                        const receivedLinePath = receivedPoints.length > 0
-                                          ? receivedPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
-                                          : '';
+                                        const receivedLinePath = buildSmoothCurvePath(receivedPoints);
                                           
                                         const receivedAreaPath = receivedPoints.length > 0
                                           ? `${receivedLinePath} L ${receivedPoints[receivedPoints.length - 1].x} ${paddingY + chartHeight} L ${receivedPoints[0].x} ${paddingY + chartHeight} Z`
                                           : '';
                                           
-                                        const lentLinePath = lentPoints.length > 0
-                                          ? lentPoints.reduce((acc, p, index) => acc + `${index === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '')
-                                          : '';
+                                        const lentLinePath = buildSmoothCurvePath(lentPoints);
 
                                         const ticks = [scaleLimit, scaleLimit * 0.66, scaleLimit * 0.33, 0];
 
@@ -8017,9 +8048,30 @@ export default function App() {
                                             <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto" style={{ overflow: 'visible' }}>
                                               <defs>
                                                 <linearGradient id="chart-received-gradient" x1="0" y1="0" x2="0" y2="1">
-                                                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
-                                                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                                                  <stop offset="0%" stopColor="#10b981" stopOpacity={isDark ? "0.2" : "0.16"} />
+                                                  <stop offset="58%" stopColor="#10b981" stopOpacity={isDark ? "0.04" : "0.03"} />
+                                                  <stop offset="100%" stopColor={isDark ? "#000000" : "#10b981"} stopOpacity="0.0" />
                                                 </linearGradient>
+                                                <filter id="perfLineGlowEmerald" x="-15%" y="-80%" width="130%" height="260%">
+                                                  <feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur" />
+                                                  <feComponentTransfer in="blur" result="softBlur">
+                                                    <feFuncA type="linear" slope="0.5" />
+                                                  </feComponentTransfer>
+                                                  <feMerge>
+                                                    <feMergeNode in="softBlur" />
+                                                    <feMergeNode in="SourceGraphic" />
+                                                  </feMerge>
+                                                </filter>
+                                                <filter id="perfLineGlowSilver" x="-15%" y="-80%" width="130%" height="260%">
+                                                  <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur" />
+                                                  <feComponentTransfer in="blur" result="softBlur">
+                                                    <feFuncA type="linear" slope="0.34" />
+                                                  </feComponentTransfer>
+                                                  <feMerge>
+                                                    <feMergeNode in="softBlur" />
+                                                    <feMergeNode in="SourceGraphic" />
+                                                  </feMerge>
+                                                </filter>
                                               </defs>
                                               
                                               {/* Horizontal Gridlines */}
@@ -8085,10 +8137,11 @@ export default function App() {
                                                   <path 
                                                     d={receivedLinePath} 
                                                     fill="none" 
-                                                    stroke="#10b981" 
-                                                    strokeWidth="2" 
+                                                    stroke={isDark ? "#34d399" : "#10b981"}
+                                                    strokeWidth="2.1" 
                                                     strokeLinecap="round" 
-                                                    strokeLinejoin="round" 
+                                                    strokeLinejoin="round"
+                                                    filter={isDark ? "url(#perfLineGlowEmerald)" : undefined}
                                                   />
                                                 </>
                                               )}
@@ -8098,12 +8151,13 @@ export default function App() {
                                                 <path 
                                                   d={lentLinePath} 
                                                   fill="none" 
-                                                  stroke={isDark ? '#e4e4e7' : '#334155'}
-                                                  strokeOpacity={isDark ? '0.75' : '0.8'}
-                                                  strokeWidth="1.5" 
+                                                  stroke={isDark ? '#f4f4f5' : '#334155'}
+                                                  strokeOpacity={isDark ? '0.85' : '0.8'}
+                                                  strokeWidth="1.6" 
                                                   strokeDasharray="4 3" 
                                                   strokeLinecap="round" 
-                                                  strokeLinejoin="round" 
+                                                  strokeLinejoin="round"
+                                                  filter={isDark ? "url(#perfLineGlowSilver)" : undefined}
                                                 />
                                               )}
                                               
@@ -8121,8 +8175,8 @@ export default function App() {
                                                         cx={lx} 
                                                         cy={ly} 
                                                         r="3" 
-                                                        fill={isDark ? '#e4e4e7' : '#334155'} 
-                                                        stroke={isDark ? '#090A0D' : '#ffffff'} 
+                                                        fill={isDark ? '#f4f4f5' : '#334155'} 
+                                                        stroke={isDark ? '#000000' : '#ffffff'} 
                                                         strokeWidth="1.2" 
                                                       />
                                                     )}
@@ -8130,9 +8184,9 @@ export default function App() {
                                                     <circle 
                                                       cx={rx} 
                                                       cy={ry} 
-                                                      r="4" 
-                                                      fill="#10b981" 
-                                                      stroke={isDark ? '#090A0D' : '#ffffff'} 
+                                                      r="3.8" 
+                                                      fill={isDark ? '#34d399' : '#10b981'} 
+                                                      stroke={isDark ? '#000000' : '#ffffff'} 
                                                       strokeWidth="1.5" 
                                                     />
                                                     
