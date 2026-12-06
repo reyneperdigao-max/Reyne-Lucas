@@ -11035,8 +11035,8 @@ export default function App() {
                 <div className="flex items-center gap-3.5 min-w-0">
                   <NexusLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
                   <div className="min-w-0">
-                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
-                      {userProfile?.displayName || 'Nexus Private'}
+                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 uppercase">
+                      NEXUS PRIVATE
                     </h1>
                     <p className="text-[11px] font-medium text-slate-500">
                       Extrato e Comprovante de Contrato
@@ -11303,7 +11303,7 @@ export default function App() {
                   Autenticação: {contractAuthCode}
                 </span>
                 <span className="font-medium text-slate-600 shrink-0">
-                  {userProfile?.displayName || 'Nexus Private'}
+                  NEXUS PRIVATE
                 </span>
               </div>
             </div>
@@ -12005,8 +12005,8 @@ export default function App() {
                   <div className="flex items-center gap-3.5 min-w-0">
                     <NexusLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
                     <div className="min-w-0">
-                      <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
-                        {userProfile?.displayName || 'Nexus Private'}
+                      <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 uppercase">
+                        NEXUS PRIVATE
                       </h1>
                       <p className="text-[11px] font-medium text-slate-500">
                         {isTransferReceipt ? 'Comprovante de Transferência de Empréstimo' : 'Comprovante de Recebimento'}
@@ -12060,6 +12060,12 @@ export default function App() {
                           {transferPreviousOwner}
                         </span>
                       </div>
+                      <div className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <span className="text-[13px] text-slate-500">Responsável</span>
+                        <span className="text-[13px] font-semibold text-slate-900 sm:text-right break-words">
+                          {userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'NEXUS PRIVATE'}
+                        </span>
+                      </div>
                       <div className="px-4 py-2.5 flex items-center justify-between gap-4">
                         <span className="text-[13px] text-slate-500">Capital Consolidado</span>
                         <span className="text-[13px] font-semibold text-slate-900 tabular-nums">
@@ -12109,6 +12115,12 @@ export default function App() {
                           {viewingReceipt?.clientName || 'Cliente'}
                         </span>
                       </div>
+                      <div className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <span className="text-[13px] text-slate-500">Recebedor</span>
+                        <span className="text-[13px] font-semibold text-slate-900 sm:text-right break-words">
+                          {userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'NEXUS PRIVATE'}
+                        </span>
+                      </div>
                       <div className="px-4 py-2.5 flex items-center justify-between gap-4">
                         <span className="text-[13px] text-slate-500">Data e Hora</span>
                         <span className="text-[13px] font-medium text-slate-800 tabular-nums">
@@ -12150,7 +12162,7 @@ export default function App() {
                     Autenticação: {receiptAuthCode}
                   </span>
                   <span className="font-medium text-slate-600 shrink-0">
-                    {userProfile?.displayName || 'Nexus Private'}
+                    NEXUS PRIVATE
                   </span>
                 </div>
               </div>
@@ -12275,8 +12287,8 @@ export default function App() {
                 <div className="flex items-center gap-3.5 min-w-0">
                   <NexusLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
                   <div className="min-w-0">
-                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
-                      {userProfile?.displayName || 'Nexus Private'}
+                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 uppercase">
+                      NEXUS PRIVATE
                     </h1>
                     <p className="text-[11px] font-medium text-slate-500">
                       Comprovante de Agendamento
@@ -12314,6 +12326,12 @@ export default function App() {
                       {viewingScheduleReceipt?.clientName || 'Cliente'}
                     </span>
                   </div>
+                  <div className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <span className="text-[13px] text-slate-500">Responsável</span>
+                    <span className="text-[13px] font-semibold text-slate-900 sm:text-right break-words">
+                      {userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'NEXUS PRIVATE'}
+                    </span>
+                  </div>
                   <div className="px-4 py-2.5 flex items-center justify-between gap-4">
                     <span className="text-[13px] text-slate-500">Data para Liberação</span>
                     <span className="text-[13px] font-semibold text-slate-900 tabular-nums">
@@ -12342,7 +12360,7 @@ export default function App() {
                   Controle: {scheduleAuthCode}
                 </span>
                 <span className="font-medium text-slate-600 shrink-0">
-                  {userProfile?.displayName || 'Nexus Private'}
+                  NEXUS PRIVATE
                 </span>
               </div>
             </div>
