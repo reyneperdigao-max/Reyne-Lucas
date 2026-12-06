@@ -1104,24 +1104,61 @@ export default function App() {
     const contentW = pageW - marginX * 2;
     const monthLabel = ptBrMonths[reportMonth] || 'Mes';
     const isAudited = monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear);
-    const companyName = (userProfile?.displayName || 'Nexus Private').trim();
+    const holderName = (userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Usuário').trim();
     const emissionDate = safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy');
     const formatBRL = (val: number) =>
       `R$ ${(Number(val) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-    // Header
+    // Page background
     pdf.setFillColor(255, 255, 255);
     pdf.rect(0, 0, pageW, 297, 'F');
 
+    // Vector NexusLogo in Header
+    const drawHexagon = (cx: number, cy: number, r: number, mode: 'FD' | 'S') => {
+      const angles = [-90, -30, 30, 90, 150, 210];
+      angles.forEach((deg, idx) => {
+        const rad = (deg * Math.PI) / 180;
+        const px = cx + r * Math.cos(rad);
+        const py = cy + r * Math.sin(rad);
+        if (idx === 0) pdf.moveTo(px, py);
+        else pdf.lineTo(px, py);
+      });
+      pdf.close();
+      if (mode === 'FD') pdf.fillStroke();
+      else pdf.stroke();
+    };
+
+    const logoCx = marginX + 6.5;
+    const logoCy = 19.5;
+    pdf.setFillColor(2, 2, 3);
+    pdf.setDrawColor(62, 65, 73);
+    pdf.setLineWidth(0.25);
+    drawHexagon(logoCx, logoCy, 6.8, 'FD');
+
+    pdf.setDrawColor(215, 220, 228);
+    pdf.setLineWidth(0.45);
+    drawHexagon(logoCx, logoCy, 6.1, 'S');
+
+    pdf.setDrawColor(45, 48, 56);
+    pdf.setLineWidth(0.2);
+    drawHexagon(logoCx, logoCy, 5.0, 'S');
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(244, 245, 247);
+    pdf.text('NP', logoCx, logoCy + 1.0, { align: 'center' });
+
+    // System Title & Subtitle
+    const headerTextX = marginX + 16;
     pdf.setTextColor(15, 23, 42);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(17);
-    pdf.text(companyName, marginX, 20);
+    pdf.text('NEXUS PRIVATE', headerTextX, 19);
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('Relatório Mensal de Performance Financeira', marginX, 26);
+    pdf.text('Relatório Mensal de Performance Financeira', headerTextX, 24.8);
 
     // Right competence badge
     pdf.setDrawColor(203, 213, 225);
@@ -1139,7 +1176,20 @@ export default function App() {
     // Divider
     pdf.setDrawColor(226, 232, 240);
     pdf.setLineWidth(0.3);
-    pdf.line(marginX, 32, pageW - marginX, 32);
+    pdf.line(marginX, 31.5, pageW - marginX, 31.5);
+
+    // Titular da Carteira identification bar
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setFillColor(248, 250, 252);
+    pdf.roundedRect(marginX, 35, contentW, 9, 2, 2, 'FD');
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('Titular da Carteira', marginX + 4, 40.7);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(holderName, pageW - marginX - 4, 40.7, { align: 'right' });
 
     // Concise summary
     pdf.setFont('helvetica', 'normal');
@@ -1148,7 +1198,7 @@ export default function App() {
     pdf.text(
       `Consolidado de ${monthLabel} de ${reportYear}: ${monthlyReportStats.loanCount} operacao(oes) liberada(s) e ${monthlyReportStats.paymentCount} recebimento(s) registrado(s).`,
       marginX,
-      39
+      50.5
     );
 
     // Primary 5 KPI cards (3 on top row, 2 on bottom row)
@@ -1184,7 +1234,7 @@ export default function App() {
 
     const gap = 3;
     const col3W = (contentW - gap * 2) / 3;
-    const row1Y = 45;
+    const row1Y = 55.5;
     const cardH = 23.5;
 
     drawKpiCard(
@@ -4722,6 +4772,10 @@ export default function App() {
     const today = startOfDay(new Date());
     const nextWeek = addDays(today, 7);
 
+    const nowRef = new Date();
+    const currentMonthKey = nowRef.getMonth();
+    const currentYearKey = nowRef.getFullYear();
+
     let overdueCount = 0;
     let dueTodayCount = 0;
     let onTimeCount = 0;
@@ -4729,14 +4783,39 @@ export default function App() {
     let next7DaysInterest = 0;
     let next7DaysCount = 0;
     let projectedMonthlyInterest = 0;
+    let currentMonthDueInterest = 0;
 
     activeLoans.forEach((loan) => {
       const rate = loan.interestRate || 0;
-      projectedMonthlyInterest += (loan.capital || 0) * rate;
+      const contractInterest = (loan.capital || 0) * rate;
+      projectedMonthlyInterest += contractInterest;
 
       const overdue = loan.status === 'Atrasado' || isOverdue(loan);
       const dueD = toDate(loan.dueDate);
       const dueDay = dueD ? startOfDay(dueD) : null;
+
+      let dueYear: number | null = null;
+      let dueMonth: number | null = null;
+      if (typeof loan.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(loan.dueDate.trim())) {
+        const [yStr, mStr] = loan.dueDate.trim().split('-');
+        dueYear = parseInt(yStr, 10);
+        dueMonth = parseInt(mStr, 10) - 1;
+      } else if (dueD && !isNaN(dueD.getTime())) {
+        dueYear = dueD.getFullYear();
+        dueMonth = dueD.getMonth();
+      }
+
+      // Include all active contracts maturing in the current month/year AND overdue contracts whose recurring cycle falls in the current month (exclude future months)
+      const isDueInOrBeforeCurrentMonth =
+        dueYear !== null &&
+        dueMonth !== null &&
+        !isNaN(dueYear) &&
+        !isNaN(dueMonth) &&
+        (dueYear < currentYearKey || (dueYear === currentYearKey && dueMonth <= currentMonthKey));
+
+      if (isDueInOrBeforeCurrentMonth) {
+        currentMonthDueInterest += Math.max(0, Math.round(contractInterest * 100) / 100);
+      }
 
       if (overdue) {
         overdueCount += 1;
@@ -4750,23 +4829,46 @@ export default function App() {
         next7DaysCount += 1;
         const remaining = Math.max(0, (loan.totalBruto || 0) - (loan.capitalPago || 0));
         next7DaysTotal += remaining;
-        next7DaysInterest += (loan.capital || 0) * rate;
+        next7DaysInterest += contractInterest;
       }
     });
 
     const totalActive = activeLoans.length;
     const riskPct = totalActive > 0 ? (overdueCount / totalActive) * 100 : 0;
 
-    // Monthly interest goal vs current realized interest in active cycle
-    const currentMonthKey = new Date().getMonth();
-    const currentYearKey = new Date().getFullYear();
-    const currentMonthEntry = monthlyPerformanceHistory.find(
-      m => m.m === currentMonthKey && m.y === currentYearKey
+    // Monthly interest goal: sum of interest from contracts due/overdue in the current month + interest already realized in the current month
+    const currentMonthClosure = monthlyClosures.find(
+      c => c.month === currentMonthKey && c.year === currentYearKey
     );
-    const currentMonthInterestRealized = currentMonthEntry
-      ? currentMonthEntry.interestPayments
-      : stats.jurosRealizados;
-    const interestTarget = Math.max(projectedMonthlyInterest, currentMonthInterestRealized, 0);
+    const currentMonthInterestRealized = currentMonthClosure?.stats
+      ? (currentMonthClosure.stats.interestPayments || 0)
+      : Math.round(
+          actions
+            .filter(a => {
+              if (a.type !== 'payment_received' && a.type !== 'loan_renewed') return false;
+              const d = toDate(a.date);
+              return Boolean(d && d.getMonth() === currentMonthKey && d.getFullYear() === currentYearKey);
+            })
+            .reduce((acc, curr) => {
+              if (curr.interestAmount !== undefined && curr.interestAmount > 0) {
+                return acc + curr.interestAmount;
+              }
+              const desc = (curr.description || '').toLowerCase();
+              if (desc.includes('juros') || desc.includes('renovação') || desc.includes('renovacao')) {
+                const jurMatch = desc.match(/juros:\s*r\$\s*([\d.,]+)/i);
+                if (jurMatch) {
+                  return acc + parseLocaleNumber(jurMatch[1]);
+                }
+                return acc + (curr.amount || 0);
+              }
+              return acc;
+            }, 0) * 100
+        ) / 100;
+
+    const interestTarget = Math.max(
+      0,
+      Math.round((currentMonthDueInterest + currentMonthInterestRealized) * 100) / 100
+    );
     const interestGoalPct = interestTarget > 0
       ? Math.min(100, Math.round((currentMonthInterestRealized / interestTarget) * 1000) / 10)
       : 0;
@@ -4795,11 +4897,11 @@ export default function App() {
       next7DaysInterest: Math.round(next7DaysInterest * 100) / 100,
       next7DaysCount,
       currentMonthInterestRealized: Math.round(currentMonthInterestRealized * 100) / 100,
-      interestTarget: Math.round(interestTarget * 100) / 100,
+      interestTarget,
       interestGoalPct,
       heroSparkline,
     };
-  }, [loans, monthlyPerformanceHistory, stats.capitalLiberado, stats.jurosRealizados]);
+  }, [loans, actions, monthlyClosures, monthlyPerformanceHistory, stats.capitalLiberado, lastCheckDate]);
 
 
   const notifications = useMemo(() => {
@@ -5562,12 +5664,12 @@ export default function App() {
       <aside className={cn(
         "hidden lg:flex flex-col shrink-0 sticky top-0 h-dvh border-r transition-all duration-300 z-50 overflow-hidden",
         isSidebarCollapsed ? "w-20" : "w-60",
-        isDark ? "bg-[#060709] border-white/[0.07]" : "bg-white border-slate-200/80"
+        isDark ? "bg-black border-[#27272A]" : "bg-white border-slate-200/80"
       )}>
         <div className={cn("px-6 pt-8 pb-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "px-5 pt-8 pb-5 justify-center" : "")}>
           <div className="p-0.5 rounded-2xl shrink-0">
             {userProfile?.profilePicture ? (
-              <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-white/25 shadow-md" alt="Logo" />
+              <img src={userProfile.profilePicture} className="w-10 h-10 rounded-xl object-cover border border-[#3F3F46]" alt="Logo" />
             ) : (
               <NexusLogo className="w-10 h-10" />
             )}
@@ -5578,7 +5680,7 @@ export default function App() {
                 "text-lg font-bold tracking-[0.04em] leading-none transition-colors",
                 isDark ? "text-white" : "text-slate-900"
               )}>Nexus</h1>
-              <span className="text-[10px] uppercase tracking-[0.28em] text-brand-primary font-bold opacity-85">Private</span>
+              <span className="text-[10px] uppercase tracking-[0.28em] text-[#D4D4D8] font-bold">Private</span>
             </div>
           )}
         </div>
@@ -5599,8 +5701,8 @@ export default function App() {
                   "w-full flex items-center transition-all duration-200 group relative overflow-hidden",
                   isSidebarCollapsed ? "justify-center p-3.5 rounded-xl" : "gap-3.5 px-4 py-3 rounded-xl",
                   isActive 
-                    ? "bg-brand-primary text-black font-bold border border-brand-primary shadow-[0_8px_22px_-6px_rgba(255,255,255,0.28)]" 
-                    : cn("text-slate-400", isDark ? "hover:text-white hover:bg-white/[0.04]" : "hover:text-slate-900 hover:bg-slate-100")
+                    ? (isDark ? "bg-white text-black font-bold border border-white" : "bg-slate-900 text-white font-bold border border-slate-900")
+                    : cn("text-zinc-400", isDark ? "hover:text-white hover:bg-white/[0.04]" : "hover:text-slate-900 hover:bg-slate-100")
                 )}
                 title={isSidebarCollapsed ? item.label : ""}
               >
@@ -5637,7 +5739,7 @@ export default function App() {
           <div className={cn(
             "border transition-colors overflow-hidden",
             isSidebarCollapsed ? "p-2 rounded-xl" : "p-3.5 rounded-2xl",
-            isDark ? "bg-white/[0.025] border-white/[0.07]" : "bg-slate-50 border-slate-200/80"
+            isDark ? "bg-black border-[#27272A]" : "bg-slate-50 border-slate-200/80"
           )}>
             <div className={cn("flex items-center mb-3", isSidebarCollapsed ? "justify-center mb-0" : "gap-3")}>
               <div className="w-9 h-9 rounded-xl bg-brand-primary/10 border border-white/[0.08] flex items-center justify-center overflow-hidden shrink-0">
@@ -5778,9 +5880,9 @@ export default function App() {
         {/* Header */}
         <header className={cn(
           "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.75rem,calc(env(safe-area-inset-top)+1.15rem))] pb-2 lg:pt-0 lg:pb-0",
-          isDark ? "bg-black/80 border-white/[0.08]" : "bg-white/85 border-slate-200"
+          isDark ? "bg-black/95 border-[#27272A]" : "bg-white/85 border-slate-200"
         )}>
-          <div className="w-full px-4 sm:px-7 h-[54px] sm:h-20 flex items-center justify-between gap-2.5">
+          <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[54px] sm:h-20 flex items-center justify-between gap-2.5">
             {/* Mobile Sidebar Toggle & Live Clock */}
             <div className="flex lg:hidden items-center gap-3 min-w-0">
               <button 
@@ -5864,10 +5966,11 @@ export default function App() {
         </div>
       </header>
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-10 space-y-3 sm:space-y-8 relative z-10">
+      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-8 relative z-10">
+        <div className="w-full max-w-7xl mx-auto space-y-3 sm:space-y-6">
         {/* Error Alert */}
         {error && (
-          <div className="bg-brand-danger/10 border border-brand-danger/20 text-brand-danger p-5 rounded-[24px] flex items-center justify-between">
+          <div className="bg-brand-danger/10 border border-brand-danger/25 text-brand-danger p-4 sm:p-5 rounded-2xl flex items-center justify-between">
             <div className="flex items-center gap-3">
               <AlertCircle className="w-5 h-5" />
               <span className="font-bold tracking-tight">{error}</span>
@@ -5880,7 +5983,7 @@ export default function App() {
 
         {/* Success Alert */}
         {addSuccess && (
-          <div className="bg-brand-success/10 border border-brand-success/20 text-brand-success p-5 rounded-[24px] flex items-center justify-between animate-in fade-in zoom-in duration-300">
+          <div className="bg-brand-success/10 border border-brand-success/25 text-brand-success p-4 sm:p-5 rounded-2xl flex items-center justify-between animate-in fade-in zoom-in duration-300">
             <div className="flex items-center gap-3">
               <CheckCircle2 className="w-5 h-5" />
               <span className="font-bold tracking-tight">{addSuccess}</span>
@@ -6063,50 +6166,77 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full p-0 sm:py-6 space-y-3.5 sm:space-y-6 pb-2 sm:pb-0"
+                className="w-full p-0 sm:py-2 space-y-4 sm:space-y-6 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex items-end justify-between gap-3 pt-0.5 mb-1 sm:mb-2">
-                  <div className="space-y-1">
-                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                <div className="flex items-center justify-between gap-4 pt-0.5 mb-1">
+                  <div className="space-y-1 min-w-0">
+                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors truncate", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
                         const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
                       })()}
                     </h2>
                     <p className={cn(
-                      "text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.2em] leading-none",
-                      isDark ? "text-zinc-400" : "text-slate-600"
+                      "text-[11px] font-semibold uppercase tracking-[0.18em] leading-none",
+                      isDark ? "text-[#D4D4D8]" : "text-slate-600"
                     )}>
                       Gerencie seus Empréstimos
                     </p>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLoanId(null);
+                      setNewLoan({
+                        clientName: '',
+                        clientPhone: '',
+                        clientAddress: '',
+                        clientCpf: '',
+                        clientEmail: '',
+                        capital: '',
+                        interestRate: '',
+                        date: format(new Date(), 'yyyy-MM-dd'),
+                        dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
+                        status: 'Pendente'
+                      });
+                      setIsAdding(true);
+                    }}
+                    className={cn(
+                      "hidden lg:inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]",
+                      isDark ? "bg-white hover:bg-[#E4E4E7] text-black" : "bg-slate-900 hover:bg-slate-800 text-white"
+                    )}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Novo Empréstimo</span>
+                  </button>
                 </div>
 
                 {/* Primary Bento Row: Hero Capital Liberado + Secondary KPIs */}
-                <div className="w-full grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-5">
+                <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
                   {/* HERO CARD: CAPITAL LIBERADO */}
                   <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.35 }}
                     className={cn(
-                      "xl:col-span-7 p-4 sm:p-6 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden flex flex-col justify-between",
+                      "lg:col-span-7 p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden flex flex-col justify-between",
                       isDark
-                        ? "bg-gradient-to-br from-[#171A21] via-[#0B0D12] to-[#050608] border-white/[0.18] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.16),0_24px_60px_-24px_rgba(0,0,0,0.95)]"
-                        : "bg-gradient-to-br from-white via-slate-50 to-slate-100 border-slate-300 shadow-[0_14px_40px_-16px_rgba(15,23,42,0.12)]"
+                        ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                        : "bg-white border-slate-300 shadow-sm"
                     )}
                   >
                     <div className="flex items-start justify-between gap-3 relative z-10">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className={cn(
                           "w-10 h-10 sm:w-11 sm:h-11 rounded-xl border flex items-center justify-center shrink-0",
-                          isDark ? "bg-white/[0.06] border-white/[0.15] text-white" : "bg-slate-900 border-slate-900 text-white"
+                          isDark ? "bg-white/[0.04] border-[#3F3F46] text-white" : "bg-slate-900 border-slate-900 text-white"
                         )}>
                           <DollarSign className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block", isDark ? "text-slate-400" : "text-slate-500")}>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                             Portfólio Privado
                           </span>
                           <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6116,10 +6246,10 @@ export default function App() {
                       </div>
 
                       <div className="text-right shrink-0">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em] block", isDark ? "text-slate-400" : "text-slate-500")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em] block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           Ativos
                         </span>
-                        <span className={cn("text-xs sm:text-sm font-bold tabular-nums", isDark ? "text-slate-200" : "text-slate-800")}>
+                        <span className={cn("text-xs sm:text-sm font-bold tabular-nums", isDark ? "text-white" : "text-slate-800")}>
                           {loading ? '••' : `${portfolioInsights.totalActive} contratos`}
                         </span>
                       </div>
@@ -6158,15 +6288,15 @@ export default function App() {
                             <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
                               <defs>
                                 <linearGradient id="heroSilverGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="0%" stopColor={isDark ? "#F5F5F7" : "#0F172A"} stopOpacity="0.22" />
-                                  <stop offset="100%" stopColor={isDark ? "#F5F5F7" : "#0F172A"} stopOpacity="0.0" />
+                                  <stop offset="0%" stopColor={isDark ? "#E4E4E7" : "#0F172A"} stopOpacity="0.16" />
+                                  <stop offset="100%" stopColor={isDark ? "#E4E4E7" : "#0F172A"} stopOpacity="0.0" />
                                 </linearGradient>
                               </defs>
                               <path d={areaD} fill="url(#heroSilverGrad)" />
                               <path
                                 d={lineD}
                                 fill="none"
-                                stroke={isDark ? "#E5E7EB" : "#1E293B"}
+                                stroke={isDark ? "#E4E4E7" : "#1E293B"}
                                 strokeWidth="1.75"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
@@ -6189,18 +6319,18 @@ export default function App() {
 
                     <div className={cn(
                       "pt-3 border-t flex items-center justify-between gap-4 relative z-10 text-xs",
-                      isDark ? "border-white/[0.08]" : "border-slate-200"
+                      isDark ? "border-[#27272A]" : "border-slate-200"
                     )}>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           Juros Projetados / Ciclo
                         </span>
-                        <span className={cn("font-bold tabular-nums", isDark ? "text-slate-100" : "text-slate-900")}>
+                        <span className={cn("font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                           {privacyMode ? "R$ •••••" : formatCurrency(portfolioInsights.projectedMonthlyInterest)}
                         </span>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           Inadimplência
                         </span>
                         <span className={cn("font-bold tabular-nums", portfolioInsights.riskPct > 0 ? "text-red-400" : "text-emerald-400")}>
@@ -6211,7 +6341,7 @@ export default function App() {
                   </motion.div>
 
                   {/* SECONDARY 2x2 KPI GRID */}
-                  <div className="xl:col-span-5 grid grid-cols-2 gap-3 sm:gap-4">
+                  <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4">
                     <StatCard 
                       title="Capital Recebido" 
                       value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalRecebido)} 
@@ -6286,17 +6416,17 @@ export default function App() {
                 </div>
 
                 {/* Analytical & Strategic Row: Monthly Evolution Chart + 7-Day Receivables Forecast & Goal */}
-                <div className="w-full grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-6">
+                <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
                   {/* MONTHLY EVOLUTION CHART (JUROS REALIZADOS VS CAPITAL RECEBIDO) */}
                   <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.35, delay: 0.04 }}
                     className={cn(
-                      "xl:col-span-7 p-4 sm:p-6 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 flex flex-col justify-between",
+                      "lg:col-span-7 p-4 sm:p-6 rounded-2xl border transition-colors duration-200 flex flex-col justify-between",
                       isDark
-                        ? "bg-gradient-to-b from-[#111318] to-[#08090C] border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
-                        : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
+                        ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                        : "bg-white border-slate-200/80 shadow-sm"
                     )}
                   >
                     {(() => {
@@ -6317,7 +6447,7 @@ export default function App() {
                         <>
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
                             <div>
-                              <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                 Performance Financeira
                               </span>
                               <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6327,11 +6457,11 @@ export default function App() {
                             <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wider shrink-0">
                               <span className="inline-flex items-center gap-1.5">
                                 <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-emerald-400" : "bg-emerald-500")} />
-                                <span className={isDark ? "text-slate-300" : "text-slate-700"}>Juros</span>
+                                <span className={isDark ? "text-[#D4D4D8]" : "text-slate-700"}>Juros</span>
                               </span>
-                              <span className="inline-flex items-center gap-1.5 text-slate-300">
-                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-[#F5F5F7]" : "bg-slate-900")} />
-                                <span className={isDark ? "text-slate-300" : "text-slate-700"}>Capital</span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className={cn("w-2 h-2 rounded-xs inline-block", isDark ? "bg-white" : "bg-slate-900")} />
+                                <span className={isDark ? "text-[#D4D4D8]" : "text-slate-700"}>Capital</span>
                               </span>
                             </div>
                           </div>
@@ -6339,20 +6469,20 @@ export default function App() {
                           {/* Clean Touch/Hover Active Month Readout */}
                           <div className={cn(
                             "flex items-center justify-between gap-2 px-3 py-2 rounded-xl border mb-4 text-xs",
-                            isDark ? "bg-white/[0.03] border-white/[0.07]" : "bg-slate-50 border-slate-200/80"
+                            isDark ? "bg-black border-[#27272A]" : "bg-slate-50 border-slate-200/80"
                           )}>
                             <span className={cn("font-bold uppercase tracking-wider text-[11px]", isDark ? "text-white" : "text-slate-900")}>
                               {activeMonth.monthName}
                             </span>
                             <div className="flex items-center gap-3 sm:gap-5 min-w-0">
                               <span className="tabular-nums truncate">
-                                <span className="text-slate-400 mr-1">Juros:</span>
+                                <span className={cn("mr-1", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Juros:</span>
                                 <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.interestPayments)}
                                 </strong>
                               </span>
                               <span className="tabular-nums truncate">
-                                <span className="text-slate-400 mr-1">Capital:</span>
+                                <span className={cn("mr-1", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Capital:</span>
                                 <strong className={isDark ? "text-white" : "text-slate-900"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.capitalPayments)}
                                 </strong>
@@ -6378,9 +6508,9 @@ export default function App() {
                                   onClick={() => setSelectedPerfMonthIdx(idx)}
                                   onMouseEnter={() => setSelectedPerfMonthIdx(idx)}
                                   className={cn(
-                                    "h-full flex flex-col justify-end items-center gap-1.5 rounded-xl px-1 py-1.5 transition-colors focus:outline-none",
+                                    "h-full flex flex-col justify-end items-center gap-1.5 rounded-xl px-1 py-1.5 transition-colors focus:outline-none border border-transparent",
                                     isSelected
-                                      ? isDark ? "bg-white/[0.06]" : "bg-slate-100"
+                                      ? isDark ? "bg-white/[0.04] border-[#3F3F46]" : "bg-slate-100"
                                       : isDark ? "hover:bg-white/[0.03]" : "hover:bg-slate-50"
                                   )}
                                 >
@@ -6389,7 +6519,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.interestPayments > 0
-                                          ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                                          ? (isDark ? "bg-emerald-500/80" : "bg-emerald-600")
                                           : isDark ? "bg-white/10" : "bg-slate-200"
                                       )}
                                       style={{ height: `${interestHeight}%` }}
@@ -6398,7 +6528,7 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.capitalPayments > 0
-                                          ? isDark ? "bg-gradient-to-t from-zinc-400 to-white" : "bg-slate-800"
+                                          ? isDark ? "bg-[#D4D4D8]" : "bg-slate-800"
                                           : isDark ? "bg-white/10" : "bg-slate-200"
                                       )}
                                       style={{ height: `${capitalHeight}%` }}
@@ -6408,7 +6538,7 @@ export default function App() {
                                     "text-[10px] font-bold uppercase tracking-wider tabular-nums",
                                     isSelected
                                       ? isDark ? "text-white" : "text-slate-900"
-                                      : "text-slate-500"
+                                      : "text-zinc-500"
                                   )}>
                                     {item.monthName}
                                   </span>
@@ -6427,16 +6557,16 @@ export default function App() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.35, delay: 0.08 }}
                     className={cn(
-                      "xl:col-span-5 p-4 sm:p-6 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 flex flex-col justify-between gap-4",
+                      "lg:col-span-5 p-4 sm:p-6 rounded-2xl border transition-colors duration-200 flex flex-col justify-between gap-4",
                       isDark
-                        ? "bg-gradient-to-b from-[#111318] to-[#08090C] border-white/[0.09] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
-                        : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
+                        ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                        : "bg-white border-slate-200/80 shadow-sm"
                     )}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-3 mb-2">
                         <div>
-                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                             Visão Estratégica
                           </span>
                           <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6448,7 +6578,7 @@ export default function App() {
                           onClick={() => changeTab('Empréstimos')}
                           className={cn(
                             "w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors",
-                            isDark ? "bg-white/[0.04] border-white/[0.1] text-slate-200 hover:bg-white/[0.08]" : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
+                            isDark ? "bg-black border-[#3F3F46] text-white hover:border-[#71717A]" : "bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200"
                           )}
                           title="Abrir Empréstimos"
                         >
@@ -6460,7 +6590,7 @@ export default function App() {
                         <div className={cn("text-2xl sm:text-[28px] font-bold tracking-tight tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                           {privacyMode ? "R$ •••••••" : formatCurrency(portfolioInsights.next7DaysTotal)}
                         </div>
-                        <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-400 mt-1 tabular-nums">
+                        <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-1 tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           <span>{portfolioInsights.next7DaysCount} {portfolioInsights.next7DaysCount === 1 ? 'contrato' : 'contratos'} a vencer</span>
                           <span aria-hidden="true">·</span>
                           <span className="text-emerald-400 font-semibold">
@@ -6471,9 +6601,9 @@ export default function App() {
                     </div>
 
                     {/* Monthly Interest Goal Progress */}
-                    <div className={cn("pt-3.5 border-t space-y-2.5", isDark ? "border-white/[0.08]" : "border-slate-200")}>
+                    <div className={cn("pt-3.5 border-t space-y-2.5", isDark ? "border-[#27272A]" : "border-slate-200")}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em]", isDark ? "text-slate-300" : "text-slate-600")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em]", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>
                           Meta Mensal de Juros
                         </span>
                         <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
@@ -6481,39 +6611,39 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.07]" : "bg-slate-200")}>
+                      <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
                         <div
                           className={cn(
                             "h-full rounded-full transition-all duration-500",
-                            isDark ? "bg-gradient-to-r from-zinc-400 via-slate-200 to-white" : "bg-slate-900"
+                            isDark ? "bg-white" : "bg-slate-900"
                           )}
                           style={{ width: `${Math.max(portfolioInsights.interestGoalPct > 0 ? 4 : 0, portfolioInsights.interestGoalPct)}%` }}
                         />
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+                      <div className={cn("flex items-center justify-between gap-2 text-[11px] tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                         <span>
-                          Realizado: <strong className={isDark ? "text-slate-200" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.currentMonthInterestRealized)}</strong>
+                          Realizado: <strong className={isDark ? "text-white" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.currentMonthInterestRealized)}</strong>
                         </span>
                         <span>
-                          Alvo: <strong className={isDark ? "text-slate-200" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.interestTarget)}</strong>
+                          Alvo: <strong className={isDark ? "text-white" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.interestTarget)}</strong>
                         </span>
                       </div>
                     </div>
                   </motion.div>
                 </div>
 
-              <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-6 mb-4 sm:mb-8">
+              <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 items-stretch mb-4 sm:mb-6">
                 {/* CARD 1: VISÃO DE ATIVOS */}
                 <motion.div 
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35 }}
                   className={cn(
-                    "w-full p-4 sm:p-6 2xl:p-7 rounded-[20px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "w-full p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between", 
                     isDark
-                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-white/[0.18]"
-                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-slate-300"
+                      ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                      : "bg-white border-slate-200/80 shadow-sm hover:border-slate-300"
                   )}
                 >
                   <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
@@ -6615,69 +6745,71 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35, delay: 0.06 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group", 
+                    "p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between", 
                     isDark
-                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-red-500/35"
-                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-red-500/40"
+                      ? "bg-black border-[#3F3F46] hover:border-red-500/45"
+                      : "bg-white border-slate-200/80 shadow-sm hover:border-red-500/40"
                   )}
                 >
-                  <div className="absolute top-4 right-4 opacity-20 group-hover:opacity-40 transition-opacity">
+                  <div className="absolute top-4 right-4 opacity-25 group-hover:opacity-45 transition-opacity">
                     <AlertTriangle className="w-5 h-5 text-red-500" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
-                    <span className="text-[10px] font-semibold text-red-400 uppercase tracking-[0.18em] mb-1">Monitor de Risco</span>
-                    <h3 className="text-sm sm:text-base font-bold tracking-tight text-red-600 dark:text-red-400">
-                      Alerta de Atrasos
-                    </h3>
-                  </div>
+                  <div>
+                    <div className="relative z-10 flex flex-col mb-4 sm:mb-5">
+                      <span className="text-[10px] font-semibold text-red-400 uppercase tracking-[0.18em] mb-1">Monitor de Risco</span>
+                      <h3 className="text-sm sm:text-base font-bold tracking-tight text-red-600 dark:text-red-400">
+                        Alerta de Atrasos
+                      </h3>
+                    </div>
 
-                  <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
-                    {loading ? (
-                      Array.from({ length: 3 }).map((_, i) => (
-                        <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
-                          <div className="space-y-1.5 w-1/2">
-                            <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
-                            <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                    <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
+                      {loading ? (
+                        Array.from({ length: 3 }).map((_, i) => (
+                          <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
+                            <div className="space-y-1.5 w-1/2">
+                              <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
+                              <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                            </div>
+                            <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
                           </div>
-                          <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
-                        </div>
-                      ))
-                    ) : (
-                      <>
-                        {loans
-                          .filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l))
-                          .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-                          .slice(0, 3)
-                          .map(loan => (
-                            <button
-                              type="button"
-                              key={`overdue-dash-${loan.id}`}
-                              onClick={() => setViewingClientLoans(loan.clientName)}
-                              className={cn(
-                                "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
-                                isDark ? "bg-red-500/[0.03] border-white/[0.05] hover:bg-red-500/[0.07]" : "bg-red-50/40 border-red-100 hover:bg-red-50"
-                              )}
-                            >
-                              <div className="flex flex-col min-w-0 flex-1">
-                                <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
-                                <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
-                                  Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
-                                </span>
-                              </div>
-                              <span className="text-xs sm:text-sm font-bold text-red-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                            </button>
-                          ))}
-                        {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
-                          <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
-                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-                               <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-                             </div>
-                             <p className="text-xs font-medium text-emerald-400">Portfólio em conformidade</p>
-                          </div>
-                        )}
-                      </>
-                    )}
+                        ))
+                      ) : (
+                        <>
+                          {loans
+                            .filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l))
+                            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                            .slice(0, 3)
+                            .map(loan => (
+                              <button
+                                type="button"
+                                key={`overdue-dash-${loan.id}`}
+                                onClick={() => setViewingClientLoans(loan.clientName)}
+                                className={cn(
+                                  "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                  isDark ? "bg-red-500/[0.03] border-[#27272A] hover:border-red-500/35" : "bg-red-50/40 border-red-100 hover:bg-red-50"
+                                )}
+                              >
+                                <div className="flex flex-col min-w-0 flex-1">
+                                  <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
+                                  <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
+                                    Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
+                                  </span>
+                                </div>
+                                <span className="text-xs sm:text-sm font-bold text-red-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                              </button>
+                            ))}
+                          {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
+                            <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
+                               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
+                                 <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+                               </div>
+                               <p className="text-xs font-medium text-emerald-400">Portfólio em conformidade</p>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <OverdueSparkline />
@@ -6689,69 +6821,71 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35, delay: 0.12 }}
                   className={cn(
-                    "p-4 sm:p-6 2xl:p-7 rounded-[22px] sm:rounded-[28px] border transition-all duration-200 relative overflow-hidden group md:col-span-2 xl:col-span-1", 
+                    "p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group md:col-span-2 lg:col-span-1 flex flex-col justify-between", 
                     isDark
-                      ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)] hover:border-emerald-500/35"
-                      : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)] hover:border-emerald-500/40"
+                      ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                      : "bg-white border-slate-200/80 shadow-sm hover:border-emerald-500/40"
                   )}
                 >
-                  <div className="absolute top-4 right-4 opacity-20 group-hover:opacity-40 transition-opacity">
+                  <div className="absolute top-4 right-4 opacity-25 group-hover:opacity-45 transition-opacity">
                     <Calendar className="w-5 h-5 text-emerald-500" />
                   </div>
 
-                  <div className="relative z-10 flex flex-col mb-4 sm:mb-6">
-                    <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-[0.18em] mb-1">Liquidez & Vencimentos</span>
-                    <h3 className="text-sm sm:text-base font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                      Próximas Liquidações
-                    </h3>
-                  </div>
+                  <div>
+                    <div className="relative z-10 flex flex-col mb-4 sm:mb-5">
+                      <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-[0.18em] mb-1">Liquidez & Vencimentos</span>
+                      <h3 className="text-sm sm:text-base font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+                        Próximas Liquidações
+                      </h3>
+                    </div>
 
-                  <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
-                    {loading ? (
-                      Array.from({ length: 3 }).map((_, i) => (
-                        <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
-                          <div className="space-y-1.5 w-1/2">
-                            <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
-                            <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                    <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
+                      {loading ? (
+                        Array.from({ length: 3 }).map((_, i) => (
+                          <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
+                            <div className="space-y-1.5 w-1/2">
+                              <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
+                              <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                            </div>
+                            <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
                           </div>
-                          <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
-                        </div>
-                      ))
-                    ) : (
-                      <>
-                        {loans
-                          .filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0))
-                          .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-                          .slice(0, 3)
-                          .map(loan => (
-                            <button
-                              type="button"
-                              key={`upcoming-dash-${loan.id}`}
-                              onClick={() => setViewingClientLoans(loan.clientName)}
-                              className={cn(
-                                "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
-                                isDark ? "bg-emerald-500/[0.03] border-white/[0.05] hover:bg-emerald-500/[0.07]" : "bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50"
-                              )}
-                            >
-                              <div className="flex flex-col min-w-0 flex-1">
-                                <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-slate-100" : "text-slate-800")}>{loan.clientName}</span>
-                                <span className="text-[10px] text-slate-400 font-medium mt-0.5 tabular-nums">
-                                  Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
-                                </span>
-                              </div>
-                              <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-emerald-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                            </button>
-                          ))}
-                        {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
-                          <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
-                             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] flex items-center justify-center border border-slate-200/50 dark:border-white/[0.08]">
-                               <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400" />
-                             </div>
-                             <p className="text-xs font-medium text-slate-500">Sem vencimentos imediatos</p>
-                          </div>
-                        )}
-                      </>
-                    )}
+                        ))
+                      ) : (
+                        <>
+                          {loans
+                            .filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0))
+                            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                            .slice(0, 3)
+                            .map(loan => (
+                              <button
+                                type="button"
+                                key={`upcoming-dash-${loan.id}`}
+                                onClick={() => setViewingClientLoans(loan.clientName)}
+                                className={cn(
+                                  "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                  isDark ? "bg-white/[0.02] border-[#27272A] hover:border-[#71717A]" : "bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50"
+                                )}
+                              >
+                                <div className="flex flex-col min-w-0 flex-1">
+                                  <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
+                                  <span className={cn("text-[10px] font-medium mt-0.5 tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                                    Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
+                                  </span>
+                                </div>
+                                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-emerald-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                              </button>
+                            ))}
+                          {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
+                            <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
+                               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] flex items-center justify-center border border-slate-200/50 dark:border-[#27272A]">
+                                 <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-zinc-400" />
+                               </div>
+                               <p className="text-xs font-medium text-zinc-400">Sem vencimentos imediatos</p>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <LiquidationBars />
@@ -6759,14 +6893,14 @@ export default function App() {
               </div>
 
               <div className={cn(
-                "p-4 sm:p-7 rounded-[22px] sm:rounded-[28px] border transition-all relative overflow-hidden mb-0 sm:mb-8", 
+                "p-4 sm:p-6 rounded-2xl border transition-colors relative overflow-hidden mb-0 sm:mb-4", 
                 isDark
-                  ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_20px_50px_-20px_rgba(0,0,0,0.85)]"
-                  : "bg-white border-slate-200/80 shadow-[0_8px_30px_-12px_rgba(15,23,42,0.08)]"
+                  ? "bg-black border-[#3F3F46]"
+                  : "bg-white border-slate-200/80 shadow-sm"
               )}>
-                  <div className={cn("flex items-center justify-between mb-4 sm:mb-6 pb-3 sm:pb-4 border-b relative z-10", isDark ? "border-white/[0.06]" : "border-slate-100")}>
+                  <div className={cn("flex items-center justify-between mb-4 pb-3 border-b relative z-10", isDark ? "border-[#27272A]" : "border-slate-100")}>
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 block mb-0.5">Histórico Recente</span>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Histórico Recente</span>
                         <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
                           Linha do Tempo
                         </h3>
@@ -6774,12 +6908,12 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => changeTab('Transações')}
-                        className="text-[11px] font-semibold text-slate-400 hover:text-brand-primary transition-colors hidden sm:inline-flex items-center gap-1"
+                        className="text-[11px] font-semibold text-[#D4D4D8] hover:text-white transition-colors hidden sm:inline-flex items-center gap-1"
                       >
                         Ver todas <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                   </div>
-                  <div className="space-y-1 relative z-10">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 relative z-10">
                       {loading ? (
                         Array.from({ length: 4 }).map((_, i) => (
                           <div key={`timeline-ske-${i}`} className="flex justify-between items-center p-3 sm:p-3.5 rounded-xl bg-slate-500/5 animate-pulse">
@@ -6794,7 +6928,7 @@ export default function App() {
                           </div>
                         ))
                       ) : actions.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-slate-500 font-medium">
+                        <div className="lg:col-span-2 py-8 text-center text-xs text-zinc-400 font-medium">
                           Nenhuma movimentação registrada ainda.
                         </div>
                       ) : (
@@ -6810,9 +6944,9 @@ export default function App() {
                                 }
                               }}
                               className={cn(
-                                "flex items-start sm:items-center justify-between gap-3 p-2.5 sm:px-3.5 sm:py-3 rounded-xl transition-colors border border-transparent",
+                                "flex items-start sm:items-center justify-between gap-3 p-3 sm:px-3.5 sm:py-3 rounded-xl transition-colors border",
                                 canOpenReceipt && "cursor-pointer",
-                                isDark ? "hover:bg-white/[0.03] hover:border-white/[0.06]" : "hover:bg-slate-50 hover:border-slate-100"
+                                isDark ? "bg-black border-[#27272A] hover:border-[#71717A]" : "bg-slate-50/50 border-slate-200/70 hover:bg-slate-50"
                               )}
                             >
                               <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
@@ -6824,7 +6958,7 @@ export default function App() {
                                     ? "bg-red-500/10 border-red-500/20 text-red-400"
                                     : action.type === 'loan_transferred'
                                     ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
-                                    : isDark ? "bg-white/[0.04] border-white/[0.08] text-slate-300" : "bg-slate-100 border-slate-200 text-slate-700"
+                                    : isDark ? "bg-white/[0.04] border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-700"
                                 )}>
                                   {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
                                    action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
@@ -6833,7 +6967,7 @@ export default function App() {
                                 </div>
                                 <div className="flex flex-col min-w-0 flex-1">
                                   <span className={cn("text-xs sm:text-sm font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
-                                  <span className={cn("text-[11px] break-words leading-snug mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>{action.description}</span>
+                                  <span className={cn("text-[11px] break-words leading-snug mt-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>{action.description}</span>
                                   {action.type === 'loan_transferred' && (
                                     <span className="text-[10px] font-semibold text-amber-400 mt-1 inline-flex items-center gap-1">
                                       <FileText className="w-3 h-3" />
@@ -6843,7 +6977,7 @@ export default function App() {
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
-                                <span className="text-[11px] font-medium text-slate-400 font-mono tabular-nums whitespace-nowrap">
+                                <span className={cn("text-[11px] font-medium font-mono tabular-nums whitespace-nowrap", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                   {safeFormatDate(action.date, 'dd/MM · HH:mm')}
                                 </span>
                               </div>
@@ -6864,16 +6998,16 @@ export default function App() {
                 className="w-full space-y-4 sm:space-y-5"
               >
                 {(activeTab === 'Clientes' || activeTab === 'Empréstimos' || activeTab === 'Quitados') && (
-                  <div className="flex flex-row items-center gap-2.5">
-                    <div className="relative flex-1 min-w-0">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+                  <div className="flex flex-row items-center justify-between gap-3">
+                    <div className={cn("relative flex-1 min-w-0", activeTab === 'Clientes' && "lg:max-w-lg")}>
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
                       <input 
                         type="text"
                         placeholder={activeTab === 'Clientes' ? 'Buscar cliente por nome...' : `Buscar em ${activeTab.toLowerCase()}...`}
                         className={cn(
                           "w-full rounded-xl py-2.5 pl-10 pr-9 text-sm font-medium border transition-all focus:outline-none",
                           isDark 
-                            ? "bg-white/[0.04] text-white placeholder:text-zinc-500 focus:bg-white/[0.06] border-white/[0.08] focus:border-white/20" 
+                            ? "bg-black text-white placeholder:text-zinc-500 border-[#3F3F46] focus:border-[#71717A]" 
                             : "bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:bg-white border-slate-200 focus:border-slate-400"
                         )}
                         value={command || ""}
@@ -6893,13 +7027,22 @@ export default function App() {
                         </button>
                       )}
                     </div>
+                    {activeTab === 'Clientes' && (
+                      <div className="hidden lg:flex items-center gap-3 text-xs text-[#D4D4D8] tabular-nums shrink-0">
+                        <span className="font-medium text-white">
+                          {clients.length === 1 ? '1 cliente' : `${clients.length} clientes`}
+                        </span>
+                        <span aria-hidden="true" className="text-zinc-600">·</span>
+                        <span className="text-zinc-400">Clique para detalhes</span>
+                      </div>
+                    )}
                     {activeTab === 'Quitados' && loans.some(l => l.status === 'Pago' && l.capital <= 0) && (
                       <button
                         onClick={deletePaidLoans}
                         className={cn(
                           "flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium transition-all active:scale-95 shrink-0 border",
                           isDark 
-                            ? "bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/20" 
+                            ? "bg-red-500/10 hover:bg-red-500/20 text-red-400 border-red-500/25" 
                             : "bg-red-50 hover:bg-red-100 text-red-600 border-red-200"
                         )}
                         title="Excluir todos os empréstimos quitados"
@@ -6911,7 +7054,7 @@ export default function App() {
                     {activeTab !== 'Clientes' && (
                       <div className={cn(
                         "flex items-center gap-1.5 border rounded-xl px-3 py-2.5 shrink-0 transition-colors",
-                        isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                        isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200"
                       )}>
                         <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         <select 
@@ -6946,59 +7089,56 @@ export default function App() {
                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                            className="space-y-3"
                          >
-                           <div className="flex items-center justify-between px-1">
-                             <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
+                           <div className="flex lg:hidden items-center justify-between px-1">
+                             <span className="text-[11px] font-medium text-[#D4D4D8] tabular-nums">
                                {clients.length === 1 ? '1 cliente' : `${clients.length} clientes`}
                                {command.trim() ? ' encontrado(s)' : ' na base'}
                              </span>
-                             <span className="text-[11px] text-zinc-500">Toque para detalhes</span>
+                             <span className="text-[11px] text-zinc-400">Toque para detalhes</span>
                            </div>
 
                            {clients.length === 0 ? (
                              <div className={cn(
                                "py-16 text-center rounded-2xl border",
-                               isDark ? "bg-[#090A0D] border-white/[0.08] text-zinc-500" : "bg-white border-slate-200 text-slate-500"
+                               isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8]" : "bg-white border-slate-200 text-slate-500"
                              )}>
                                <p className="text-sm font-medium">
                                  {command.trim() ? 'Nenhum cliente encontrado para esta busca.' : 'Nenhum cliente cadastrado.'}
                                </p>
                              </div>
                            ) : (
-                             <div className={cn(
-                               "rounded-2xl border overflow-hidden divide-y",
-                               isDark
-                                 ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]"
-                                 : "bg-white border-slate-200 divide-slate-100 shadow-sm"
-                             )}>
+                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                                {clients.map((client, index) => (
                                  <button
                                    type="button"
                                    key={`client-item-${client.name}-${index}`}
                                    onClick={() => setViewingClientDetail(client)}
                                    className={cn(
-                                     "w-full flex items-center justify-between gap-3.5 px-4 sm:px-5 py-3.5 text-left transition-colors group",
-                                     isDark ? "hover:bg-white/[0.04] active:bg-white/[0.06]" : "hover:bg-slate-50 active:bg-slate-100"
+                                     "w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border text-left transition-colors group",
+                                     isDark
+                                       ? "bg-black border-[#3F3F46] hover:border-[#71717A] active:bg-white/[0.04]"
+                                       : "bg-white border-slate-200 hover:border-slate-300 shadow-sm active:bg-slate-50"
                                    )}
                                  >
-                                   <div className="flex items-center gap-3.5 min-w-0">
+                                   <div className="flex items-center gap-3 min-w-0 flex-1">
                                      <div className={cn(
                                        "w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 border transition-colors",
                                        isDark
-                                         ? "bg-gradient-to-b from-white/[0.1] to-white/[0.03] border-white/[0.12] text-[#E5E5E7] group-hover:border-white/25 group-hover:text-white"
+                                         ? "bg-white/[0.04] border-[#3F3F46] text-white group-hover:border-[#71717A]"
                                          : "bg-slate-100 border-slate-200 text-slate-700"
                                      )}>
                                        {client.name.trim().charAt(0)}
                                      </div>
                                      <span className={cn(
-                                       "text-sm sm:text-[15px] font-semibold tracking-tight truncate transition-colors",
-                                       isDark ? "text-zinc-100 group-hover:text-white" : "text-slate-900"
+                                       "text-sm font-semibold tracking-tight truncate transition-colors",
+                                       isDark ? "text-white" : "text-slate-900"
                                      )}>
                                        {client.name}
                                      </span>
                                    </div>
                                    <ChevronRight className={cn(
                                      "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5",
-                                     isDark ? "text-zinc-500 group-hover:text-zinc-300" : "text-slate-400"
+                                     isDark ? "text-zinc-500 group-hover:text-white" : "text-slate-400"
                                    )} />
                                  </button>
                                ))}
@@ -7017,11 +7157,11 @@ export default function App() {
                            {/* Unified 3-Metric Summary Strip */}
                            <div className={cn(
                              "rounded-2xl border overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x",
-                             isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                             isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                            )}>
                              <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between sm:block">
                                <div>
-                                 <p className="text-[11px] font-medium text-zinc-400">Total Recebido</p>
+                                 <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Total Recebido</p>
                                  <p className="text-[10px] text-zinc-500 sm:hidden">no período</p>
                                </div>
                                <p className={cn("text-base sm:text-xl font-bold tabular-nums sm:mt-1", isDark ? "text-white" : "text-slate-900")}>
@@ -7030,7 +7170,7 @@ export default function App() {
                              </div>
                              <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between sm:block">
                                <div>
-                                 <p className="text-[11px] font-medium text-zinc-400">Juros Realizados</p>
+                                 <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Juros Realizados</p>
                                  <p className="text-[10px] text-zinc-500 sm:hidden">Lucro Líquido</p>
                                </div>
                                <p className={cn("text-base sm:text-xl font-bold tabular-nums sm:mt-1", isDark ? "text-emerald-400" : "text-emerald-600")}>
@@ -7039,10 +7179,10 @@ export default function App() {
                              </div>
                              <div className="px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between sm:block">
                                <div>
-                                 <p className="text-[11px] font-medium text-zinc-400">Capital Recuperado</p>
+                                 <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Capital Recuperado</p>
                                  <p className="text-[10px] text-zinc-500 sm:hidden">Amortizações</p>
                                </div>
-                               <p className={cn("text-base sm:text-xl font-bold tabular-nums sm:mt-1", isDark ? "text-zinc-200" : "text-slate-800")}>
+                               <p className={cn("text-base sm:text-xl font-bold tabular-nums sm:mt-1", isDark ? "text-[#D4D4D8]" : "text-slate-800")}>
                                  {formatCurrency(stats.capitalRecebido)}
                                </p>
                              </div>
@@ -7050,20 +7190,20 @@ export default function App() {
 
                            <div className="space-y-3">
                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
-                               <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-zinc-300" : "text-slate-700")}>
+                               <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>
                                  Detalhamento de Recebimentos
                                </h3>
                                <div className={cn(
                                  "inline-flex items-center p-1 rounded-xl border w-fit max-w-full overflow-x-auto scrollbar-none",
-                                 isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+                                 isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
                                )}>
                                  <button 
                                    onClick={handleToggleInterest}
                                    className={cn(
                                      "px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0",
                                      showOnlyInterest
-                                       ? "bg-emerald-500/20 text-emerald-400"
-                                       : isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                                       ? isDark ? "bg-white text-black" : "bg-slate-900 text-white"
+                                       : isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900"
                                    )}
                                  >
                                    Juros
@@ -7074,7 +7214,7 @@ export default function App() {
                                      "px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0",
                                      showOnlyCapital
                                        ? isDark ? "bg-white text-black" : "bg-slate-900 text-white"
-                                       : isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                                       : isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900"
                                    )}
                                  >
                                    Amortizações
@@ -7085,7 +7225,7 @@ export default function App() {
                                      "px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0",
                                      showOnlyPayoff
                                        ? isDark ? "bg-white text-black" : "bg-slate-900 text-white"
-                                       : isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                                       : isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900"
                                    )}
                                  >
                                    Quitados
@@ -7096,11 +7236,11 @@ export default function App() {
                               {/* Desktop Table */}
                   <div className={cn(
                     "hidden lg:block overflow-x-auto rounded-2xl border",
-                    isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                    isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                   )}>
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className={cn("border-b text-[11px] font-semibold", isDark ? "border-white/[0.06] text-zinc-500" : "border-slate-100 text-slate-500")}>
+                        <tr className={cn("border-b text-[11px] font-semibold", isDark ? "border-[#27272A] text-[#D4D4D8]" : "border-slate-100 text-slate-500")}>
                           <th className="px-5 py-3.5">Data/Hora</th>
                           <th className="px-5 py-3.5">Cliente</th>
                           <th className="px-5 py-3.5">Descrição</th>
@@ -7108,7 +7248,7 @@ export default function App() {
                           <th className="px-5 py-3.5 text-right">Ações</th>
                         </tr>
                       </thead>
-                      <tbody className={cn("divide-y", isDark ? "divide-white/[0.05]" : "divide-slate-100")}>
+                      <tbody className={cn("divide-y", isDark ? "divide-[#27272A]" : "divide-slate-100")}>
                         {loading ? (
                           Array.from({ length: 5 }).map((_, rowIndex) => (
                             <tr key={`trans-ske-${rowIndex}`} className="animate-pulse">
@@ -7188,7 +7328,7 @@ export default function App() {
                   {/* Mobile Cards */}
                   <div className={cn(
                     "lg:hidden rounded-2xl border overflow-hidden divide-y",
-                    isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                    isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                   )}>
                     {loading ? (
                       Array.from({ length: 4 }).map((_, i) => (
@@ -7263,7 +7403,7 @@ export default function App() {
                         className={cn(
                           "px-5 py-2.5 border font-semibold text-xs rounded-xl transition-colors",
                           isDark 
-                            ? "bg-[#090A0D] border-white/[0.08] hover:bg-white/[0.05] text-zinc-300" 
+                            ? "bg-black border-[#3F3F46] hover:border-[#71717A] text-[#D4D4D8] hover:text-white" 
                             : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm"
                         )}
                       >
@@ -7386,21 +7526,31 @@ export default function App() {
                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                            className="space-y-5"
                          >
-                  <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-4 items-center p-4 sm:p-5 rounded-2xl border transition-all", isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm")}>
-                    <div className="lg:col-span-4 space-y-3">
-                      <div>
-                        <h2 className={cn("text-base sm:text-lg font-bold tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>Centro de Performance</h2>
-                        <p className="text-xs text-zinc-400">Análise Consolidada · {ptBrMonths[reportMonth]} {reportYear}</p>
+                  <div className={cn(
+                    "flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border transition-colors",
+                    isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
+                  )}>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+                      <div className="min-w-0">
+                        <h2 className={cn("text-base sm:text-lg font-bold tracking-tight transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                          Centro de Performance
+                        </h2>
+                        <p className={cn("text-xs tabular-nums mt-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                          Análise Consolidada · {ptBrMonths[reportMonth]} {reportYear}
+                        </p>
                       </div>
                       
-                      <div className={cn("flex items-center gap-1 p-1 rounded-xl border w-fit", isDark ? "bg-white/[0.04] border-white/[0.07]" : "bg-slate-100 border-slate-200")}>
+                      <div className={cn(
+                        "flex items-center gap-1 p-1 rounded-xl border w-fit shrink-0",
+                        isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
+                      )}>
                         <button 
                           onClick={() => setActiveReportTab('mensal')}
                           className={cn(
-                            "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all",
+                            "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0",
                             activeReportTab === 'mensal'
-                              ? (isDark ? "bg-[#F5F5F7] text-black" : "bg-slate-900 text-white")
-                              : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
+                              ? (isDark ? "bg-white text-black font-semibold" : "bg-slate-900 text-white font-semibold")
+                              : (isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900")
                           )}
                         >
                           Análise
@@ -7408,10 +7558,10 @@ export default function App() {
                         <button 
                           onClick={() => setActiveReportTab('fechamentos')}
                           className={cn(
-                            "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all",
+                            "px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0",
                             activeReportTab === 'fechamentos'
-                              ? (isDark ? "bg-[#F5F5F7] text-black" : "bg-slate-900 text-white")
-                              : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
+                              ? (isDark ? "bg-white text-black font-semibold" : "bg-slate-900 text-white font-semibold")
+                              : (isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900")
                           )}
                         >
                           Histórico
@@ -7419,10 +7569,10 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="lg:col-span-5 flex flex-wrap items-center gap-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl border", isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
-                          <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap xl:flex-nowrap items-stretch sm:items-center gap-2.5 xl:justify-end shrink-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl border", isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200")}>
+                          <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                           <select 
                             className={cn(
                               "bg-transparent text-xs font-medium focus:outline-none cursor-pointer",
@@ -7440,7 +7590,7 @@ export default function App() {
                           </select>
                         </div>
                         
-                        <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl border", isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-50 border-slate-200")}>
+                        <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl border", isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200")}>
                           <select 
                             className={cn(
                               "bg-transparent text-xs font-medium focus:outline-none cursor-pointer tabular-nums",
@@ -7457,51 +7607,51 @@ export default function App() {
                             ))}
                           </select>
                         </div>
+
+                        {monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear) ? (
+                          <div className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-xl text-xs font-medium whitespace-nowrap shrink-0">
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>Auditado</span>
+                          </div>
+                        ) : (
+                          <div className={cn(
+                            "inline-flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-medium whitespace-nowrap shrink-0",
+                            isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-300 text-slate-800"
+                          )}>
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Em Aberto</span>
+                          </div>
+                        )}
                       </div>
 
-                      {monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear) ? (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl text-xs font-medium">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Auditado</span>
-                        </div>
-                      ) : (
-                        <div className={cn(
-                          "inline-flex items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-medium",
-                          isDark ? "bg-white/[0.04] border-white/[0.08] text-zinc-300" : "bg-slate-100 border-slate-300 text-slate-800"
-                        )}>
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>Em Aberto</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="lg:col-span-3 flex flex-col sm:flex-row lg:justify-end gap-2">
-                      {activeReportTab === 'mensal' && (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                        {activeReportTab === 'mensal' && (
+                          <button
+                            onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
+                            disabled={isGeneratingPDF}
+                            className={cn(
+                              "flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-colors active:scale-[0.98] disabled:opacity-50 whitespace-nowrap shrink-0",
+                              isDark
+                                ? "bg-black hover:border-[#71717A] text-white border-[#3F3F46]"
+                                : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
+                            )}
+                          >
+                            {isGeneratingPDF ? (
+                              <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{isGeneratingPDF ? 'Gerando...' : 'Baixar PDF'}</span>
+                          </button>
+                        )}
                         <button
-                          onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
-                          disabled={isGeneratingPDF}
-                          className={cn(
-                            "flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all active:scale-[0.98] disabled:opacity-50",
-                            isDark
-                              ? "bg-white/[0.05] hover:bg-white/[0.09] text-zinc-100 border-white/[0.1]"
-                              : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
-                          )}
+                          onClick={handleCloseMonth}
+                          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-semibold transition-colors active:scale-[0.98] whitespace-nowrap shrink-0"
                         >
-                          {isGeneratingPDF ? (
-                            <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" />
-                          )}
-                          <span>{isGeneratingPDF ? 'Gerando...' : 'Baixar PDF'}</span>
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>{monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear) ? 'Refazer Fechamento' : 'Arquivar Período'}</span>
                         </button>
-                      )}
-                      <button
-                        onClick={handleCloseMonth}
-                        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-[0.98]"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>{monthlyClosures.some(c => c.month === reportMonth && c.year === reportYear) ? 'Refazer Fechamento' : 'Arquivar Período'}</span>
-                      </button>
+                      </div>
                     </div>
                   </div>
 
@@ -7516,73 +7666,81 @@ export default function App() {
                       >
                         {!viewingReport ? (
                           <div className={cn(
-                            "p-6 sm:p-8 rounded-2xl border text-center flex flex-col items-center justify-center max-w-2xl mx-auto transition-all duration-300",
+                            "p-5 sm:p-7 rounded-2xl border transition-colors space-y-6",
                             isDark 
-                              ? "bg-[#090A0D] border-white/[0.08]" 
+                              ? "bg-black border-[#3F3F46]" 
                               : "bg-white border-slate-200 shadow-sm"
                           )}>
                             <div className={cn(
-                              "w-12 h-12 rounded-2xl flex items-center justify-center mb-4 border",
-                              isDark ? "bg-white/[0.05] border-white/[0.1] text-white" : "bg-slate-100 border-slate-200 text-slate-900"
+                              "flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b",
+                              isDark ? "border-[#27272A]" : "border-slate-200"
                             )}>
-                              <FileText className="w-6 h-6" />
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                <div className={cn(
+                                  "w-11 h-11 rounded-xl flex items-center justify-center border shrink-0",
+                                  isDark ? "bg-black border-[#3F3F46] text-white" : "bg-slate-100 border-slate-200 text-slate-900"
+                                )}>
+                                  <FileText className="w-5 h-5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <h3 className={cn("text-base sm:text-lg font-bold tracking-tight", isDark ? "text-white" : "text-slate-950")}>
+                                    Relatório de Performance
+                                  </h3>
+                                  <p className={cn("text-xs font-medium tabular-nums mt-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                                    {ptBrMonths[reportMonth]} de {reportYear} · {monthlyReportStats.loanCount} contrato(s) · {monthlyReportStats.paymentCount} baixa(s)
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                                <button
+                                  onClick={() => setViewingReport(true)}
+                                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-white hover:bg-zinc-200 text-black font-semibold text-xs rounded-xl transition-colors active:scale-[0.98] whitespace-nowrap shrink-0"
+                                >
+                                  <Eye className="w-4 h-4 shrink-0" />
+                                  <span>Visualizar Relatório</span>
+                                </button>
+                                <button
+                                  onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
+                                  disabled={isGeneratingPDF}
+                                  className={cn(
+                                    "flex items-center justify-center gap-2 px-5 py-2.5 font-semibold text-xs rounded-xl border transition-colors active:scale-[0.98] disabled:opacity-50 whitespace-nowrap shrink-0",
+                                    isDark
+                                      ? "bg-black hover:border-[#71717A] text-white border-[#3F3F46]"
+                                      : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
+                                  )}
+                                >
+                                  {isGeneratingPDF ? (
+                                    <div className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                                  ) : (
+                                    <Download className="w-4 h-4 shrink-0" />
+                                  )}
+                                  <span>{isGeneratingPDF ? 'Gerando PDF...' : 'Baixar PDF'}</span>
+                                </button>
+                              </div>
                             </div>
-                            
-                            <h3 className={cn("text-lg font-bold tracking-tight mb-1", isDark ? "text-white" : "text-slate-950")}>
-                              Relatório de Performance
-                            </h3>
-                            
-                            <p className="text-xs font-medium text-zinc-400 mb-5">
-                              {ptBrMonths[reportMonth]} de {reportYear} · {monthlyReportStats.loanCount} contrato(s) · {monthlyReportStats.paymentCount} baixa(s)
-                            </p>
 
                             <div className={cn(
-                              "grid grid-cols-2 gap-px w-full max-w-lg mb-6 rounded-xl overflow-hidden border text-left",
-                              isDark ? "bg-white/[0.06] border-white/[0.08]" : "bg-slate-200 border-slate-200"
+                              "grid grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border text-left",
+                              isDark ? "bg-[#27272A] border-[#3F3F46]" : "bg-slate-200 border-slate-200"
                             )}>
                               {[
-                                { label: 'Capital Liberado', val: formatCurrency(monthlyReportStats.totalLent) },
-                                { label: 'Total Recebido', val: formatCurrency(monthlyReportStats.totalPayments) },
-                                { label: 'Lucro (Juros)', val: formatCurrency(monthlyReportStats.interestPayments) },
-                                { label: 'Capital Aberto', val: formatCurrency(monthlyReportStats.pendingCapital || 0) }
+                                { label: 'Capital Liberado', val: formatCurrency(monthlyReportStats.totalLent), sub: `${monthlyReportStats.loanCount} contrato(s)` },
+                                { label: 'Total Recebido', val: formatCurrency(monthlyReportStats.totalPayments), sub: `${monthlyReportStats.paymentCount} baixa(s)` },
+                                { label: 'Lucro (Juros)', val: formatCurrency(monthlyReportStats.interestPayments), sub: 'Juros realizados' },
+                                { label: 'Capital Aberto', val: formatCurrency(monthlyReportStats.pendingCapital || 0), sub: 'Principal ativo' }
                               ].map((item, index) => (
                                 <div key={index} className={cn(
-                                  "p-3.5 flex flex-col gap-0.5",
-                                  isDark ? "bg-[#090A0D]" : "bg-white"
+                                  "p-4 sm:p-5 flex flex-col justify-between gap-1.5",
+                                  isDark ? "bg-black" : "bg-white"
                                 )}>
-                                  <span className="text-[11px] text-zinc-400">{item.label}</span>
-                                  <span className={cn("text-sm font-semibold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                                  <span className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>{item.label}</span>
+                                  <span className={cn("text-base sm:text-lg font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                     {item.val}
                                   </span>
+                                  <span className="text-[11px] text-zinc-500 tabular-nums">{item.sub}</span>
                                 </div>
                               ))}
-                            </div>
-                            
-                            <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-                              <button
-                                onClick={() => setViewingReport(true)}
-                                className="w-full sm:w-auto flex items-center justify-center gap-2 px-7 py-3 bg-[#F5F5F7] hover:bg-white text-black font-semibold text-xs rounded-xl transition-all active:scale-[0.98]"
-                              >
-                                <Eye className="w-4 h-4" />
-                                <span>Visualizar Relatório</span>
-                              </button>
-                              <button
-                                onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
-                                disabled={isGeneratingPDF}
-                                className={cn(
-                                  "w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 font-semibold text-xs rounded-xl border transition-all active:scale-[0.98] disabled:opacity-50",
-                                  isDark
-                                    ? "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border-white/[0.1]"
-                                    : "bg-slate-100 hover:bg-slate-200 text-slate-900 border-slate-200"
-                                )}
-                              >
-                                {isGeneratingPDF ? (
-                                  <div className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-                                ) : (
-                                  <Download className="w-4 h-4" />
-                                )}
-                                <span>{isGeneratingPDF ? 'Gerando PDF...' : 'Baixar PDF'}</span>
-                              </button>
                             </div>
                           </div>
                         ) : (
@@ -7592,9 +7750,9 @@ export default function App() {
                               <button
                                 onClick={() => setViewingReport(false)}
                                 className={cn(
-                                  "flex items-center gap-2 px-4 py-2.5 border rounded-xl text-xs font-medium transition-all",
+                                  "flex items-center gap-2 px-4 py-2.5 border rounded-xl text-xs font-medium transition-colors",
                                   isDark 
-                                    ? "bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08] text-zinc-200" 
+                                    ? "bg-black border-[#3F3F46] hover:border-[#71717A] text-[#D4D4D8] hover:text-white" 
                                     : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm"
                                 )}
                               >
@@ -7604,7 +7762,7 @@ export default function App() {
                               <button
                                 onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
                                 disabled={isGeneratingPDF}
-                                className="flex items-center gap-2 px-4 py-2.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-50"
+                                className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-semibold transition-colors active:scale-[0.98] disabled:opacity-50"
                               >
                                 {isGeneratingPDF ? (
                                   <div className="w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
@@ -7619,13 +7777,13 @@ export default function App() {
                               <div className={cn(
                                 "font-sans p-4 sm:p-7 rounded-2xl border space-y-6 transition-colors",
                                 isDark
-                                  ? "bg-[#090A0D] border-white/[0.08] text-white"
+                                  ? "bg-black border-[#3F3F46] text-white"
                                   : "bg-white border-slate-200 text-slate-900 shadow-sm"
                               )}>
                                 {/* Compact Institutional Header */}
                                 <div className={cn(
                                   "flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-5 gap-4",
-                                  isDark ? "border-white/[0.08]" : "border-slate-200"
+                                  isDark ? "border-[#27272A]" : "border-slate-200"
                                 )}>
                                   <div className="flex items-center gap-3.5 min-w-0">
                                     <NexusLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
@@ -7633,7 +7791,7 @@ export default function App() {
                                       <h1 className={cn("text-lg sm:text-xl font-bold tracking-tight uppercase", isDark ? "text-white" : "text-slate-900")}>
                                         NEXUS PRIVATE
                                       </h1>
-                                      <p className="text-xs text-zinc-400">
+                                      <p className={cn("text-xs", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                         Relatório de Performance · {monthlyReportStats.loanCount} operação(ões) e {monthlyReportStats.paymentCount} recebimento(s) no período
                                       </p>
                                     </div>
@@ -7641,11 +7799,11 @@ export default function App() {
                                   <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-1.5 shrink-0">
                                     <div className={cn(
                                       "text-xs font-medium px-3 py-1.5 rounded-lg border tabular-nums",
-                                      isDark ? "bg-white/[0.04] border-white/[0.08] text-zinc-200" : "bg-slate-50 border-slate-200 text-slate-800"
+                                      isDark ? "bg-black border-[#3F3F46] text-white" : "bg-slate-50 border-slate-200 text-slate-800"
                                     )}>
                                       {ptBrMonths[reportMonth]} / {reportYear}
                                     </div>
-                                    <p className="text-[11px] text-zinc-500 tabular-nums">
+                                    <p className="text-[11px] text-zinc-400 tabular-nums">
                                       Emissão: {safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy')}
                                     </p>
                                   </div>
@@ -7654,9 +7812,9 @@ export default function App() {
                                 {/* Titular da Carteira */}
                                 <div className={cn(
                                   "px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2",
-                                  isDark ? "bg-white/[0.02] border-white/[0.07]" : "bg-slate-50 border-slate-200"
+                                  isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200"
                                 )}>
-                                  <span className={cn("text-xs", isDark ? "text-zinc-400" : "text-slate-500")}>
+                                  <span className={cn("text-xs", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                     Titular da Carteira
                                   </span>
                                   <span className={cn("text-xs sm:text-sm font-semibold tracking-tight break-words", isDark ? "text-white" : "text-slate-900")}>
@@ -7709,10 +7867,10 @@ export default function App() {
                                         className={cn(
                                           "p-4 rounded-xl border flex flex-col justify-between gap-2 transition-colors",
                                           stat.spanFullMobile ? "col-span-2 lg:col-span-1" : "",
-                                          isDark ? "bg-white/[0.025] border-white/[0.07]" : "bg-slate-50/70 border-slate-200"
+                                          isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50/70 border-slate-200"
                                         )}
                                       >
-                                        <span className="text-[11px] font-medium text-zinc-400">
+                                        <span className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                           {stat.label}
                                         </span>
                                         <div>
@@ -7721,7 +7879,7 @@ export default function App() {
                                             stat.tone === 'emerald'
                                               ? (isDark ? "text-emerald-400" : "text-emerald-600")
                                               : stat.tone === 'silver'
-                                              ? (isDark ? "text-zinc-200" : "text-slate-800")
+                                              ? (isDark ? "text-[#D4D4D8]" : "text-slate-800")
                                               : (isDark ? "text-white" : "text-slate-900")
                                           )}>
                                             {formatCurrency(stat.value)}
@@ -7737,15 +7895,15 @@ export default function App() {
                                   {/* Discreet Single-Line Pending Interest */}
                                   <div className={cn(
                                     "px-4 py-2.5 rounded-xl border flex items-center justify-between gap-4",
-                                    isDark ? "bg-white/[0.015] border-white/[0.06]" : "bg-slate-50 border-slate-200"
+                                    isDark ? "bg-black border-[#27272A]" : "bg-slate-50 border-slate-200"
                                   )}>
-                                    <span className="text-xs text-zinc-400">
+                                    <span className={cn("text-xs", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                                       Juros pendentes no ciclo
                                     </span>
                                     <span className={cn(
                                       "text-xs sm:text-sm font-semibold tabular-nums",
                                       monthlyReportStats.pendingInterest > 0
-                                        ? (isDark ? "text-zinc-200" : "text-slate-800")
+                                        ? (isDark ? "text-white" : "text-slate-800")
                                         : (isDark ? "text-emerald-400" : "text-emerald-600")
                                     )}>
                                       {formatCurrency(monthlyReportStats.pendingInterest)}
@@ -7758,24 +7916,24 @@ export default function App() {
                                   {/* Performance Chart */}
                                   <div className={cn(
                                     "lg:col-span-8 border p-4 sm:p-5 rounded-2xl flex flex-col justify-between",
-                                    isDark ? "border-white/[0.07] bg-white/[0.02]" : "border-slate-200 bg-slate-50/40"
+                                    isDark ? "border-[#3F3F46] bg-black" : "border-slate-200 bg-slate-50/40"
                                   )}>
                                     <div className="w-full">
                                       <div className={cn(
                                         "flex flex-wrap justify-between items-center gap-2 mb-5 border-b pb-3.5",
-                                        isDark ? "border-white/[0.07]" : "border-slate-200"
+                                        isDark ? "border-[#27272A]" : "border-slate-200"
                                       )}>
-                                        <h3 className={cn("text-xs font-semibold", isDark ? "text-zinc-200" : "text-slate-800")}>
+                                        <h3 className={cn("text-xs font-semibold", isDark ? "text-white" : "text-slate-800")}>
                                           Evolução de Performance (6 Meses)
                                         </h3>
                                         <div className="flex items-center gap-4">
                                           <div className="flex items-center gap-1.5">
                                             <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                                            <span className="text-[11px] text-zinc-400">Total Recebido</span>
+                                            <span className={cn("text-[11px]", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Total Recebido</span>
                                           </div>
                                           <div className="flex items-center gap-1.5">
-                                            <div className={cn("w-2 h-2 rounded-full", isDark ? "bg-zinc-200" : "bg-slate-700")} />
-                                            <span className="text-[11px] text-zinc-400">Capital Liberado</span>
+                                            <div className={cn("w-2 h-2 rounded-full", isDark ? "bg-[#D4D4D8]" : "bg-slate-700")} />
+                                            <span className={cn("text-[11px]", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Capital Liberado</span>
                                           </div>
                                         </div>
                                       </div>
@@ -7960,37 +8118,37 @@ export default function App() {
                                   {/* Distribution Card */}
                                   <div className={cn(
                                     "lg:col-span-4 border p-4 sm:p-5 rounded-2xl flex flex-col justify-between",
-                                    isDark ? "border-white/[0.07] bg-white/[0.02]" : "border-slate-200 bg-slate-50/40"
+                                    isDark ? "border-[#3F3F46] bg-black" : "border-slate-200 bg-slate-50/40"
                                   )}>
                                     <div className="w-full">
                                       <h3 className={cn(
                                         "text-xs font-semibold mb-5 pb-3.5 border-b",
-                                        isDark ? "text-zinc-200 border-white/[0.07]" : "text-slate-800 border-slate-200"
+                                        isDark ? "text-white border-[#27272A]" : "text-slate-800 border-slate-200"
                                       )}>
                                         Distribuição de Receita
                                       </h3>
                                       <div className="space-y-6">
                                         <div className="space-y-2">
                                           <div className="flex justify-between items-baseline gap-2">
-                                            <span className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-700")}>Amortização de Capital</span>
+                                            <span className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>Amortização de Capital</span>
                                             <span className={cn("text-xs font-semibold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                                               {(monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%
                                             </span>
                                           </div>
                                           <div className={cn("h-1.5 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
                                             <div
-                                              className={cn("h-full rounded-full", isDark ? "bg-[#F5F5F7]" : "bg-slate-800")}
+                                              className={cn("h-full rounded-full", isDark ? "bg-white" : "bg-slate-800")}
                                               style={{ width: `${Math.min(100, (monthlyReportStats.capitalPayments / (monthlyReportStats.totalPayments || 1)) * 100)}%` }}
                                             />
                                           </div>
-                                          <p className="text-[11px] text-zinc-500 tabular-nums">
+                                          <p className="text-[11px] text-zinc-400 tabular-nums">
                                             {formatCurrency(monthlyReportStats.capitalPayments)}
                                           </p>
                                         </div>
 
                                         <div className="space-y-2">
                                           <div className="flex justify-between items-baseline gap-2">
-                                            <span className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-700")}>Rendimento de Juros</span>
+                                            <span className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>Rendimento de Juros</span>
                                             <span className={cn("text-xs font-semibold tabular-nums", isDark ? "text-emerald-400" : "text-emerald-600")}>
                                               {(monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1) * 100).toFixed(1)}%
                                             </span>
@@ -8001,7 +8159,7 @@ export default function App() {
                                               style={{ width: `${Math.min(100, (monthlyReportStats.interestPayments / (monthlyReportStats.totalPayments || 1)) * 100)}%` }}
                                             />
                                           </div>
-                                          <p className="text-[11px] text-zinc-500 tabular-nums">
+                                          <p className="text-[11px] text-zinc-400 tabular-nums">
                                             {formatCurrency(monthlyReportStats.interestPayments)}
                                           </p>
                                         </div>
@@ -8013,26 +8171,26 @@ export default function App() {
                                 {/* Compact Footer */}
                                 <div className={cn(
                                   "flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-5 border-t",
-                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                  isDark ? "border-[#27272A]" : "border-slate-200"
                                 )}>
                                   <div className="flex items-center gap-3.5">
                                     <div className={cn(
                                       "w-11 h-11 border rounded-xl flex items-center justify-center p-2 shrink-0",
-                                      isDark ? "bg-white/[0.03] border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                                      isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200"
                                     )}>
-                                      <QrCode className={cn("w-full h-full", isDark ? "text-zinc-400" : "text-slate-500")} />
+                                      <QrCode className={cn("w-full h-full", isDark ? "text-[#D4D4D8]" : "text-slate-500")} />
                                     </div>
                                     <div>
-                                      <p className={cn("text-xs font-semibold", isDark ? "text-zinc-200" : "text-slate-900")}>
+                                      <p className={cn("text-xs font-semibold", isDark ? "text-white" : "text-slate-900")}>
                                         Controle de Autenticidade
                                       </p>
-                                      <p className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                                      <p className="text-[11px] font-mono text-zinc-400 tabular-nums">
                                         REF-{reportYear}{String(reportMonth + 1).padStart(2, '0')}-0229384-NXB
                                       </p>
                                     </div>
                                   </div>
                                   <div className="sm:text-right">
-                                    <p className={cn("text-xs font-medium", isDark ? "text-zinc-300" : "text-slate-800")}>
+                                    <p className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-800")}>
                                       Documento Confidencial
                                     </p>
                                     <p className="text-[11px] text-zinc-500">Nexus Private Asset Management</p>
@@ -8042,12 +8200,12 @@ export default function App() {
                                 {/* Bottom Download PDF Action */}
                                 <div className={cn(
                                   "pt-4 border-t no-print-section no-print",
-                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                  isDark ? "border-[#27272A]" : "border-slate-200"
                                 )}>
                                   <button
                                     onClick={() => shareAsPDF(true, 'pdf', 'printable-report')}
                                     disabled={isGeneratingPDF}
-                                    className="w-full flex items-center justify-center gap-2.5 px-6 py-3.5 bg-[#F5F5F7] hover:bg-white text-black font-semibold text-xs rounded-xl transition-all active:scale-[0.99] disabled:opacity-50"
+                                    className="w-full flex items-center justify-center gap-2.5 px-6 py-3.5 bg-white hover:bg-zinc-200 text-black font-semibold text-xs rounded-xl transition-colors active:scale-[0.99] disabled:opacity-50"
                                   >
                                     {isGeneratingPDF ? (
                                       <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
@@ -8071,7 +8229,7 @@ export default function App() {
                         className="space-y-4"
                       >
                         <div className="flex items-center justify-between px-1">
-                          <h3 className={cn("text-xs font-semibold uppercase tracking-wider", isDark ? "text-zinc-400" : "text-slate-500")}>
+                          <h3 className={cn("text-xs font-semibold uppercase tracking-wider", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                             Histórico de Fechamentos
                           </h3>
                         </div>
@@ -8080,25 +8238,25 @@ export default function App() {
                           {monthlyClosures.length === 0 ? (
                             <div className={cn(
                               "col-span-full py-16 text-center rounded-2xl border",
-                              isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200"
+                              isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200"
                             )}>
                               <div className={cn(
                                 "w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 border",
-                                isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+                                isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
                               )}>
-                                <Database className="w-5 h-5 text-zinc-500" />
+                                <Database className="w-5 h-5 text-zinc-400" />
                               </div>
-                              <p className="text-sm text-zinc-400 font-medium">Nenhum fechamento registrado no sistema.</p>
+                              <p className={cn("text-sm font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Nenhum fechamento registrado no sistema.</p>
                             </div>
                           ) : (
                             [...monthlyClosures].sort((a,b) => b.year - a.year || b.month - a.month).map((closure) => (
                               <div key={closure.id} className={cn(
-                                "p-5 rounded-2xl border transition-all",
-                                isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                                "p-5 rounded-2xl border transition-colors",
+                                isDark ? "bg-black border-[#3F3F46] hover:border-[#71717A]" : "bg-white border-slate-200 shadow-sm"
                               )}>
                                 <div className="flex justify-between items-start mb-4">
                                   <div className="space-y-1.5">
-                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-lg text-[10px] font-medium w-fit">
+                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-lg text-[10px] font-medium w-fit">
                                       <Check className="w-3 h-3" />
                                       Validado
                                     </div>
@@ -8108,13 +8266,13 @@ export default function App() {
                                   </div>
                                   <div className="text-right">
                                     <span className="text-[10px] text-zinc-500 block">Arquivado em</span>
-                                    <span className="text-xs font-medium text-zinc-400 tabular-nums">{safeFormatDate(closure.closedAt, 'dd/MM/yyyy')}</span>
+                                    <span className={cn("text-xs font-medium tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>{safeFormatDate(closure.closedAt, 'dd/MM/yyyy')}</span>
                                   </div>
                                 </div>
 
                                 <div className={cn(
                                   "grid grid-cols-3 gap-2 mb-4 pt-4 border-t",
-                                  isDark ? "border-white/[0.07]" : "border-slate-200"
+                                  isDark ? "border-[#27272A]" : "border-slate-200"
                                 )}>
                                   <div>
                                     <span className="text-[10px] text-zinc-500 block mb-0.5">Lucro Real</span>
@@ -8122,7 +8280,7 @@ export default function App() {
                                   </div>
                                   <div className="text-center">
                                     <span className="text-[10px] text-zinc-500 block mb-0.5">Renda Est.</span>
-                                    <div className={cn("font-semibold text-xs tabular-nums", isDark ? "text-zinc-200" : "text-slate-900")}>R$ {(closure.stats.estimatedInterest ?? 0).toLocaleString('pt-BR')}</div>
+                                    <div className={cn("font-semibold text-xs tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-900")}>R$ {(closure.stats.estimatedInterest ?? 0).toLocaleString('pt-BR')}</div>
                                   </div>
                                   <div className="text-right">
                                     <span className="text-[10px] text-zinc-500 block mb-0.5">Movimentado</span>
@@ -8138,9 +8296,9 @@ export default function App() {
                                     setViewingReport(true);
                                   }}
                                   className={cn(
-                                    "w-full py-2.5 border rounded-xl text-xs font-medium transition-all",
+                                    "w-full py-2.5 border rounded-xl text-xs font-medium transition-colors",
                                     isDark
-                                      ? "bg-white/[0.04] hover:bg-white/[0.08] text-zinc-200 border-white/[0.08]"
+                                      ? "bg-black hover:border-[#71717A] text-white border-[#3F3F46]"
                                       : "bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200"
                                   )}
                                 >
@@ -8165,25 +8323,28 @@ export default function App() {
                 >
                   <div className={cn(
                     "p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border",
-                    isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                    isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                   )}>
                     <div className="flex items-center gap-3.5">
-                      <div className="w-10 h-10 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-white shrink-0">
+                      <div className={cn(
+                        "w-10 h-10 rounded-xl border flex items-center justify-center shrink-0",
+                        isDark ? "bg-black border-[#3F3F46] text-white" : "bg-slate-100 border-slate-200 text-slate-900"
+                      )}>
                         <Bell className="w-5 h-5" />
                       </div>
                       <div>
                         <h2 className={cn("text-base sm:text-lg font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>Central de Alertas</h2>
-                        <p className="text-xs text-zinc-500">Vencimentos e contratos pendentes</p>
+                        <p className={cn("text-xs", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Vencimentos e contratos pendentes</p>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         onClick={requestNotificationPermission}
                         className={cn(
-                          "px-3.5 py-2 rounded-xl border text-xs font-medium transition-all flex items-center gap-2 active:scale-95",
+                          "px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors flex items-center gap-2 active:scale-95",
                           isNativeNotificationsEnabled 
-                            ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                            : "bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.08]"
+                            ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
+                            : isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-700"
                         )}
                       >
                         <Bell className="w-3.5 h-3.5" />
@@ -8205,25 +8366,27 @@ export default function App() {
                   {notifications.length === 0 ? (
                     <div className={cn(
                       "py-16 px-6 rounded-2xl text-center border",
-                      isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200"
+                      isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200"
                     )}>
-                      <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 mb-4 flex items-center justify-center mx-auto">
+                      <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/25 mb-4 flex items-center justify-center mx-auto">
                         <Check className="w-5 h-5 text-emerald-400" />
                       </div>
                       <h3 className={cn("text-base font-semibold mb-1", isDark ? "text-white" : "text-slate-900")}>Tudo em dia</h3>
-                      <p className="text-zinc-500 text-xs max-w-xs mx-auto">Não há notificações ou atrasos registrados no momento.</p>
+                      <p className={cn("text-xs max-w-xs mx-auto", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Não há notificações ou atrasos registrados no momento.</p>
                     </div>
                   ) : (
                     <div className={cn(
                       "rounded-2xl border overflow-hidden divide-y",
-                      isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                      isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                     )}>
                       {notifications.map((n) => (
                         <div key={n.id} className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="flex items-start gap-3.5 min-w-0">
                             <div className={cn(
-                              "w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5",
-                              n.type === 'overdue' ? "bg-red-500/10 text-red-400" : "bg-white/[0.06] text-zinc-200"
+                              "w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 border",
+                              n.type === 'overdue'
+                                ? "bg-red-500/10 border-red-500/25 text-red-400"
+                                : isDark ? "bg-black border-[#3F3F46] text-white" : "bg-slate-100 border-slate-200 text-slate-700"
                             )}>
                               {n.type === 'overdue' ? <AlertTriangle className="w-4 h-4" /> : <Calendar className="w-4 h-4" />}
                             </div>
@@ -8232,15 +8395,15 @@ export default function App() {
                                 <h4 className={cn("text-sm font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>{n.item.clientName}</h4>
                                 <span className={cn(
                                   "text-[10px] font-semibold uppercase tracking-wide",
-                                  n.type === 'overdue' ? "text-red-400" : "text-zinc-400"
+                                  n.type === 'overdue' ? "text-red-400" : isDark ? "text-[#D4D4D8]" : "text-slate-500"
                                 )}>
                                   · {n.type === 'overdue' ? 'Atrasado' : 'Vencimento'}
                                 </span>
-                                <span className="text-xs text-zinc-500 tabular-nums">
+                                <span className="text-xs text-zinc-400 tabular-nums">
                                   · {safeFormatDate(n.date, 'dd/MM/yyyy')}
                                 </span>
                               </div>
-                              <p className={cn("text-xs leading-relaxed", isDark ? "text-zinc-400" : "text-slate-600")}>
+                              <p className={cn("text-xs leading-relaxed", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>
                                 {n.message}
                               </p>
                             </div>
@@ -8259,15 +8422,15 @@ export default function App() {
                                 setFilterDate('');
                                 markNotificationAsRead(n.id);
                               }}
-                              className="flex-1 sm:flex-initial px-4 py-2 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold transition-all active:scale-95"
+                              className="flex-1 sm:flex-initial px-4 py-2 bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-semibold transition-colors active:scale-95"
                             >
                               Gerenciar
                             </button>
                             <button 
                               onClick={() => markNotificationAsRead(n.id)}
                               className={cn(
-                                "px-3.5 py-2 rounded-xl text-xs font-medium transition-all active:scale-95 border",
-                                isDark ? "bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.08]" : "bg-slate-50 text-slate-600 border-slate-200"
+                                "px-3.5 py-2 rounded-xl text-xs font-medium transition-colors active:scale-95 border",
+                                isDark ? "bg-black text-[#D4D4D8] border-[#3F3F46] hover:border-[#71717A] hover:text-white" : "bg-slate-50 text-slate-600 border-slate-200"
                               )}
                             >
                               Arquivar
@@ -8285,13 +8448,13 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
                   transition={{ duration: 0.25 }}
-                  className="max-w-xl mx-auto py-2 sm:py-4"
+                  className="w-full py-1 sm:py-2"
                 >
                   {activeSettingsSection === 'menu' ? (
-                    <div className="space-y-4">
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                       <div className={cn(
-                        "rounded-2xl border overflow-hidden divide-y",
-                        isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                        "lg:col-span-7 rounded-2xl border overflow-hidden divide-y",
+                        isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                       )}>
                         {[
                           { id: 'perfil', title: 'Perfil', subtitle: 'Identidade e branding da conta', icon: <UserIcon className="w-4 h-4" /> },
@@ -8304,43 +8467,52 @@ export default function App() {
                             onClick={() => {
                               setActiveSettingsSection(item.id as typeof activeSettingsSection);
                             }}
-                            className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] group"
+                            className={cn(
+                              "w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition-colors group",
+                              isDark ? "hover:bg-white/[0.03]" : "hover:bg-slate-50"
+                            )}
                           >
                             <div className="flex items-center gap-3.5 min-w-0">
-                              <div className="w-9 h-9 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-zinc-300 group-hover:text-white transition-colors shrink-0">
+                              <div className={cn(
+                                "w-9 h-9 rounded-full border flex items-center justify-center transition-colors shrink-0",
+                                isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8] group-hover:text-white group-hover:border-[#71717A]" : "bg-slate-100 border-slate-200 text-slate-600"
+                              )}>
                                 {item.icon}
                               </div>
                               <div className="min-w-0">
                                 <h4 className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>{item.title}</h4>
-                                <p className="text-xs text-zinc-500 truncate">{item.subtitle}</p>
+                                <p className={cn("text-xs truncate", isDark ? "text-[#D4D4D8]/80" : "text-slate-500")}>{item.subtitle}</p>
                               </div>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
+                            <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white shrink-0" />
                           </button>
                         ))}
                       </div>
 
                       <div className={cn(
-                        "rounded-2xl border p-4 sm:p-5 space-y-3.5",
-                        isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                        "lg:col-span-5 rounded-2xl border p-5 space-y-4",
+                        isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                       )}>
                         <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="w-9 h-9 rounded-full bg-white/[0.05] border border-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0">
+                          <div className={cn(
+                            "w-9 h-9 rounded-full border flex items-center justify-center shrink-0",
+                            isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-600"
+                          )}>
                             <ArrowUpDown className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
                             <h4 className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>
                               Ordenação Padrão das Listas
                             </h4>
-                            <p className="text-xs text-zinc-500">
+                            <p className={cn("text-xs", isDark ? "text-[#D4D4D8]/80" : "text-slate-500")}>
                               Aplicada automaticamente em Clientes e Empréstimos
                             </p>
                           </div>
                         </div>
 
                         <div className={cn(
-                          "grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 rounded-xl border",
-                          isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-slate-100 border-slate-200"
+                          "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 p-1.5 rounded-xl border",
+                          isDark ? "bg-black border-[#27272A]" : "bg-slate-100 border-slate-200"
                         )}>
                           {([
                             { id: 'alpha', label: 'Ordem alfabética (A–Z)' },
@@ -8359,10 +8531,10 @@ export default function App() {
                                   setAddSuccess(`Ordenação padrão alterada para ${opt.label}.`);
                                 }}
                                 className={cn(
-                                  "px-3 py-2 rounded-lg text-xs font-medium transition-colors text-center",
+                                  "px-3.5 py-2.5 rounded-lg text-xs font-medium transition-colors text-center",
                                   active
-                                    ? (isDark ? "bg-[#F5F5F7] text-black font-semibold" : "bg-slate-900 text-white font-semibold")
-                                    : (isDark ? "text-zinc-400 hover:text-white" : "text-slate-600 hover:text-slate-900")
+                                    ? (isDark ? "bg-white text-black font-semibold" : "bg-slate-900 text-white font-semibold")
+                                    : (isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900")
                                 )}
                               >
                                 {opt.label}
@@ -8377,14 +8549,20 @@ export default function App() {
                       key={`section-${activeSettingsSection}`}
                       initial={{ opacity: 0, scale: 0.99 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="bg-[#090A0D] border border-white/[0.08] rounded-2xl overflow-hidden"
+                      className={cn(
+                        "max-w-4xl border rounded-2xl overflow-hidden",
+                        isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
+                      )}
                     >
                       <div className="p-5 sm:p-6 space-y-6">
                         {activeSettingsSection === 'perfil' && (
-                          <div className="space-y-6">
-                            <div className="flex justify-center">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+                            <div className="flex justify-center shrink-0">
                               <div className="relative group">
-                                <div className="w-20 h-20 rounded-full overflow-hidden bg-white/[0.05] border border-white/[0.12] flex items-center justify-center transition-all group-hover:border-white/40">
+                                <div className={cn(
+                                  "w-20 h-20 rounded-full overflow-hidden border flex items-center justify-center transition-colors",
+                                  isDark ? "bg-black border-[#3F3F46] group-hover:border-[#71717A]" : "bg-slate-100 border-slate-200"
+                                )}>
                                   {newProfilePicture ? (
                                     <img src={newProfilePicture} className="w-full h-full object-cover" alt="Preview" />
                                   ) : (
@@ -8413,13 +8591,16 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="space-y-1.5">
-                              <label className="text-xs font-medium text-zinc-400 ml-0.5">Nome Institucional</label>
+                            <div className="space-y-1.5 flex-1">
+                              <label className={cn("text-xs font-medium ml-0.5 block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Nome Institucional</label>
                               <input 
                                 type="text"
                                 value={newDisplayName}
                                 onChange={(e) => setNewDisplayName(e.target.value)}
-                                className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl px-4 py-3 text-sm text-white focus:border-white/30 focus:outline-none transition-all"
+                                className={cn(
+                                  "w-full border rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors",
+                                  isDark ? "bg-black border-[#3F3F46] text-white focus:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-900"
+                                )}
                               />
                             </div>
                           </div>
@@ -8427,39 +8608,45 @@ export default function App() {
 
                         {activeSettingsSection === 'recebimentos' && (
                           <div className="space-y-6">
-                            <div className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                               <div className="space-y-1.5">
-                                <label className="text-xs font-medium text-zinc-400 ml-0.5">Chave PIX</label>
+                                <label className={cn("text-xs font-medium ml-0.5 block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Chave PIX</label>
                                 <input 
                                   type="text"
                                   value={newPixKey}
                                   onChange={(e) => setNewPixKey(e.target.value)}
-                                  className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl px-4 py-3 text-sm text-white focus:border-white/30 focus:outline-none transition-all"
+                                  className={cn(
+                                    "w-full border rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors",
+                                    isDark ? "bg-black border-[#3F3F46] text-white focus:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-900"
+                                  )}
                                 />
                               </div>
                               <div className="space-y-1.5">
-                                <label className="text-xs font-medium text-zinc-400 ml-0.5">Titular</label>
+                                <label className={cn("text-xs font-medium ml-0.5 block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Titular</label>
                                 <input 
                                   type="text"
                                   value={newPixName}
                                   onChange={(e) => setNewPixName(e.target.value)}
-                                  className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl px-4 py-3 text-sm text-white focus:border-white/30 focus:outline-none transition-all"
+                                  className={cn(
+                                    "w-full border rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors",
+                                    isDark ? "bg-black border-[#3F3F46] text-white focus:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-900"
+                                  )}
                                 />
                               </div>
                             </div>
 
                             <div className="space-y-2.5">
-                              <label className="text-xs font-medium text-zinc-400 ml-0.5 block">Instituição Bancária</label>
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-[220px] overflow-y-auto pr-1 custom-scrollbar">
+                              <label className={cn("text-xs font-medium ml-0.5 block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Instituição Bancária</label>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 max-h-[240px] overflow-y-auto pr-1 custom-scrollbar">
                                 {BRAZILIAN_BANKS.map((bank) => (
                                   <button
                                     key={bank.id}
                                     onClick={() => setNewPixBank(bank.name)}
                                     className={cn(
-                                      "flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition-all active:scale-95",
+                                      "flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition-colors active:scale-95",
                                       newPixBank === bank.name 
-                                        ? "bg-white/[0.1] border-white/40" 
-                                        : "bg-white/[0.03] border-white/[0.05] hover:border-white/15"
+                                        ? isDark ? "bg-white/[0.08] border-white" : "bg-slate-100 border-slate-900"
+                                        : isDark ? "bg-black border-[#27272A] hover:border-[#71717A]" : "bg-white border-slate-200 hover:border-slate-300"
                                     )}
                                   >
                                     <div 
@@ -8468,7 +8655,7 @@ export default function App() {
                                     >
                                       {bank.short}
                                     </div>
-                                    <span className="text-[10px] font-medium text-zinc-400 truncate w-full text-center">
+                                    <span className={cn("text-[10px] font-medium truncate w-full text-center", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>
                                       {bank.name.split(' ')[0]}
                                     </span>
                                   </button>
@@ -8479,22 +8666,28 @@ export default function App() {
                         )}
 
                         {activeSettingsSection === 'mensagem' && (
-                          <div className="space-y-6">
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             {/* Standard Template */}
                             <div className="space-y-2.5">
-                              <label className="text-xs font-medium text-zinc-400 block">Template de Cobrança Padrão</label>
+                              <label className={cn("text-xs font-medium block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Template de Cobrança Padrão</label>
                               <textarea 
                                 value={systemSettings.whatsappTemplate}
                                 onChange={(e) => setSystemSettings(prev => ({ ...prev, whatsappTemplate: e.target.value }))}
-                                rows={5}
-                                className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl p-4 text-xs leading-relaxed text-zinc-200 focus:border-white/30 focus:outline-none transition-all"
+                                rows={6}
+                                className={cn(
+                                  "w-full border rounded-xl p-4 text-xs leading-relaxed focus:outline-none transition-colors",
+                                  isDark ? "bg-black border-[#3F3F46] text-white focus:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-900"
+                                )}
                               />
                               <div className="flex flex-wrap gap-1.5">
                                 {['{nome}', '{valor do capital}', '{valor do juros}', '{vencimento}', '{pix}'].map(tag => (
                                   <button 
                                     key={tag}
                                     onClick={() => setSystemSettings(prev => ({ ...prev, whatsappTemplate: prev.whatsappTemplate + tag }))}
-                                    className="px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] rounded-lg text-[11px] font-medium text-zinc-300 transition-all"
+                                    className={cn(
+                                      "px-2.5 py-1 border rounded-lg text-[11px] font-medium transition-colors",
+                                      isDark ? "bg-black hover:border-[#71717A] border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-700"
+                                    )}
                                   >
                                     {tag}
                                   </button>
@@ -8503,9 +8696,12 @@ export default function App() {
                             </div>
 
                             {/* Overdue Template */}
-                            <div className="space-y-2.5 pt-5 border-t border-white/[0.06]">
+                            <div className={cn(
+                              "space-y-2.5 pt-5 lg:pt-0 border-t lg:border-t-0 lg:border-l lg:pl-6",
+                              isDark ? "border-[#27272A]" : "border-slate-200"
+                            )}>
                               <div className="flex items-center justify-between gap-2">
-                                <label className="text-xs font-medium text-zinc-400 block">Template de Cobrança de Atrasados</label>
+                                <label className={cn("text-xs font-medium block", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Template de Cobrança de Atrasados</label>
                                 {systemSettings.whatsappOverdueTemplate !== DEFAULT_SETTINGS.whatsappOverdueTemplate && (
                                   <button
                                     type="button"
@@ -8519,29 +8715,35 @@ export default function App() {
                               <textarea 
                                 value={systemSettings.whatsappOverdueTemplate || ''}
                                 onChange={(e) => setSystemSettings(prev => ({ ...prev, whatsappOverdueTemplate: e.target.value }))}
-                                rows={5}
-                                className="w-full bg-white/[0.04] border border-white/[0.09] rounded-xl p-4 text-xs leading-relaxed text-zinc-200 focus:border-white/30 focus:outline-none transition-all"
+                                rows={6}
+                                className={cn(
+                                  "w-full border rounded-xl p-4 text-xs leading-relaxed focus:outline-none transition-colors",
+                                  isDark ? "bg-black border-[#3F3F46] text-white focus:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-900"
+                                )}
                               />
                               <div className="flex flex-wrap gap-1.5">
                                 {['{nome}', '{valor_principal}', '{valor_juros}', '{meses_atraso}', '{total_bruto}', '{pix}'].map(tag => (
                                   <button 
                                     key={tag}
                                     onClick={() => setSystemSettings(prev => ({ ...prev, whatsappOverdueTemplate: (prev.whatsappOverdueTemplate || '') + tag }))}
-                                    className="px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] rounded-lg text-[11px] font-medium text-zinc-300 transition-all"
+                                    className={cn(
+                                      "px-2.5 py-1 border rounded-lg text-[11px] font-medium transition-colors",
+                                      isDark ? "bg-black hover:border-[#71717A] border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-700"
+                                    )}
                                   >
                                     {tag}
                                   </button>
                                 ))}
                               </div>
                               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                                Utilize <span className="text-zinc-300 font-medium">{'{meses_atraso}'}</span> (ex: 1 mês / 2 meses), <span className="text-zinc-300 font-medium">{'{valor_principal}'}</span> e <span className="text-zinc-300 font-medium">{'{valor_juros}'}</span> dinamicamente.
+                                Utilize <span className={cn("font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>{'{meses_atraso}'}</span> (ex: 1 mês / 2 meses), <span className={cn("font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>{'{valor_principal}'}</span> e <span className={cn("font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>{'{valor_juros}'}</span> dinamicamente.
                               </p>
                             </div>
                           </div>
                         )}
 
                         {activeSettingsSection === 'dados' && (
-                          <div className="divide-y divide-white/[0.06] -mx-5 sm:-mx-6 -mt-5 sm:-mt-6">
+                          <div className={cn("divide-y -mx-5 sm:-mx-6 -mt-5 sm:-mt-6", isDark ? "divide-[#27272A]" : "divide-slate-100")}>
                             <button 
                               onClick={() => {
                                 const data = {
@@ -8561,8 +8763,8 @@ export default function App() {
                               className="w-full flex items-center justify-between px-5 sm:px-6 py-4 hover:bg-white/[0.03] transition-colors"
                             >
                               <div className="flex items-center gap-3.5">
-                                <Download className="w-4 h-4 text-zinc-300" />
-                                <span className="text-sm font-medium text-white">Exportar Backup (JSON)</span>
+                                <Download className={cn("w-4 h-4", isDark ? "text-[#D4D4D8]" : "text-slate-600")} />
+                                <span className={cn("text-sm font-medium", isDark ? "text-white" : "text-slate-900")}>Exportar Backup (JSON)</span>
                               </div>
                               <ChevronRight className="w-4 h-4 text-zinc-500" />
                             </button>
@@ -8570,9 +8772,9 @@ export default function App() {
                             <div className="px-5 sm:px-6 py-4 space-y-3">
                               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                                 <div className="flex items-center gap-3.5">
-                                  <ScanFace className="w-4 h-4 text-zinc-300 shrink-0" />
+                                  <ScanFace className={cn("w-4 h-4 shrink-0", isDark ? "text-[#D4D4D8]" : "text-slate-600")} />
                                   <div>
-                                    <h4 className="text-sm font-medium text-white">Face ID / Biometria</h4>
+                                    <h4 className={cn("text-sm font-medium", isDark ? "text-white" : "text-slate-900")}>Face ID / Biometria</h4>
                                     <p className="text-xs text-zinc-500">
                                       {isFaceIDRegistered ? "Ativado neste dispositivo" : "Não configurado neste dispositivo"}
                                     </p>
@@ -8583,10 +8785,10 @@ export default function App() {
                                   onClick={handleRegisterFaceID}
                                   disabled={isAuthenticatingFaceID}
                                   className={cn(
-                                    "px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shrink-0 active:scale-95",
+                                    "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 active:scale-95",
                                     isFaceIDRegistered 
                                       ? "bg-emerald-500/15 border border-emerald-500/30 text-emerald-400" 
-                                      : "bg-[#F5F5F7] text-black hover:bg-white"
+                                      : "bg-white text-black hover:bg-zinc-200"
                                   )}
                                 >
                                   <Fingerprint className="w-3.5 h-3.5" />
@@ -8605,7 +8807,7 @@ export default function App() {
                                 <div className="flex items-center gap-3.5">
                                   <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
                                   <div>
-                                    <h4 className="text-sm font-medium text-white">Sincronização do Dashboard</h4>
+                                    <h4 className={cn("text-sm font-medium", isDark ? "text-white" : "text-slate-900")}>Sincronização do Dashboard</h4>
                                     <p className="text-xs text-zinc-500">
                                       {userProfile?.lastClosureDate 
                                         ? `Marco ativo: ${safeFormatDate(userProfile.lastClosureDate, 'dd/MM/yyyy HH:mm')}`
@@ -8627,7 +8829,7 @@ export default function App() {
                                         console.error('Error clearing closure date:', e);
                                       }
                                     }}
-                                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#F5F5F7] text-black hover:bg-white transition-all shrink-0 active:scale-95"
+                                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white text-black hover:bg-zinc-200 transition-colors shrink-0 active:scale-95"
                                   >
                                     Exibir Todas
                                   </button>
@@ -8637,19 +8839,21 @@ export default function App() {
                           </div>
                         )}
 
-                        <button 
-                          onClick={() => {
-                            if (activeSettingsSection === 'perfil' || activeSettingsSection === 'recebimentos') {
-                              handleSaveProfile();
-                            } else if (activeSettingsSection === 'regras' || activeSettingsSection === 'mensagem' || activeSettingsSection === 'aparencia') {
-                              handleSaveSystemSettings(systemSettings);
-                            }
-                            setActiveSettingsSection('menu');
-                          }}
-                          className="w-full py-3.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl font-semibold text-xs transition-all active:scale-[0.98]"
-                        >
-                          Salvar Alterações e Voltar
-                        </button>
+                        <div className="flex justify-end">
+                          <button 
+                            onClick={() => {
+                              if (activeSettingsSection === 'perfil' || activeSettingsSection === 'recebimentos') {
+                                handleSaveProfile();
+                              } else if (activeSettingsSection === 'regras' || activeSettingsSection === 'mensagem' || activeSettingsSection === 'aparencia') {
+                                handleSaveSystemSettings(systemSettings);
+                              }
+                              setActiveSettingsSection('menu');
+                            }}
+                            className="w-full sm:w-auto sm:min-w-[240px] px-6 py-3 bg-white hover:bg-zinc-200 text-black rounded-xl font-semibold text-xs transition-colors active:scale-[0.98]"
+                          >
+                            Salvar Alterações e Voltar
+                          </button>
+                        </div>
                       </div>
                     </motion.div>
                   )}
@@ -8661,43 +8865,61 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
                   transition={{ duration: 0.25 }}
-                  className="max-w-xl mx-auto py-2 sm:py-4"
+                  className="max-w-4xl py-1 sm:py-2"
                 >
                   <div className={cn(
-                    "p-5 sm:p-7 rounded-2xl border transition-all space-y-6",
-                    isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                    "p-5 sm:p-7 rounded-2xl border transition-colors space-y-6",
+                    isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                   )}>
-                    <div className="flex items-center gap-4 pb-5 border-b border-white/[0.06]">
-                      <div className="relative w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-white via-[#E5E5E5] to-[#71717A] shrink-0">
-                        <div className={cn(
-                          "w-full h-full rounded-full flex items-center justify-center font-bold text-base uppercase",
-                          isDark ? "bg-black text-white" : "bg-white text-slate-900"
-                        )}>
-                          RL
+                    <div className={cn(
+                      "flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b",
+                      isDark ? "border-[#27272A]" : "border-slate-200"
+                    )}>
+                      <div className="flex items-center gap-4">
+                        <div className="relative w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-white via-[#E5E5E5] to-[#71717A] shrink-0">
+                          <div className={cn(
+                            "w-full h-full rounded-full flex items-center justify-center font-bold text-base uppercase",
+                            isDark ? "bg-black text-white" : "bg-white text-slate-900"
+                          )}>
+                            RL
+                          </div>
+                          <div className="absolute -bottom-0.5 -right-0.5 bg-white text-black p-1 rounded-full border border-black">
+                            <ShieldCheck className="w-3 h-3" />
+                          </div>
                         </div>
-                        <div className="absolute -bottom-0.5 -right-0.5 bg-[#F5F5F7] text-black p-1 rounded-full border border-black">
-                          <ShieldCheck className="w-3 h-3" />
+                        <div>
+                          <h3 className={cn("text-base font-bold", isDark ? "text-white" : "text-slate-900")}>
+                            Reyne Lucas
+                          </h3>
+                          <p className={cn("text-xs", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Criador do Sistema · Nexus Private</p>
                         </div>
                       </div>
-                      <div>
-                        <h3 className={cn("text-base font-bold", isDark ? "text-white" : "text-slate-900")}>
-                          Reyne Lucas
-                        </h3>
-                        <p className="text-xs text-zinc-400">Criador do Sistema · Nexus Private</p>
-                      </div>
+
+                      <a 
+                        href="https://wa.me/5591993805974?text=Ol%C3%A1%20Reyne%20Lucas!%20Estou%20utilizando%20o%20sistema%20de%20gest%C3%A3o%20Nexus%20Private%20e%20gostaria%20de%20solicitar%20aux%C3%ADlio%20t%C3%A9cnico%20sobre%20o%20sistema."
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full sm:w-auto px-5 py-3 bg-white hover:bg-zinc-200 text-black rounded-xl font-semibold text-xs active:scale-[0.98] transition-colors flex items-center justify-center gap-2 shrink-0"
+                      >
+                        <WhatsAppIcon variant="current" className="w-4 h-4 text-[#16a34a]" />
+                        <span>Falar no WhatsApp</span>
+                      </a>
                     </div>
 
-                    <p className={cn("text-xs sm:text-sm leading-relaxed", isDark ? "text-zinc-400" : "text-slate-600")}>
+                    <p className={cn("text-xs sm:text-sm leading-relaxed", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>
                       Projetado para performance, controle financeiro e inteligência de crédito. Para dúvidas técnicas ou suporte operacional, utilize os canais diretos abaixo.
                     </p>
 
-                    <div className={cn("rounded-xl border divide-y", isDark ? "border-white/[0.08] divide-white/[0.06]" : "border-slate-200 divide-slate-100")}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <a
                         href="mailto:reyneperdigao@gmail.com"
-                        className="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-white/[0.03] transition-colors"
+                        className={cn(
+                          "flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border transition-colors",
+                          isDark ? "bg-black border-[#3F3F46] hover:border-[#71717A]" : "bg-slate-50 border-slate-200 hover:border-slate-300"
+                        )}
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <Mail className="w-4 h-4 text-zinc-400 shrink-0" />
+                          <Mail className="w-4 h-4 text-[#D4D4D8] shrink-0" />
                           <div className="min-w-0">
                             <p className="text-[11px] text-zinc-500">E-mail Direto</p>
                             <p className={cn("text-xs font-medium truncate", isDark ? "text-white" : "text-slate-900")}>reyneperdigao@gmail.com</p>
@@ -8710,28 +8932,21 @@ export default function App() {
                         href="https://wa.me/5591993805974?text=Ol%C3%A1%20Reyne%20Lucas!%20Estou%20utilizando%20o%20sistema%20de%20gest%C3%A3o%20Nexus%20Private%20e%20gostaria%20de%20solicitar%20aux%C3%ADlio%20t%C3%A9cnico%20sobre%20o%20sistema."
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center justify-between gap-3 px-4 py-3.5 hover:bg-white/[0.03] transition-colors"
+                        className={cn(
+                          "flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border transition-colors",
+                          isDark ? "bg-black border-[#3F3F46] hover:border-[#71717A]" : "bg-slate-50 border-slate-200 hover:border-slate-300"
+                        )}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <WhatsAppIcon variant="brand" className="w-4 h-4 shrink-0" />
                           <div className="min-w-0">
                             <p className="text-[11px] text-zinc-500">WhatsApp Suporte</p>
-                            <p className={cn("text-xs font-medium", isDark ? "text-white" : "text-slate-900")}>(91) 99380-5974</p>
+                            <p className={cn("text-xs font-medium tabular-nums", isDark ? "text-white" : "text-slate-900")}>(91) 99380-5974</p>
                           </div>
                         </div>
-                        <span className="text-[11px] font-medium text-emerald-400">Online</span>
+                        <span className="text-[11px] font-medium text-emerald-400 shrink-0">Online</span>
                       </a>
                     </div>
-
-                    <a 
-                      href="https://wa.me/5591993805974?text=Ol%C3%A1%20Reyne%20Lucas!%20Estou%20utilizando%20o%20sistema%20de%20gest%C3%A3o%20Nexus%20Private%20e%20gostaria%20de%20solicitar%20aux%C3%ADlio%20t%C3%A9cnico%20sobre%20o%20sistema."
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-3.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl font-semibold text-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                    >
-                      <WhatsAppIcon variant="current" className="w-4 h-4 text-[#16a34a]" />
-                      <span>Falar no WhatsApp</span>
-                    </a>
                   </div>
                 </motion.div>
               ) : activeTab === 'Cadastro Online' ? (
@@ -8791,35 +9006,35 @@ export default function App() {
                   {/* Desktop Table */}
                   <div className={cn(
                     "hidden lg:block overflow-x-auto rounded-2xl border",
-                    isDark ? "bg-[#090A0D] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+                    isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                   )}>
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className={cn("border-b", isDark ? "border-white/[0.06]" : "bg-slate-50 border-slate-200")}>
-                          <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Cliente</th>
+                        <tr className={cn("border-b", isDark ? "border-[#27272A]" : "bg-slate-50 border-slate-200")}>
+                          <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Cliente</th>
                           {activeTab === 'Agendados' ? (
                             <>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Valor Agendado</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Data para Efetuar</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Valor Agendado</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Data para Efetuar</th>
                             </>
                           ) : activeTab === 'Quitados' ? (
                             <>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Recebimentos (Separados)</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Data</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Recebimentos (Separados)</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Data</th>
                             </>
                           ) : (
                             <>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Principal</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Vencimento</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Taxa</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Total</th>
-                              <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500">Status</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Principal</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Vencimento</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Taxa</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Total</th>
+                              <th className={cn("px-5 py-3.5 text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Status</th>
                             </>
                           )}
-                          <th className="px-5 py-3.5 text-[11px] font-medium text-zinc-500 text-right">Ações</th>
+                          <th className={cn("px-5 py-3.5 text-[11px] font-medium text-right", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Ações</th>
                         </tr>
                       </thead>
-                      <tbody className={cn("divide-y", isDark ? "divide-white/[0.05]" : "divide-slate-100")}>
+                      <tbody className={cn("divide-y", isDark ? "divide-[#27272A]" : "divide-slate-100")}>
                         {loading ? (
                           Array.from({ length: 5 }).map((_, rowIndex) => (
                             <tr key={`loan-ske-${rowIndex}`} className="animate-pulse">
@@ -9055,7 +9270,7 @@ export default function App() {
                   {/* Mobile Clean Hairline List */}
                   <div className={cn(
                     "lg:hidden rounded-2xl border overflow-hidden divide-y",
-                    isDark ? "bg-[#090A0D] border-white/[0.08] divide-white/[0.06]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                    isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                   )}>
                     {loading ? (
                       Array.from({ length: 4 }).map((_, i) => (
@@ -9320,6 +9535,7 @@ export default function App() {
         </motion.div>
       )}
     </AnimatePresence>
+  </div>
   </div>
 </main>
 
@@ -12680,16 +12896,16 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
     <div 
       onClick={onClick}
       className={cn(
-        "w-full group relative overflow-hidden transition-all duration-200 flex flex-col justify-between rounded-[20px] sm:rounded-[26px] border",
+        "w-full group relative overflow-hidden transition-colors duration-200 flex flex-col justify-between rounded-2xl border",
         isMini
           ? "p-3.5 sm:p-5 space-y-2.5 sm:space-y-3 h-full"
           : compact
-            ? "p-3.5 sm:p-6 space-y-2.5 sm:space-y-4 h-full"
+            ? "p-3.5 sm:p-5 space-y-2.5 sm:space-y-3.5 h-full"
             : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
         isDark
-          ? "bg-gradient-to-b from-[#111318] to-[#090A0D] border-white/[0.08] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06),0_16px_40px_-16px_rgba(0,0,0,0.8)]"
+          ? "bg-black border-[#3F3F46]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
-        onClick && (isDark ? "cursor-pointer active:scale-[0.99] hover:border-white/[0.18]" : "cursor-pointer active:scale-[0.99] hover:border-slate-300"),
+        onClick && (isDark ? "cursor-pointer active:scale-[0.99] hover:border-[#71717A]" : "cursor-pointer active:scale-[0.99] hover:border-slate-300"),
         className
       )}
     >
@@ -12706,7 +12922,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
             <div className="h-3.5 w-12 bg-slate-500/15 rounded animate-pulse" />
           ) : (
             <span className={cn(
-              "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right leading-none", 
+              "font-semibold uppercase tracking-[0.12em] sm:tracking-[0.14em] text-right leading-none tabular-nums", 
               "text-[9.5px] sm:text-[10px]",
               trendTextColors[color]
             )}>
@@ -12717,8 +12933,9 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       </div>
       <div className="relative z-10 min-w-0">
         <span className={cn(
-          "font-semibold text-slate-400 uppercase block break-words leading-tight",
-          "text-[9.5px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-1"
+          "font-semibold uppercase block break-words leading-tight",
+          "text-[9.5px] sm:text-[10px] tracking-[0.12em] sm:tracking-[0.14em] mb-1",
+          isDark ? "text-[#D4D4D8]" : "text-slate-500"
         )}>{title}</span>
         {loading ? (
           <div className="h-5 sm:h-7 w-24 bg-slate-500/15 rounded-lg animate-pulse mt-0.5" />
@@ -12730,7 +12947,7 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
               : compact
                 ? "text-[16px] sm:text-[22px] xl:text-[21px] leading-tight"
                 : "text-[20px] sm:text-[26px] leading-tight",
-            isDark ? "text-white group-hover:text-brand-primary" : "text-slate-900"
+            isDark ? "text-white" : "text-slate-900"
           )}>{value}</div>
         )}
       </div>
