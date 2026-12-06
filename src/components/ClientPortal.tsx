@@ -98,10 +98,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   }, [activeLoans, settledLoans]);
 
   return (
-    <div className="min-h-dvh w-full bg-[#07080B] text-slate-200 flex flex-col overflow-x-clip">
+    <div className="min-h-dvh w-full bg-black text-slate-200 flex flex-col overflow-x-clip">
       {/* Top Bar Contract: 3 clean single-row zones */}
-      <header className="sticky top-0 z-30 bg-[#07080B]/90 backdrop-blur-md border-b border-white/10 pt-[env(safe-area-inset-top)]">
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <header className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-[#27272A] pt-[env(safe-area-inset-top)]">
+        <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <NexusLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
             <span className="text-sm sm:text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
@@ -148,35 +148,35 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <main className="flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         {/* Greeting + Identity Metadata */}
         <div className="space-y-1">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white break-words">
             Olá, {displayName || userEmail.split('@')[0]}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[#A1A1AA]">
             <span>Portal do Cliente</span>
             <span aria-hidden="true">·</span>
-            <span>{userEmail}</span>
+            <span className="break-all">{userEmail}</span>
           </div>
         </div>
 
         {/* KPI Summary Strip */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-white/10 bg-[#101218] p-5 space-y-1.5">
-            <span className="text-xs font-medium text-slate-400 block">Saldo Total em Aberto</span>
+          <div className="rounded-2xl border border-[#3F3F46] bg-black p-5 space-y-1.5">
+            <span className="text-xs font-medium text-[#D4D4D8] block">Saldo Total em Aberto</span>
             <p className="text-2xl font-bold text-white font-mono tabular-nums">
               {formatBRL(summary.totalOpen)}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#101218] p-5 space-y-1.5">
-            <span className="text-xs font-medium text-slate-400 block">Próximo Vencimento</span>
+          <div className="rounded-2xl border border-[#3F3F46] bg-black p-5 space-y-1.5">
+            <span className="text-xs font-medium text-[#D4D4D8] block">Próximo Vencimento</span>
             <p className="text-2xl font-bold text-white font-mono tabular-nums">
               {summary.nextDueDate}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#101218] p-5 space-y-1.5">
-            <span className="text-xs font-medium text-slate-400 block">Parcelas / Contratos</span>
+          <div className="rounded-2xl border border-[#3F3F46] bg-black p-5 space-y-1.5">
+            <span className="text-xs font-medium text-[#D4D4D8] block">Parcelas / Contratos</span>
             <p className="text-2xl font-bold text-white font-mono tabular-nums">
               {summary.activeCount} ativos · {summary.settledCount} quitados
             </p>
