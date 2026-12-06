@@ -151,14 +151,14 @@ const OverdueSparkline = () => (
 );
 
 const LiquidationBars = () => (
-  <div className="w-full h-10 sm:h-14 mt-2.5 sm:mt-4 opacity-70 dark:opacity-80 flex items-end justify-between px-2 gap-[3px]">
-    <div className="w-full bg-emerald-500/20 dark:bg-emerald-500/10 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '35%' }}></div>
-    <div className="w-full bg-emerald-500/25 dark:bg-emerald-500/15 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '55%' }}></div>
-    <div className="w-full bg-emerald-500/20 dark:bg-emerald-500/10 hover:bg-emerald-500/40 rounded-t-[2px] transition-all duration-300" style={{ height: '40%' }}></div>
-    <div className="w-full bg-emerald-500/30 dark:bg-emerald-500/20 hover:bg-emerald-500/50 rounded-t-[2px] transition-all duration-300" style={{ height: '70%' }}></div>
-    <div className="w-full bg-emerald-500/40 dark:bg-emerald-500/25 hover:bg-emerald-500/60 rounded-t-[2px] transition-all duration-300" style={{ height: '60%' }}></div>
-    <div className="w-full bg-emerald-500/60 dark:bg-emerald-500/40 hover:bg-emerald-500/80 rounded-t-[2px] transition-all duration-300" style={{ height: '85%' }}></div>
-    <div className="w-full bg-emerald-500 dark:bg-emerald-500/80 hover:bg-emerald-500 rounded-t-[2px] transition-all duration-300" style={{ height: '95%' }}></div>
+  <div className="w-full h-10 sm:h-12 mt-3 flex items-end justify-between gap-1 opacity-85">
+    <div className="w-full bg-slate-200 dark:bg-[#27272A] rounded-t-[2px] transition-colors duration-300" style={{ height: '35%' }}></div>
+    <div className="w-full bg-slate-200 dark:bg-[#27272A] rounded-t-[2px] transition-colors duration-300" style={{ height: '55%' }}></div>
+    <div className="w-full bg-slate-300 dark:bg-[#3F3F46] rounded-t-[2px] transition-colors duration-300" style={{ height: '40%' }}></div>
+    <div className="w-full bg-slate-300 dark:bg-[#3F3F46] rounded-t-[2px] transition-colors duration-300" style={{ height: '70%' }}></div>
+    <div className="w-full bg-slate-400 dark:bg-[#52525B] rounded-t-[2px] transition-colors duration-300" style={{ height: '60%' }}></div>
+    <div className="w-full bg-slate-500 dark:bg-[#A1A1AA] rounded-t-[2px] transition-colors duration-300" style={{ height: '85%' }}></div>
+    <div className="w-full bg-slate-900 dark:bg-white rounded-t-[2px] transition-colors duration-300" style={{ height: '95%' }}></div>
   </div>
 );
 
@@ -5708,8 +5708,8 @@ export default function App() {
               >
 
                 <Icon className={cn(
-                  "w-[18px] h-[18px] shrink-0 transition-transform duration-200", 
-                  isActive ? "text-black" : "group-hover:text-brand-primary"
+                  "w-[18px] h-[18px] shrink-0 transition-colors duration-200", 
+                  isActive ? (isDark ? "text-black" : "text-white") : "group-hover:text-white"
                 )} />
                 {!isSidebarCollapsed && (
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] whitespace-nowrap">
@@ -5720,7 +5720,7 @@ export default function App() {
                   <span className={cn(
                     "ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold leading-none tabular-nums",
                     isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
-                    isActive ? "bg-black text-white" : "bg-brand-primary text-black"
+                    isActive ? "bg-black text-white" : "bg-white text-black"
                   )}>
                     {pendingRegistrationsCount}
                   </span>
@@ -5739,14 +5739,17 @@ export default function App() {
           <div className={cn(
             "border transition-colors overflow-hidden",
             isSidebarCollapsed ? "p-2 rounded-xl" : "p-3.5 rounded-2xl",
-            isDark ? "bg-black border-[#27272A]" : "bg-slate-50 border-slate-200/80"
+            isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200/80"
           )}>
             <div className={cn("flex items-center mb-3", isSidebarCollapsed ? "justify-center mb-0" : "gap-3")}>
-              <div className="w-9 h-9 rounded-xl bg-brand-primary/10 border border-white/[0.08] flex items-center justify-center overflow-hidden shrink-0">
+              <div className={cn(
+                "w-9 h-9 rounded-xl border flex items-center justify-center overflow-hidden shrink-0",
+                isDark ? "bg-white/[0.04] border-[#3F3F46]" : "bg-slate-100 border-slate-200"
+              )}>
                 {userProfile?.profilePicture ? (
                   <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="User" />
                 ) : (
-                  <UserIcon className="w-4 h-4 text-brand-primary" />
+                  <UserIcon className={cn("w-4 h-4", isDark ? "text-[#D4D4D8]" : "text-slate-600")} />
                 )}
               </div>
               {!isSidebarCollapsed && (
@@ -5754,7 +5757,7 @@ export default function App() {
                   <span className={cn("text-xs font-bold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
                     {userProfile?.displayName || user.displayName || 'Usuário'}
                   </span>
-                  <span className="text-[10px] text-slate-500 font-medium truncate">
+                  <span className={cn("text-[10px] font-medium truncate", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                     {user.email}
                   </span>
                 </div>
@@ -5763,7 +5766,7 @@ export default function App() {
             {!isSidebarCollapsed && (
               <button 
                 onClick={() => auth.signOut()}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[10px] font-bold uppercase tracking-[0.14em] bg-brand-danger/10 text-brand-danger border border-brand-danger/15 hover:bg-brand-danger/20 transition-all duration-200"
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[10px] font-bold uppercase tracking-[0.14em] bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/15 transition-colors duration-200"
               >
                 <LogOut className="w-3.5 h-3.5" /> Sair do Sistema
               </button>
@@ -5919,8 +5922,8 @@ export default function App() {
                   localStorage.setItem('nexus_sidebar_collapsed', String(newValue));
                 }}
                 className={cn(
-                  "p-2.5 border transition-all duration-200 active:scale-95 rounded-xl group",
-                  isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:border-white/20" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                  "p-2.5 border transition-colors duration-200 active:scale-95 rounded-xl group",
+                  isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                 )}
                 title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
               >
@@ -5935,10 +5938,10 @@ export default function App() {
               <button 
                 onClick={() => setPrivacyMode(!privacyMode)}
                 className={cn(
-                  "p-2 sm:p-2.5 rounded-xl transition-all duration-200 active:scale-95 border",
+                  "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border",
                   privacyMode 
-                    ? "bg-brand-primary/15 border-brand-primary/30 text-brand-primary" 
-                    : isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.07]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                    ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
+                    : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                 )}
                 title={privacyMode ? "Desativar Modo Privado" : "Ativar Modo Privado"}
               >
@@ -5949,16 +5952,16 @@ export default function App() {
                 <button 
                   onClick={() => changeTab('Notificações')}
                   className={cn(
-                    "p-2 sm:p-2.5 rounded-xl transition-all duration-200 active:scale-95 border relative group",
+                    "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group",
                     activeTab === 'Notificações'
-                      ? "text-brand-primary bg-brand-primary/15 border-brand-primary/30"
-                      : isDark ? "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.07]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                      ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
+                      : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                   )}
                   title="Notificações"
                 >
                   <Bell className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
                   {notifications.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-danger rounded-full ring-2 ring-black" />
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-black" />
                   )}
                 </button>
               </div>
@@ -6007,8 +6010,8 @@ export default function App() {
                     }
                   }}
                   className={cn(
-                    "w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 shrink-0 border",
-                    isDark ? "bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300 hover:text-white" : "bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700"
+                    "w-9 h-9 rounded-full flex items-center justify-center transition-colors active:scale-95 shrink-0 border",
+                    isDark ? "bg-black hover:border-[#71717A] border-[#3F3F46] text-[#D4D4D8] hover:text-white" : "bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700"
                   )}
                   title="Voltar"
                 >
@@ -6140,13 +6143,13 @@ export default function App() {
                 <button
                   onClick={() => changeTab('Cadastro Online')}
                   className={cn(
-                    "w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl font-semibold transition-all flex items-center gap-2 text-xs active:scale-[0.98] border",
+                    "w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl font-semibold transition-colors flex items-center gap-2 text-xs active:scale-[0.98] border",
                     isDark
-                      ? "bg-white/[0.06] hover:bg-white/[0.1] text-white border-white/[0.1]"
+                      ? "bg-black hover:border-[#71717A] text-white border-[#3F3F46]"
                       : "bg-slate-900 text-white border-slate-900"
                   )}
                 >
-                  <Link2 className="w-3.5 h-3.5 text-zinc-300" />
+                  <Link2 className="w-3.5 h-3.5 text-[#D4D4D8]" />
                   <span>Cadastro Online</span>
                   {pendingRegistrationsCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-white text-black text-[10px] font-bold leading-none tabular-nums">
@@ -6166,10 +6169,10 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full p-0 sm:py-2 space-y-4 sm:space-y-6 pb-2 sm:pb-0"
+                className="w-full space-y-4 sm:space-y-5 pb-2 sm:pb-0"
               >
                 {/* Welcome Header */}
-                <div className="flex items-center justify-between gap-4 pt-0.5 mb-1">
+                <div className="flex items-center justify-between gap-4">
                   <div className="space-y-1 min-w-0">
                     <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors truncate", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
@@ -6179,7 +6182,7 @@ export default function App() {
                     </h2>
                     <p className={cn(
                       "text-[11px] font-semibold uppercase tracking-[0.18em] leading-none",
-                      isDark ? "text-[#D4D4D8]" : "text-slate-600"
+                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
                     )}>
                       Gerencie seus Empréstimos
                     </p>
@@ -6236,7 +6239,7 @@ export default function App() {
                           <DollarSign className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                             Portfólio Privado
                           </span>
                           <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6246,7 +6249,7 @@ export default function App() {
                       </div>
 
                       <div className="text-right shrink-0">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em] block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em] block", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                           Ativos
                         </span>
                         <span className={cn("text-xs sm:text-sm font-bold tabular-nums", isDark ? "text-white" : "text-slate-800")}>
@@ -6318,11 +6321,11 @@ export default function App() {
                     </div>
 
                     <div className={cn(
-                      "pt-3 border-t flex items-center justify-between gap-4 relative z-10 text-xs",
+                      "pt-3.5 border-t flex items-center justify-between gap-4 relative z-10 text-xs",
                       isDark ? "border-[#27272A]" : "border-slate-200"
                     )}>
                       <div className="min-w-0">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                           Juros Projetados / Ciclo
                         </span>
                         <span className={cn("font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
@@ -6330,7 +6333,7 @@ export default function App() {
                         </span>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-wider block", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                           Inadimplência
                         </span>
                         <span className={cn("font-bold tabular-nums", portfolioInsights.riskPct > 0 ? "text-red-400" : "text-emerald-400")}>
@@ -6341,7 +6344,7 @@ export default function App() {
                   </motion.div>
 
                   {/* SECONDARY 2x2 KPI GRID */}
-                  <div className="lg:col-span-5 grid grid-cols-2 gap-3 sm:gap-4">
+                  <div className="lg:col-span-5 grid grid-cols-2 grid-rows-2 gap-3.5 sm:gap-4 h-full">
                     <StatCard 
                       title="Capital Recebido" 
                       value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalRecebido)} 
@@ -6447,7 +6450,7 @@ export default function App() {
                         <>
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-4">
                             <div>
-                              <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                              <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                                 Performance Financeira
                               </span>
                               <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6476,13 +6479,13 @@ export default function App() {
                             </span>
                             <div className="flex items-center gap-3 sm:gap-5 min-w-0">
                               <span className="tabular-nums truncate">
-                                <span className={cn("mr-1", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Juros:</span>
+                                <span className={cn("mr-1", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Juros:</span>
                                 <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.interestPayments)}
                                 </strong>
                               </span>
                               <span className="tabular-nums truncate">
-                                <span className={cn("mr-1", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Capital:</span>
+                                <span className={cn("mr-1", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Capital:</span>
                                 <strong className={isDark ? "text-white" : "text-slate-900"}>
                                   {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.capitalPayments)}
                                 </strong>
@@ -6519,8 +6522,8 @@ export default function App() {
                                       className={cn(
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.interestPayments > 0
-                                          ? (isDark ? "bg-emerald-500/80" : "bg-emerald-600")
-                                          : isDark ? "bg-white/10" : "bg-slate-200"
+                                          ? (isDark ? "bg-emerald-400/85" : "bg-emerald-600")
+                                          : isDark ? "bg-[#27272A]" : "bg-slate-200"
                                       )}
                                       style={{ height: `${interestHeight}%` }}
                                     />
@@ -6529,7 +6532,7 @@ export default function App() {
                                         "w-2 sm:w-2.5 rounded-t-sm transition-all duration-300",
                                         item.capitalPayments > 0
                                           ? isDark ? "bg-[#D4D4D8]" : "bg-slate-800"
-                                          : isDark ? "bg-white/10" : "bg-slate-200"
+                                          : isDark ? "bg-[#27272A]" : "bg-slate-200"
                                       )}
                                       style={{ height: `${capitalHeight}%` }}
                                     />
@@ -6538,7 +6541,7 @@ export default function App() {
                                     "text-[10px] font-bold uppercase tracking-wider tabular-nums",
                                     isSelected
                                       ? isDark ? "text-white" : "text-slate-900"
-                                      : "text-zinc-500"
+                                      : isDark ? "text-[#A1A1AA]" : "text-slate-500"
                                   )}>
                                     {item.monthName}
                                   </span>
@@ -6566,7 +6569,7 @@ export default function App() {
                     <div>
                       <div className="flex items-start justify-between gap-3 mb-2">
                         <div>
-                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                             Visão Estratégica
                           </span>
                           <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
@@ -6593,7 +6596,7 @@ export default function App() {
                         <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-1 tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           <span>{portfolioInsights.next7DaysCount} {portfolioInsights.next7DaysCount === 1 ? 'contrato' : 'contratos'} a vencer</span>
                           <span aria-hidden="true">·</span>
-                          <span className="text-emerald-400 font-semibold">
+                          <span className={isDark ? "text-emerald-400 font-semibold" : "text-emerald-600 font-semibold"}>
                             Juros previstos: {privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.next7DaysInterest)}
                           </span>
                         </div>
@@ -6603,7 +6606,7 @@ export default function App() {
                     {/* Monthly Interest Goal Progress */}
                     <div className={cn("pt-3.5 border-t space-y-2.5", isDark ? "border-[#27272A]" : "border-slate-200")}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em]", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.14em]", isDark ? "text-[#A1A1AA]" : "text-slate-600")}>
                           Meta Mensal de Juros
                         </span>
                         <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
@@ -6611,7 +6614,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
+                      <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-[#27272A]" : "bg-slate-200")}>
                         <div
                           className={cn(
                             "h-full rounded-full transition-all duration-500",
@@ -6621,7 +6624,7 @@ export default function App() {
                         />
                       </div>
 
-                      <div className={cn("flex items-center justify-between gap-2 text-[11px] tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                      <div className={cn("flex items-center justify-between gap-2 text-[11px] tabular-nums", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                         <span>
                           Realizado: <strong className={isDark ? "text-white" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.currentMonthInterestRealized)}</strong>
                         </span>
@@ -6633,360 +6636,385 @@ export default function App() {
                   </motion.div>
                 </div>
 
-              <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 items-stretch mb-4 sm:mb-6">
-                {/* CARD 1: VISÃO DE ATIVOS */}
-                <motion.div 
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35 }}
-                  className={cn(
-                    "w-full p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between", 
-                    isDark
-                      ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
-                      : "bg-white border-slate-200/80 shadow-sm hover:border-slate-300"
-                  )}
-                >
-                  <div className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 opacity-15 group-hover:opacity-30 transition-opacity">
-                    <RealisticCoin className="w-5 h-5 sm:w-6 sm:h-6" />
-                  </div>
-
-                  <div className="relative z-10 flex flex-col mb-3.5 sm:mb-5">
-                    <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] mb-1", isDark ? "text-slate-400" : "text-slate-500")}>Ativos & Capital</span>
-                    <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
-                      Visão de Ativos
-                    </h3>
-                  </div>
-
-                  <div className="w-full space-y-2.5 sm:space-y-4 relative z-10">
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
-                       <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Base Ativa</span>
-                         <span className="text-xs font-medium text-slate-500">Clientes</span>
-                       </div>
-                       {loading ? (
-                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
-                       ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{privacyMode ? "••" : stats.totalClients}</span>
-                       )}
-                    </div>
-                    <div className={cn("w-full flex justify-between items-center gap-3 pb-2 sm:pb-3 border-b", isDark ? "border-white/[0.06]" : "border-slate-100")}>
-                       <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Capilaridade</span>
-                         <span className="text-xs font-medium text-slate-500">Contratos</span>
-                       </div>
-                       {loading ? (
-                         <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
-                       ) : (
-                         <span className={cn("text-xl sm:text-3xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-[#F5F5F7]" : "text-slate-900")}>{privacyMode ? "••" : portfolioInsights.totalActive}</span>
-                       )}
-                    </div>
-                    <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-1">
-                       <div className="flex flex-col min-w-0 flex-1 text-left">
-                         <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Taxa de Risco</span>
-                         <span className="text-xs font-medium text-slate-500">Inadimplência</span>
-                       </div>
-                       {loading ? (
-                         <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse shrink-0" />
-                       ) : (
-                         <span className="text-lg sm:text-2xl font-bold tracking-tight text-red-500 tabular-nums shrink-0 text-right">
-                           {portfolioInsights.riskPct.toFixed(1)}%
-                         </span>
-                       )}
-                    </div>
-
-                    {/* Segmented Portfolio Health Bar */}
-                    <div className={cn("pt-2.5 border-t space-y-2", isDark ? "border-white/[0.06]" : "border-slate-100")}>
-                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        <span>Saúde da Carteira</span>
-                        <span className="tabular-nums">{privacyMode ? "••" : portfolioInsights.totalActive} ativos</span>
-                      </div>
-                      {(() => {
-                        const tot = Math.max(1, portfolioInsights.totalActive);
-                        const okPct = (portfolioInsights.onTimeCount / tot) * 100;
-                        const todayPct = (portfolioInsights.dueTodayCount / tot) * 100;
-                        const latePct = (portfolioInsights.overdueCount / tot) * 100;
-                        return (
-                          <>
-                            <div className={cn("w-full h-2 rounded-full overflow-hidden flex gap-0.5", isDark ? "bg-white/[0.06]" : "bg-slate-100")}>
-                              {portfolioInsights.onTimeCount > 0 && (
-                                <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${okPct}%` }} />
-                              )}
-                              {portfolioInsights.dueTodayCount > 0 && (
-                                <div className="h-full bg-amber-400 transition-all duration-500" style={{ width: `${todayPct}%` }} />
-                              )}
-                              {portfolioInsights.overdueCount > 0 && (
-                                <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${latePct}%` }} />
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 tabular-nums">
-                              <span className="inline-flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                                Em dia: <strong className={isDark ? "text-slate-200" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.onTimeCount}</strong>
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
-                                Hoje: <strong className={isDark ? "text-slate-200" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.dueTodayCount}</strong>
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
-                                Atraso: <strong className="text-red-400">{privacyMode ? '•' : portfolioInsights.overdueCount}</strong>
-                              </span>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </div>
-                </motion.div>
-
-                {/* CARD 2: ALERTA DE ATRASOS */}
-                <motion.div 
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.06 }}
-                  className={cn(
-                    "p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between", 
-                    isDark
-                      ? "bg-black border-[#3F3F46] hover:border-red-500/45"
-                      : "bg-white border-slate-200/80 shadow-sm hover:border-red-500/40"
-                  )}
-                >
-                  <div className="absolute top-4 right-4 opacity-25 group-hover:opacity-45 transition-opacity">
-                    <AlertTriangle className="w-5 h-5 text-red-500" />
-                  </div>
-
-                  <div>
-                    <div className="relative z-10 flex flex-col mb-4 sm:mb-5">
-                      <span className="text-[10px] font-semibold text-red-400 uppercase tracking-[0.18em] mb-1">Monitor de Risco</span>
-                      <h3 className="text-sm sm:text-base font-bold tracking-tight text-red-600 dark:text-red-400">
-                        Alerta de Atrasos
-                      </h3>
-                    </div>
-
-                    <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
-                      {loading ? (
-                        Array.from({ length: 3 }).map((_, i) => (
-                          <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
-                            <div className="space-y-1.5 w-1/2">
-                              <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
-                              <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
-                            </div>
-                            <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
-                          </div>
-                        ))
-                      ) : (
-                        <>
-                          {loans
-                            .filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l))
-                            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-                            .slice(0, 3)
-                            .map(loan => (
-                              <button
-                                type="button"
-                                key={`overdue-dash-${loan.id}`}
-                                onClick={() => setViewingClientLoans(loan.clientName)}
-                                className={cn(
-                                  "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
-                                  isDark ? "bg-red-500/[0.03] border-[#27272A] hover:border-red-500/35" : "bg-red-50/40 border-red-100 hover:bg-red-50"
-                                )}
-                              >
-                                <div className="flex flex-col min-w-0 flex-1">
-                                  <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
-                                  <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
-                                    Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
-                                  </span>
-                                </div>
-                                <span className="text-xs sm:text-sm font-bold text-red-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                              </button>
-                            ))}
-                          {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
-                            <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
-                               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-                                 <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-                               </div>
-                               <p className="text-xs font-medium text-emerald-400">Portfólio em conformidade</p>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <OverdueSparkline />
-                </motion.div>
-
-                {/* CARD 3: PRÓXIMAS LIQUIDAÇÕES */}
-                <motion.div 
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.12 }}
-                  className={cn(
-                    "p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group md:col-span-2 lg:col-span-1 flex flex-col justify-between", 
-                    isDark
-                      ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
-                      : "bg-white border-slate-200/80 shadow-sm hover:border-emerald-500/40"
-                  )}
-                >
-                  <div className="absolute top-4 right-4 opacity-25 group-hover:opacity-45 transition-opacity">
-                    <Calendar className="w-5 h-5 text-emerald-500" />
-                  </div>
-
-                  <div>
-                    <div className="relative z-10 flex flex-col mb-4 sm:mb-5">
-                      <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-[0.18em] mb-1">Liquidez & Vencimentos</span>
-                      <h3 className="text-sm sm:text-base font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                        Próximas Liquidações
-                      </h3>
-                    </div>
-
-                    <div className="space-y-2 sm:space-y-2.5 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-1">
-                      {loading ? (
-                        Array.from({ length: 3 }).map((_, i) => (
-                          <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
-                            <div className="space-y-1.5 w-1/2">
-                              <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
-                              <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
-                            </div>
-                            <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
-                          </div>
-                        ))
-                      ) : (
-                        <>
-                          {loans
-                            .filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0))
-                            .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-                            .slice(0, 3)
-                            .map(loan => (
-                              <button
-                                type="button"
-                                key={`upcoming-dash-${loan.id}`}
-                                onClick={() => setViewingClientLoans(loan.clientName)}
-                                className={cn(
-                                  "w-full text-left flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-colors",
-                                  isDark ? "bg-white/[0.02] border-[#27272A] hover:border-[#71717A]" : "bg-emerald-50/40 border-emerald-100 hover:bg-emerald-50"
-                                )}
-                              >
-                                <div className="flex flex-col min-w-0 flex-1">
-                                  <span className={cn("text-xs font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
-                                  <span className={cn("text-[10px] font-medium mt-0.5 tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
-                                    Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
-                                  </span>
-                                </div>
-                                <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-emerald-400 font-mono tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
-                              </button>
-                            ))}
-                          {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
-                            <div className="flex flex-col items-center justify-center py-4 sm:py-6 gap-2.5 text-center opacity-80">
-                               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] flex items-center justify-center border border-slate-200/50 dark:border-[#27272A]">
-                                 <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-zinc-400" />
-                               </div>
-                               <p className="text-xs font-medium text-zinc-400">Sem vencimentos imediatos</p>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <LiquidationBars />
-                </motion.div>
-              </div>
-
-              <div className={cn(
-                "p-4 sm:p-6 rounded-2xl border transition-colors relative overflow-hidden mb-0 sm:mb-4", 
-                isDark
-                  ? "bg-black border-[#3F3F46]"
-                  : "bg-white border-slate-200/80 shadow-sm"
-              )}>
-                  <div className={cn("flex items-center justify-between mb-4 pb-3 border-b relative z-10", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                {/* Operational Health & Collections 3-Column Row */}
+                <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 items-stretch">
+                  {/* CARD 1: VISÃO DE ATIVOS */}
+                  <motion.div 
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35 }}
+                    className={cn(
+                      "w-full p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between h-full", 
+                      isDark
+                        ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                        : "bg-white border-slate-200/80 shadow-sm hover:border-slate-300"
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-3 mb-4">
                       <div>
-                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.18em] block mb-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Histórico Recente</span>
-                        <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
-                          Linha do Tempo
+                        <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
+                          Ativos & Capital
+                        </span>
+                        <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                          Visão de Ativos
                         </h3>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => changeTab('Transações')}
-                        className="text-[11px] font-semibold text-[#D4D4D8] hover:text-white transition-colors hidden sm:inline-flex items-center gap-1"
-                      >
-                        Ver todas <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                  </div>
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 relative z-10">
-                      {loading ? (
-                        Array.from({ length: 4 }).map((_, i) => (
-                          <div key={`timeline-ske-${i}`} className="flex justify-between items-center p-3 sm:p-3.5 rounded-xl bg-slate-500/5 animate-pulse">
-                            <div className="space-y-2 w-1/2">
-                              <div className="h-4 bg-slate-500/10 rounded w-2/3" />
-                              <div className="h-3 bg-slate-500/10 rounded w-1/3" />
-                            </div>
-                            <div className="space-y-1 w-1/6 flex flex-col items-end">
-                              <div className="h-3 bg-slate-500/10 rounded w-full" />
-                              <div className="h-2 bg-slate-500/10 rounded w-1/2" />
-                            </div>
+                      <div className={cn(
+                        "w-8 h-8 rounded-lg border flex items-center justify-center shrink-0",
+                        isDark ? "bg-black border-[#27272A]" : "bg-slate-50 border-slate-200"
+                      )}>
+                        <RealisticCoin className="w-4 h-4" />
+                      </div>
+                    </div>
+
+                    <div className="w-full space-y-2.5 sm:space-y-3 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2.5 sm:space-y-3">
+                        <div className={cn("w-full flex justify-between items-center gap-3 pb-2.5 border-b", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                          <div className="flex flex-col min-w-0 flex-1 text-left">
+                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Base Ativa</span>
+                            <span className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Clientes</span>
                           </div>
-                        ))
-                      ) : actions.length === 0 ? (
-                        <div className="lg:col-span-2 py-8 text-center text-xs text-zinc-400 font-medium">
-                          Nenhuma movimentação registrada ainda.
+                          {loading ? (
+                            <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
+                          ) : (
+                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>{privacyMode ? "••" : stats.totalClients}</span>
+                          )}
                         </div>
-                      ) : (
-                        actions.slice(0, 6).map((action) => {
-                          const canOpenReceipt = action.type === 'payment_received' || action.type === 'loan_transferred';
+                        <div className={cn("w-full flex justify-between items-center gap-3 pb-2.5 border-b", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                          <div className="flex flex-col min-w-0 flex-1 text-left">
+                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Capilaridade</span>
+                            <span className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Contratos</span>
+                          </div>
+                          {loading ? (
+                            <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
+                          ) : (
+                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>{privacyMode ? "••" : portfolioInsights.totalActive}</span>
+                          )}
+                        </div>
+                        <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-1">
+                          <div className="flex flex-col min-w-0 flex-1 text-left">
+                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Taxa de Risco</span>
+                            <span className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Inadimplência</span>
+                          </div>
+                          {loading ? (
+                            <div className="h-5 sm:h-6 w-16 bg-slate-500/15 rounded animate-pulse shrink-0" />
+                          ) : (
+                            <span className={cn("text-lg sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", portfolioInsights.riskPct > 0 ? "text-red-400" : isDark ? "text-white" : "text-slate-900")}>
+                              {portfolioInsights.riskPct.toFixed(1)}%
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Segmented Portfolio Health Bar */}
+                      <div className={cn("pt-3 border-t space-y-2", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                        <div className={cn("flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
+                          <span>Saúde da Carteira</span>
+                          <span className="tabular-nums">{privacyMode ? "••" : portfolioInsights.totalActive} ativos</span>
+                        </div>
+                        {(() => {
+                          const tot = Math.max(1, portfolioInsights.totalActive);
+                          const okPct = (portfolioInsights.onTimeCount / tot) * 100;
+                          const todayPct = (portfolioInsights.dueTodayCount / tot) * 100;
+                          const latePct = (portfolioInsights.overdueCount / tot) * 100;
                           return (
-                            <div
-                              key={action.id}
-                              onClick={() => {
-                                if (canOpenReceipt) {
-                                  setTransferReceiptLoan(null);
-                                  setViewingReceipt(action);
-                                }
-                              }}
-                              className={cn(
-                                "flex items-start sm:items-center justify-between gap-3 p-3 sm:px-3.5 sm:py-3 rounded-xl transition-colors border",
-                                canOpenReceipt && "cursor-pointer",
-                                isDark ? "bg-black border-[#27272A] hover:border-[#71717A]" : "bg-slate-50/50 border-slate-200/70 hover:bg-slate-50"
-                              )}
-                            >
-                              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                                <div className={cn(
-                                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 sm:mt-0",
-                                  action.type === 'payment_received'
-                                    ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-                                    : action.type === 'loan_deleted'
-                                    ? "bg-red-500/10 border-red-500/20 text-red-400"
-                                    : action.type === 'loan_transferred'
-                                    ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
-                                    : isDark ? "bg-white/[0.04] border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-700"
-                                )}>
-                                  {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
-                                   action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
-                                   action.type === 'loan_transferred' ? <ArrowLeftRight className="w-3.5 h-3.5" /> :
-                                   <FileText className="w-3.5 h-3.5" />}
-                                </div>
-                                <div className="flex flex-col min-w-0 flex-1">
-                                  <span className={cn("text-xs sm:text-sm font-semibold break-words leading-snug", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
-                                  <span className={cn("text-[11px] break-words leading-snug mt-0.5", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>{action.description}</span>
-                                  {action.type === 'loan_transferred' && (
-                                    <span className="text-[10px] font-semibold text-amber-400 mt-1 inline-flex items-center gap-1">
-                                      <FileText className="w-3 h-3" />
-                                      Ver comprovante
-                                    </span>
-                                  )}
-                                </div>
+                            <>
+                              <div className={cn("w-full h-2 rounded-full overflow-hidden flex gap-0.5", isDark ? "bg-[#27272A]" : "bg-slate-100")}>
+                                {portfolioInsights.onTimeCount > 0 && (
+                                  <div className="h-full bg-emerald-400 transition-all duration-500" style={{ width: `${okPct}%` }} />
+                                )}
+                                {portfolioInsights.dueTodayCount > 0 && (
+                                  <div className="h-full bg-amber-400 transition-all duration-500" style={{ width: `${todayPct}%` }} />
+                                )}
+                                {portfolioInsights.overdueCount > 0 && (
+                                  <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${latePct}%` }} />
+                                )}
                               </div>
-                              <div className="text-right shrink-0">
-                                <span className={cn("text-[11px] font-medium font-mono tabular-nums whitespace-nowrap", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
-                                  {safeFormatDate(action.date, 'dd/MM · HH:mm')}
+                              <div className={cn("flex items-center justify-between gap-2 text-[10px] tabular-nums", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+                                  Em dia: <strong className={isDark ? "text-white" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.onTimeCount}</strong>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
+                                  Hoje: <strong className={isDark ? "text-white" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.dueTodayCount}</strong>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
+                                  Atraso: <strong className="text-red-400">{privacyMode ? '•' : portfolioInsights.overdueCount}</strong>
                                 </span>
                               </div>
-                            </div>
+                            </>
                           );
-                        })
+                        })()}
+                      </div>
+                    </div>
+                  </motion.div>
+
+                  {/* CARD 2: ALERTA DE ATRASOS */}
+                  <motion.div 
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.06 }}
+                    className={cn(
+                      "w-full p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group flex flex-col justify-between h-full", 
+                      isDark
+                        ? "bg-black border-[#3F3F46] hover:border-red-500/45"
+                        : "bg-white border-slate-200/80 shadow-sm hover:border-red-500/40"
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-4">
+                        <div>
+                          <span className="text-[10px] font-semibold text-red-400 uppercase tracking-[0.16em] block mb-0.5">Monitor de Risco</span>
+                          <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                            Alerta de Atrasos
+                          </h3>
+                        </div>
+                        <div className={cn(
+                          "w-8 h-8 rounded-lg border flex items-center justify-center shrink-0",
+                          isDark ? "bg-red-500/10 border-red-500/20 text-red-400" : "bg-red-50 border-red-200 text-red-500"
+                        )}>
+                          <AlertTriangle className="w-4 h-4" />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-0.5">
+                        {loading ? (
+                          Array.from({ length: 3 }).map((_, i) => (
+                            <div key={`overdue-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
+                              <div className="space-y-1.5 w-1/2">
+                                <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
+                                <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                              </div>
+                              <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
+                            </div>
+                          ))
+                        ) : (
+                          <>
+                            {loans
+                              .filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l))
+                              .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                              .slice(0, 3)
+                              .map(loan => (
+                                <button
+                                  type="button"
+                                  key={`overdue-dash-${loan.id}`}
+                                  onClick={() => setViewingClientLoans(loan.clientName)}
+                                  className={cn(
+                                    "w-full text-left flex items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                    isDark ? "bg-red-500/[0.03] border-[#27272A] hover:border-red-500/35" : "bg-red-50/40 border-red-100 hover:bg-red-50"
+                                  )}
+                                >
+                                  <div className="flex flex-col min-w-0 flex-1">
+                                    <span className={cn("text-xs font-semibold truncate leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
+                                    <span className="text-[10px] text-red-400 font-medium mt-0.5 tabular-nums">
+                                      Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
+                                    </span>
+                                  </div>
+                                  <span className="text-xs sm:text-sm font-bold text-red-400 tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                                </button>
+                              ))}
+                            {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
+                              <div className="flex flex-col items-center justify-center py-5 gap-2 text-center">
+                                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                                </div>
+                                <p className={cn("text-xs font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-600")}>Portfólio em conformidade</p>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={cn("pt-3 mt-3 border-t", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                      <OverdueSparkline />
+                    </div>
+                  </motion.div>
+
+                  {/* CARD 3: PRÓXIMAS LIQUIDAÇÕES */}
+                  <motion.div 
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: 0.12 }}
+                    className={cn(
+                      "w-full p-4 sm:p-6 rounded-2xl border transition-colors duration-200 relative overflow-hidden group md:col-span-2 lg:col-span-1 flex flex-col justify-between h-full", 
+                      isDark
+                        ? "bg-black border-[#3F3F46] hover:border-[#71717A]"
+                        : "bg-white border-slate-200/80 shadow-sm hover:border-slate-300"
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-4">
+                        <div>
+                          <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Liquidez & Vencimentos</span>
+                          <h3 className={cn("text-[15px] sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                            Próximas Liquidações
+                          </h3>
+                        </div>
+                        <div className={cn(
+                          "w-8 h-8 rounded-lg border flex items-center justify-center shrink-0",
+                          isDark ? "bg-black border-[#27272A] text-[#D4D4D8]" : "bg-slate-50 border-slate-200 text-slate-600"
+                        )}>
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 relative z-10 sm:max-h-[195px] sm:overflow-y-auto no-scrollbar sm:pr-0.5">
+                        {loading ? (
+                          Array.from({ length: 3 }).map((_, i) => (
+                            <div key={`upcoming-ske-${i}`} className="flex justify-between items-center p-2.5 sm:p-3 rounded-xl bg-slate-500/5 animate-pulse">
+                              <div className="space-y-1.5 w-1/2">
+                                <div className="h-3.5 bg-slate-500/10 rounded w-3/4" />
+                                <div className="h-2.5 bg-slate-500/10 rounded w-1/2" />
+                              </div>
+                              <div className="h-4.5 bg-slate-500/10 rounded w-1/4" />
+                            </div>
+                          ))
+                        ) : (
+                          <>
+                            {loans
+                              .filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0))
+                              .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                              .slice(0, 3)
+                              .map(loan => (
+                                <button
+                                  type="button"
+                                  key={`upcoming-dash-${loan.id}`}
+                                  onClick={() => setViewingClientLoans(loan.clientName)}
+                                  className={cn(
+                                    "w-full text-left flex items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-xl border transition-colors",
+                                    isDark ? "bg-black border-[#27272A] hover:border-[#71717A]" : "bg-slate-50/70 border-slate-200 hover:bg-slate-100/80"
+                                  )}
+                                >
+                                  <div className="flex flex-col min-w-0 flex-1">
+                                    <span className={cn("text-xs font-semibold truncate leading-snug", isDark ? "text-white" : "text-slate-800")}>{loan.clientName}</span>
+                                    <span className={cn("text-[10px] font-medium mt-0.5 tabular-nums", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
+                                      Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
+                                    </span>
+                                  </div>
+                                  <span className={cn("text-xs sm:text-sm font-bold tabular-nums shrink-0", isDark ? "text-white" : "text-slate-900")}>R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                                </button>
+                              ))}
+                            {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
+                              <div className="flex flex-col items-center justify-center py-5 gap-2 text-center">
+                                <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/[0.04] flex items-center justify-center border border-slate-200/50 dark:border-[#27272A]">
+                                  <Calendar className="w-4 h-4 text-[#A1A1AA]" />
+                                </div>
+                                <p className={cn("text-xs font-medium", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Sem vencimentos imediatos</p>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={cn("pt-3 mt-3 border-t", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                      <LiquidationBars />
+                    </div>
+                  </motion.div>
+                </div>
+
+                {/* Recent Activity Timeline */}
+                <div className={cn(
+                  "p-4 sm:p-6 rounded-2xl border transition-colors relative overflow-hidden", 
+                  isDark
+                    ? "bg-black border-[#3F3F46]"
+                    : "bg-white border-slate-200/80 shadow-sm"
+                )}>
+                  <div className={cn("flex items-center justify-between mb-4 pb-3 border-b relative z-10", isDark ? "border-[#27272A]" : "border-slate-100")}>
+                    <div>
+                      <span className={cn("text-[10px] font-semibold uppercase tracking-[0.16em] block mb-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Histórico Recente</span>
+                      <h3 className={cn("text-sm sm:text-base font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
+                        Linha do Tempo
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => changeTab('Transações')}
+                      className={cn(
+                        "text-[11px] font-semibold transition-colors hidden sm:inline-flex items-center gap-1",
+                        isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900"
                       )}
+                    >
+                      Ver todas <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-              </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 sm:gap-3 relative z-10">
+                    {loading ? (
+                      Array.from({ length: 4 }).map((_, i) => (
+                        <div key={`timeline-ske-${i}`} className="flex justify-between items-center p-3 sm:p-3.5 rounded-xl bg-slate-500/5 animate-pulse">
+                          <div className="space-y-2 w-1/2">
+                            <div className="h-4 bg-slate-500/10 rounded w-2/3" />
+                            <div className="h-3 bg-slate-500/10 rounded w-1/3" />
+                          </div>
+                          <div className="space-y-1 w-1/6 flex flex-col items-end">
+                            <div className="h-3 bg-slate-500/10 rounded w-full" />
+                            <div className="h-2 bg-slate-500/10 rounded w-1/2" />
+                          </div>
+                        </div>
+                      ))
+                    ) : actions.length === 0 ? (
+                      <div className={cn("lg:col-span-2 py-8 text-center text-xs font-medium", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
+                        Nenhuma movimentação registrada ainda.
+                      </div>
+                    ) : (
+                      actions.slice(0, 6).map((action) => {
+                        const canOpenReceipt = action.type === 'payment_received' || action.type === 'loan_transferred';
+                        return (
+                          <div
+                            key={action.id}
+                            onClick={() => {
+                              if (canOpenReceipt) {
+                                setTransferReceiptLoan(null);
+                                setViewingReceipt(action);
+                              }
+                            }}
+                            className={cn(
+                              "flex items-start sm:items-center justify-between gap-3 p-3 sm:px-3.5 sm:py-3 rounded-xl transition-colors border",
+                              canOpenReceipt && "cursor-pointer",
+                              isDark ? "bg-black border-[#27272A] hover:border-[#71717A]" : "bg-slate-50/50 border-slate-200/70 hover:bg-slate-50"
+                            )}
+                          >
+                            <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                              <div className={cn(
+                                "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border mt-0.5 sm:mt-0",
+                                action.type === 'payment_received'
+                                  ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                                  : action.type === 'loan_deleted'
+                                  ? "bg-red-500/10 border-red-500/20 text-red-400"
+                                  : action.type === 'loan_transferred'
+                                  ? "bg-amber-500/10 border-amber-500/20 text-amber-400"
+                                  : isDark ? "bg-white/[0.04] border-[#3F3F46] text-[#D4D4D8]" : "bg-slate-100 border-slate-200 text-slate-700"
+                              )}>
+                                {action.type === 'payment_received' ? <DollarSign className="w-3.5 h-3.5" /> :
+                                 action.type === 'loan_deleted' ? <Trash2 className="w-3.5 h-3.5" /> :
+                                 action.type === 'loan_transferred' ? <ArrowLeftRight className="w-3.5 h-3.5" /> :
+                                 <FileText className="w-3.5 h-3.5" />}
+                              </div>
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <span className={cn("text-xs sm:text-sm font-semibold truncate leading-snug", isDark ? "text-white" : "text-slate-900")}>{action.clientName}</span>
+                                <span className={cn("text-[11px] break-words leading-snug mt-0.5", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>{action.description}</span>
+                                {action.type === 'loan_transferred' && (
+                                  <span className="text-[10px] font-semibold text-amber-400 mt-1 inline-flex items-center gap-1">
+                                    <FileText className="w-3 h-3" />
+                                    Ver comprovante
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className={cn("text-[11px] font-medium tabular-nums whitespace-nowrap", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
+                                {safeFormatDate(action.date, 'dd/MM · HH:mm')}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               </motion.div>
             ) : (
               <motion.div 
@@ -6999,13 +7027,13 @@ export default function App() {
               >
                 {(activeTab === 'Clientes' || activeTab === 'Empréstimos' || activeTab === 'Quitados') && (
                   <div className="flex flex-row items-center justify-between gap-3">
-                    <div className={cn("relative flex-1 min-w-0", activeTab === 'Clientes' && "lg:max-w-lg")}>
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 pointer-events-none" />
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A1A1AA] pointer-events-none" />
                       <input 
                         type="text"
                         placeholder={activeTab === 'Clientes' ? 'Buscar cliente por nome...' : `Buscar em ${activeTab.toLowerCase()}...`}
                         className={cn(
-                          "w-full rounded-xl py-2.5 pl-10 pr-9 text-sm font-medium border transition-all focus:outline-none",
+                          "w-full rounded-xl py-2.5 pl-10 pr-9 text-sm font-medium border transition-colors focus:outline-none",
                           isDark 
                             ? "bg-black text-white placeholder:text-zinc-500 border-[#3F3F46] focus:border-[#71717A]" 
                             : "bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:bg-white border-slate-200 focus:border-slate-400"
@@ -7020,7 +7048,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setCommand('')}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white transition-colors"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white transition-colors"
                           aria-label="Limpar busca"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -7028,12 +7056,15 @@ export default function App() {
                       )}
                     </div>
                     {activeTab === 'Clientes' && (
-                      <div className="hidden lg:flex items-center gap-3 text-xs text-[#D4D4D8] tabular-nums shrink-0">
-                        <span className="font-medium text-white">
+                      <div className={cn(
+                        "hidden lg:flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs tabular-nums shrink-0",
+                        isDark ? "bg-black border-[#3F3F46] text-[#D4D4D8]" : "bg-white border-slate-200 text-slate-600"
+                      )}>
+                        <span className={cn("font-semibold", isDark ? "text-white" : "text-slate-900")}>
                           {clients.length === 1 ? '1 cliente' : `${clients.length} clientes`}
                         </span>
-                        <span aria-hidden="true" className="text-zinc-600">·</span>
-                        <span className="text-zinc-400">Clique para detalhes</span>
+                        <span aria-hidden="true" className="text-[#52525B]">·</span>
+                        <span className={isDark ? "text-[#A1A1AA]" : "text-slate-500"}>Lista ordenada</span>
                       </div>
                     )}
                     {activeTab === 'Quitados' && loans.some(l => l.status === 'Pago' && l.capital <= 0) && (
@@ -7056,7 +7087,7 @@ export default function App() {
                         "flex items-center gap-1.5 border rounded-xl px-3 py-2.5 shrink-0 transition-colors",
                         isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200"
                       )}>
-                        <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                        <Calendar className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
                         <select 
                           className={cn(
                             "bg-transparent text-xs font-medium focus:outline-none cursor-pointer",
@@ -7094,7 +7125,7 @@ export default function App() {
                                {clients.length === 1 ? '1 cliente' : `${clients.length} clientes`}
                                {command.trim() ? ' encontrado(s)' : ' na base'}
                              </span>
-                             <span className="text-[11px] text-zinc-400">Toque para detalhes</span>
+                             <span className="text-[11px] text-[#A1A1AA]">Toque para detalhes</span>
                            </div>
 
                            {clients.length === 0 ? (
@@ -7107,24 +7138,27 @@ export default function App() {
                                </p>
                              </div>
                            ) : (
-                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                             <div className={cn(
+                               "flex flex-col rounded-2xl border overflow-hidden divide-y",
+                               isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                             )}>
                                {clients.map((client, index) => (
                                  <button
                                    type="button"
                                    key={`client-item-${client.name}-${index}`}
                                    onClick={() => setViewingClientDetail(client)}
                                    className={cn(
-                                     "w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border text-left transition-colors group",
+                                     "w-full flex items-center justify-between gap-4 px-4 sm:px-5 py-3 text-left transition-colors group",
                                      isDark
-                                       ? "bg-black border-[#3F3F46] hover:border-[#71717A] active:bg-white/[0.04]"
-                                       : "bg-white border-slate-200 hover:border-slate-300 shadow-sm active:bg-slate-50"
+                                       ? "hover:bg-white/[0.03] active:bg-white/[0.05]"
+                                       : "hover:bg-slate-50 active:bg-slate-100"
                                    )}
                                  >
-                                   <div className="flex items-center gap-3 min-w-0 flex-1">
+                                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                                      <div className={cn(
-                                       "w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 border transition-colors",
+                                       "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold uppercase shrink-0 border transition-colors",
                                        isDark
-                                         ? "bg-white/[0.04] border-[#3F3F46] text-white group-hover:border-[#71717A]"
+                                         ? "bg-white/[0.03] border-[#3F3F46] text-white group-hover:border-[#71717A]"
                                          : "bg-slate-100 border-slate-200 text-slate-700"
                                      )}>
                                        {client.name.trim().charAt(0)}
@@ -7136,10 +7170,18 @@ export default function App() {
                                        {client.name}
                                      </span>
                                    </div>
-                                   <ChevronRight className={cn(
-                                     "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5",
-                                     isDark ? "text-zinc-500 group-hover:text-white" : "text-slate-400"
-                                   )} />
+                                   <div className="flex items-center gap-3 shrink-0">
+                                     <span className={cn(
+                                       "hidden sm:inline-block text-[11px] font-medium transition-colors",
+                                       isDark ? "text-[#A1A1AA] group-hover:text-white" : "text-slate-400 group-hover:text-slate-700"
+                                     )}>
+                                       Abrir ficha
+                                     </span>
+                                     <ChevronRight className={cn(
+                                       "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5",
+                                       isDark ? "text-[#A1A1AA] group-hover:text-white" : "text-slate-400"
+                                     )} />
+                                   </div>
                                  </button>
                                ))}
                              </div>
@@ -8550,7 +8592,7 @@ export default function App() {
                       initial={{ opacity: 0, scale: 0.99 }}
                       animate={{ opacity: 1, scale: 1 }}
                       className={cn(
-                        "max-w-4xl border rounded-2xl overflow-hidden",
+                        "w-full border rounded-2xl overflow-hidden",
                         isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
                       )}
                     >
@@ -8865,7 +8907,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
                   transition={{ duration: 0.25 }}
-                  className="max-w-4xl py-1 sm:py-2"
+                  className="w-full py-1 sm:py-2"
                 >
                   <div className={cn(
                     "p-5 sm:p-7 rounded-2xl border transition-colors space-y-6",
@@ -8956,7 +8998,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                   transition={{ duration: 0.3 }}
-                  className="p-0 sm:p-6"
+                  className="w-full"
                 >
                   <OnlineRegistrationTab
                     isDark={isDark}
@@ -12877,17 +12919,17 @@ export default function App() {
 
 function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, compact, className, loading }: { title: string, value: string, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, compact?: boolean, className?: string, loading?: boolean }) {
   const iconColors = {
-    primary: isDark ? 'text-brand-primary bg-brand-primary/10 border-white/[0.09]' : 'text-slate-900 bg-slate-100 border-slate-200',
-    secondary: isDark ? 'text-white bg-white/[0.06] border-white/[0.1]' : 'text-black bg-slate-100 border-slate-200',
-    accent: isDark ? 'text-brand-accent bg-white/[0.05] border-white/[0.08]' : 'text-slate-700 bg-slate-100 border-slate-200',
-    danger: 'text-red-400 bg-red-500/10 border-red-500/20',
+    primary: isDark ? 'text-white bg-white/[0.04] border-[#3F3F46]' : 'text-slate-900 bg-slate-100 border-slate-200',
+    secondary: isDark ? 'text-white bg-white/[0.04] border-[#3F3F46]' : 'text-black bg-slate-100 border-slate-200',
+    accent: isDark ? 'text-[#D4D4D8] bg-white/[0.04] border-[#3F3F46]' : 'text-slate-700 bg-slate-100 border-slate-200',
+    danger: isDark ? 'text-red-400 bg-red-500/10 border-red-500/20' : 'text-red-600 bg-red-50 border-red-200',
     success: isDark ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-emerald-600 bg-emerald-50 border-emerald-200',
   };
 
   const trendTextColors = {
-    primary: isDark ? 'text-slate-400' : 'text-slate-500',
-    secondary: isDark ? 'text-slate-400' : 'text-slate-500',
-    accent: isDark ? 'text-slate-400' : 'text-slate-500',
+    primary: isDark ? 'text-[#A1A1AA]' : 'text-slate-500',
+    secondary: isDark ? 'text-[#A1A1AA]' : 'text-slate-500',
+    accent: isDark ? 'text-[#A1A1AA]' : 'text-slate-500',
     danger: 'text-red-400',
     success: isDark ? 'text-emerald-400' : 'text-emerald-600',
   };
@@ -12897,11 +12939,9 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
       onClick={onClick}
       className={cn(
         "w-full group relative overflow-hidden transition-colors duration-200 flex flex-col justify-between rounded-2xl border",
-        isMini
+        (isMini || compact)
           ? "p-3.5 sm:p-5 space-y-2.5 sm:space-y-3 h-full"
-          : compact
-            ? "p-3.5 sm:p-5 space-y-2.5 sm:space-y-3.5 h-full"
-            : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
+          : "px-4 py-3.5 sm:p-6 space-y-2.5 sm:space-y-4",
         isDark
           ? "bg-black border-[#3F3F46]"
           : "bg-white border-slate-200/80 shadow-[0_8px_28px_-12px_rgba(15,23,42,0.08)]",
@@ -12942,11 +12982,9 @@ function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, c
         ) : (
           <div className={cn(
             "font-bold tracking-tight transition-colors duration-200 tabular-nums break-words", 
-            isMini
-              ? "text-[19px] sm:text-xl leading-tight"
-              : compact
-                ? "text-[16px] sm:text-[22px] xl:text-[21px] leading-tight"
-                : "text-[20px] sm:text-[26px] leading-tight",
+            (isMini || compact)
+              ? "text-[17px] sm:text-[21px] leading-tight"
+              : "text-[20px] sm:text-[26px] leading-tight",
             isDark ? "text-white" : "text-slate-900"
           )}>{value}</div>
         )}
