@@ -7627,15 +7627,18 @@ export default function App() {
                                   "flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-5 gap-4",
                                   isDark ? "border-white/[0.08]" : "border-slate-200"
                                 )}>
-                                  <div className="space-y-1">
-                                    <h1 className={cn("text-lg sm:text-xl font-bold tracking-tight", isDark ? "text-white" : "text-slate-900")}>
-                                      {userProfile?.displayName || 'Nexus Private'}
-                                    </h1>
-                                    <p className="text-xs text-zinc-400">
-                                      Relatório de Performance · {monthlyReportStats.loanCount} operação(ões) e {monthlyReportStats.paymentCount} recebimento(s) no período
-                                    </p>
+                                  <div className="flex items-center gap-3.5 min-w-0">
+                                    <NexusLogo className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" />
+                                    <div className="min-w-0 space-y-0.5">
+                                      <h1 className={cn("text-lg sm:text-xl font-bold tracking-tight uppercase", isDark ? "text-white" : "text-slate-900")}>
+                                        NEXUS PRIVATE
+                                      </h1>
+                                      <p className="text-xs text-zinc-400">
+                                        Relatório de Performance · {monthlyReportStats.loanCount} operação(ões) e {monthlyReportStats.paymentCount} recebimento(s) no período
+                                      </p>
+                                    </div>
                                   </div>
-                                  <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-1.5">
+                                  <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto gap-1.5 shrink-0">
                                     <div className={cn(
                                       "text-xs font-medium px-3 py-1.5 rounded-lg border tabular-nums",
                                       isDark ? "bg-white/[0.04] border-white/[0.08] text-zinc-200" : "bg-slate-50 border-slate-200 text-slate-800"
@@ -7646,6 +7649,19 @@ export default function App() {
                                       Emissão: {safeFormatDate(new Date().toISOString(), 'dd/MM/yyyy')}
                                     </p>
                                   </div>
+                                </div>
+
+                                {/* Titular da Carteira */}
+                                <div className={cn(
+                                  "px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2",
+                                  isDark ? "bg-white/[0.02] border-white/[0.07]" : "bg-slate-50 border-slate-200"
+                                )}>
+                                  <span className={cn("text-xs", isDark ? "text-zinc-400" : "text-slate-500")}>
+                                    Titular da Carteira
+                                  </span>
+                                  <span className={cn("text-xs sm:text-sm font-semibold tracking-tight break-words", isDark ? "text-white" : "text-slate-900")}>
+                                    {userProfile?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Usuário'}
+                                  </span>
                                 </div>
 
                                 {/* Clean 5-KPI Grid + Discreet Pending Interest Line */}
