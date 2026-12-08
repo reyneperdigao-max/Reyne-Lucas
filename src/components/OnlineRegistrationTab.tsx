@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Link2,
   Copy,
@@ -727,23 +728,23 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
       )}
 
       {/* Credit Approval Modal */}
-      {approvingReg && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-0 sm:p-4">
+      {approvingReg && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             onClick={() => setApprovingReg(null)}
             className="absolute inset-0 bg-black/85 backdrop-blur-sm"
           />
-          <div className="relative w-full h-full sm:h-auto sm:max-w-lg bg-[#090A0D] border border-white/[0.1] p-6 sm:p-7 overflow-y-auto sm:rounded-3xl rounded-none shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
+          <div className="relative w-full h-dvh sm:h-auto sm:max-h-[90dvh] sm:max-w-lg flex flex-col overflow-hidden bg-[#000000] sm:bg-[#090A0D] border-0 sm:border sm:border-white/[0.12] sm:rounded-3xl rounded-none shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 sm:px-7 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-6 pb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 shrink-0 rounded-full bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
                   <Sparkles className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-white tracking-tight">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-white tracking-tight truncate">
                     Aprovar Crédito
                   </h3>
-                  <p className="text-xs text-zinc-400">
+                  <p className="text-xs text-zinc-400 truncate">
                     {approvingReg.fullName}
                   </p>
                 </div>
@@ -751,174 +752,180 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
               <button
                 type="button"
                 onClick={() => setApprovingReg(null)}
-                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
+                aria-label="Fechar"
+                className="w-9 h-9 shrink-0 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Client Receiving Details for Transfer */}
-            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-zinc-400">
-                  Dados para Transferência
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyText(approvingReg.pixKey || approvingReg.receivingDetails, 'modal-pix')}
-                  className="text-[11px] font-semibold text-white bg-white/[0.08] hover:bg-white/[0.15] px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
-                >
-                  {copiedFieldId === 'modal-pix' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  {copiedFieldId === 'modal-pix' ? 'Copiado' : 'Copiar Chave'}
-                </button>
-              </div>
-              <p className="text-xs font-medium text-white break-words">
-                {approvingReg.receivingDetails}
-              </p>
-              <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-zinc-400 tabular-nums">
-                <span>CPF: <strong className="text-zinc-200">{approvingReg.cpf}</strong></span>
-                <span>Renda: <strong className="text-zinc-200">{formatBRL(approvingReg.monthlyIncome)}</strong></span>
-              </div>
-            </div>
+            <form onSubmit={handleConfirmApproval} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar px-5 sm:px-7 py-4 sm:py-5 space-y-4">
+                {/* Client Receiving Details for Transfer */}
+                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      Dados para Transferência
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(approvingReg.pixKey || approvingReg.receivingDetails, 'modal-pix')}
+                      className="shrink-0 text-[11px] font-semibold text-white bg-white/[0.08] hover:bg-white/[0.15] px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
+                    >
+                      {copiedFieldId === 'modal-pix' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      {copiedFieldId === 'modal-pix' ? 'Copiado' : 'Copiar Chave'}
+                    </button>
+                  </div>
+                  <p className="text-xs font-medium text-white break-words">
+                    {approvingReg.receivingDetails}
+                  </p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[11px] text-zinc-400 tabular-nums">
+                    <span>CPF: <strong className="text-zinc-200">{approvingReg.cpf}</strong></span>
+                    <span>Renda: <strong className="text-zinc-200">{formatBRL(approvingReg.monthlyIncome)}</strong></span>
+                  </div>
+                </div>
 
-            <form onSubmit={handleConfirmApproval} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
-                    Valor Aprovado (R$)
-                  </label>
-                  <div className="relative">
-                    <DollarSign className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-medium text-zinc-400 ml-0.5 block">
+                      Valor Aprovado (R$)
+                    </label>
+                    <div className="relative min-w-0">
+                      <DollarSign className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        value={approvalCapitalStr}
+                        onChange={(e) => setApprovalCapitalStr(formatCurrencyInputBRL(e.target.value))}
+                        className="w-full min-w-0 max-w-full glass-input pl-10 font-mono font-bold tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-medium text-zinc-400 ml-0.5 block">
+                      Taxa de Juros (% a.m.)
+                    </label>
                     <input
                       type="text"
-                      inputMode="numeric"
+                      inputMode="decimal"
                       required
-                      value={approvalCapitalStr}
-                      onChange={(e) => setApprovalCapitalStr(formatCurrencyInputBRL(e.target.value))}
-                      className="w-full glass-input pl-10 font-mono font-bold tabular-nums"
+                      value={approvalInterestStr}
+                      onChange={(e) => setApprovalInterestStr(e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))}
+                      className="w-full min-w-0 max-w-full glass-input font-mono font-bold tabular-nums"
                     />
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-medium text-zinc-400 ml-0.5 block">
+                      Data de Liberação
+                    </label>
+                    <div className="relative min-w-0 overflow-hidden rounded-xl sm:rounded-2xl">
+                      <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                      <input
+                        type="date"
+                        required
+                        value={approvalDate}
+                        onChange={(e) => setApprovalDate(e.target.value)}
+                        className="w-full min-w-0 max-w-full appearance-none [color-scheme:dark] glass-input pl-10 pr-3 tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-medium text-zinc-400 ml-0.5 block">
+                      Vencimento
+                    </label>
+                    <div className="relative min-w-0 overflow-hidden rounded-xl sm:rounded-2xl">
+                      <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+                      <input
+                        type="date"
+                        required
+                        value={approvalDueDate}
+                        onChange={(e) => setApprovalDueDate(e.target.value)}
+                        className="w-full min-w-0 max-w-full appearance-none [color-scheme:dark] glass-input pl-10 pr-3 tabular-nums"
+                      />
+                    </div>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
-                    Taxa de Juros (% a.m.)
+                  <label className="text-xs font-medium text-zinc-400 ml-0.5 block">
+                    Situação Inicial
                   </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={approvalInterestStr}
-                    onChange={(e) => setApprovalInterestStr(e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))}
-                    className="w-full glass-input font-mono font-bold tabular-nums"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
-                    Data de Liberação
-                  </label>
-                  <div className="relative">
-                    <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="date"
-                      required
-                      value={approvalDate}
-                      onChange={(e) => setApprovalDate(e.target.value)}
-                      className="w-full glass-input pl-10 tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-400 ml-0.5">
-                    Vencimento
-                  </label>
-                  <div className="relative">
-                    <Calendar className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="date"
-                      required
-                      value={approvalDueDate}
-                      onChange={(e) => setApprovalDueDate(e.target.value)}
-                      className="w-full glass-input pl-10 tabular-nums"
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setApprovalStatus('Pendente')}
+                      className={cn(
+                        "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
+                        approvalStatus === 'Pendente'
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                          : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
+                      )}
+                    >
+                      Liberado Agora
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApprovalStatus('Agendado')}
+                      className={cn(
+                        "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
+                        approvalStatus === 'Agendado'
+                          ? "bg-white/[0.12] border-white/30 text-white"
+                          : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
+                      )}
+                    >
+                      Agendado
+                    </button>
                   </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400 ml-0.5">
-                  Situação Inicial
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setApprovalStatus('Pendente')}
-                    className={cn(
-                      "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
-                      approvalStatus === 'Pendente'
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
-                        : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
-                    )}
-                  >
-                    Liberado Agora
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setApprovalStatus('Agendado')}
-                    className={cn(
-                      "py-2.5 rounded-xl text-xs font-semibold border transition-colors",
-                      approvalStatus === 'Agendado'
-                        ? "bg-white/[0.12] border-white/30 text-white"
-                        : "bg-white/[0.03] border-white/[0.08] text-zinc-400"
-                    )}
-                  >
-                    Agendado
-                  </button>
+              {/* Pinned Summary & Action Footer */}
+              <div className="shrink-0 border-t border-white/[0.08] bg-[#000000]/95 sm:bg-[#090A0D]/95 backdrop-blur-md px-5 sm:px-7 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 space-y-3">
+                <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[11px] text-zinc-500 block">
+                      Juros do Ciclo
+                    </span>
+                    <span className="text-sm font-semibold text-emerald-400 tabular-nums">
+                      {formatBRL(previewInterest)}
+                    </span>
+                  </div>
+                  <div className="text-right min-w-0">
+                    <span className="text-[11px] text-zinc-500 block">
+                      Total a Receber
+                    </span>
+                    <span className="text-base font-bold text-white tabular-nums">
+                      {formatBRL(previewTotal)}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              {/* Calculation Preview */}
-              <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] text-zinc-500 block">
-                    Juros do Ciclo
-                  </span>
-                  <span className="text-sm font-semibold text-emerald-400 tabular-nums">
-                    {formatBRL(previewInterest)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[11px] text-zinc-500 block">
-                    Total a Receber
-                  </span>
-                  <span className="text-base font-bold text-white tabular-nums">
-                    {formatBRL(previewTotal)}
-                  </span>
-                </div>
+                <button
+                  type="submit"
+                  disabled={isApproving || previewCapital <= 0}
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs sm:text-sm active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {isApproving ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                      <span>Cadastrando Cliente...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Confirmar Aprovação e Cadastrar Cliente</span>
+                    </>
+                  )}
+                </button>
               </div>
-
-              <button
-                type="submit"
-                disabled={isApproving || previewCapital <= 0}
-                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isApproving ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                    <span>Cadastrando Cliente...</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Confirmar Aprovação e Cadastrar Cliente</span>
-                  </>
-                )}
-              </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
