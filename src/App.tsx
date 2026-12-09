@@ -5918,7 +5918,8 @@ export default function App() {
         </div>
       )}
 
-        {/* Header */}
+        {/* Header (Global bar shown only on Início / Principal) */}
+        {activeTab === 'Principal' && (
         <header className={cn(
           "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.75rem,calc(env(safe-area-inset-top)+1.15rem))] pb-2 lg:pt-0 lg:pb-0",
           isDark ? "bg-black/95 border-[#27272A]" : "bg-white/85 border-slate-200"
@@ -5991,8 +5992,14 @@ export default function App() {
             </div>
         </div>
       </header>
+        )}
 
-      <main className="w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-8 relative z-10">
+      <main className={cn(
+        "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-8 relative z-10",
+        activeTab === 'Principal'
+          ? "pt-3"
+          : "pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]"
+      )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
         {/* Error Alert */}
         {error && (
