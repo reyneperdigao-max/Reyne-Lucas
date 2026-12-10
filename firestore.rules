@@ -271,7 +271,30 @@ service cloud.firestore {
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 50)) &&
              (!('approvedAmount' in data) || (data.approvedAmount is number && data.approvedAmount >= 0)) &&
-              (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128));
+             (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128));
+    }
+
+    function isValidUndoEntry(data) {
+      let requiredFields = ['uid', 'actionType', 'title', 'description', 'clientName', 'createdAt', 'createdAtIso', 'reverted', 'payload'];
+      let allowedFields = ['uid', 'actionType', 'title', 'description', 'clientName', 'createdAt', 'createdAtIso', 'reverted', 'revertedAt', 'payload'];
+      return data.keys().hasAll(requiredFields) &&
+             data.keys().hasOnly(allowedFields) &&
+             data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+             data.actionType in [
+               'registration_approved', 'registration_rejected', 'registration_deleted',
+               'loan_created', 'loan_updated', 'loan_activated', 'loan_deleted', 'loans_deleted_batch',
+               'payment_received', 'loan_transferred', 'client_updated',
+               'closure_created', 'closure_reset', 'profile_updated', 'settings_updated'
+             ] &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.clientName is string && data.clientName.size() <= 120 &&
+             data.createdAtIso is string && data.createdAtIso.size() <= 50 &&
+             data.reverted is bool &&
+             (!('revertedAt' in data) || data.revertedAt == null || (data.revertedAt is string && data.revertedAt.size() <= 50)) &&
+             data.payload is map &&
+             (!('prevLoans' in data.payload) || (data.payload.prevLoans is list && data.payload.prevLoans.size() <= 50 && (data.payload.prevLoans.size() == 0 || data.payload.prevLoans[0] is map))) &&
+             (!('restoredActions' in data.payload) || (data.payload.restoredActions is list && data.payload.restoredActions.size() <= 200 && (data.payload.restoredActions.size() == 0 || data.payload.restoredActions[0] is map)));
     }
 
     // ==========================================
@@ -291,6 +314,15 @@ service cloud.firestore {
         allow get, list: if isOwner(userId) && isValidId(settingId);
         allow create, update: if isOwner(userId) && isValidSystemSettings(incoming()) && isValidId(settingId);
         allow delete: if isOwner(userId) && isValidId(settingId);
+      }
+
+      match /undo_history/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(entryId) && isValidUndoEntry(incoming()) && isActiveTimestamp() && incoming().reverted == false;
+        allow update: if isOwner(userId) && isValidId(entryId) && isValidUndoEntry(incoming()) && isCreatedAtImmutable() && incoming().uid == existing().uid &&
+                      incoming().diff(existing()).affectedKeys().hasOnly(['reverted', 'revertedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
       }
     }
 
@@ -347,11 +379,15 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(registrationId);
       allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
       allow create: if isValidId(registrationId) &&
-                    isValidClientRegistration(incoming()) &&
-                    incoming().status == 'pending' &&
-                    exists(/databases/$(database)/documents/registration_links/$(incoming().linkId)) &&
-                    get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.active == true &&
-                    get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.uid == incoming().uid;
+                    isValidClientRegistration(incoming()) && (
+                      (isVerifiedUser() && incoming().uid == request.auth.uid) ||
+                      (
+                        incoming().status == 'pending' &&
+                        exists(/databases/$(database)/documents/registration_links/$(incoming().linkId)) &&
+                        get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.active == true &&
+                        get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.uid == incoming().uid
+                      )
+                    );
       allow update: if isVerifiedUser() && isValidId(registrationId) && (isAdmin() || (isDocOwner() && isValidClientRegistration(incoming()) &&
                     incoming().uid == existing().uid &&
                     incoming().linkId == existing().linkId &&

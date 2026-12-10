@@ -64,7 +64,10 @@ import {
   getDocs,
   setDoc,
   serverTimestamp,
-  writeBatch
+  writeBatch,
+  limit,
+  orderBy,
+  deleteField
 } from 'firebase/firestore';
 import { 
   onAuthStateChanged, 
@@ -95,6 +98,7 @@ import {
   generatePixPayload
 } from './utils/brFormatters';
 import { RegistrationLink, ClientRegistration } from './types/registration';
+import { UndoActionType, UndoEntry, UndoLoanSnapshot, UndoActionSnapshot, UndoPayload } from './types/undo';
 // @ts-expect-error - image import from assets without type declaration file
 import luxuryBg from './assets/images/luxury_login_background_1782841009798.jpg';
 
@@ -736,7 +740,13 @@ export default function App() {
     const saved = localStorage.getItem('nexus_privacy_mode');
     return saved === 'true';
   });
-  const [activeTab, setActiveTab] = useState<'Principal' | 'Empréstimos' | 'Quitados' | 'Clientes' | 'Cadastro Online' | 'Agendados' | 'Transações' | 'Pagamento' | 'Relatórios' | 'Configurações' | 'Notificações' | 'Suporte'>('Principal');
+  const [activeTab, setActiveTab] = useState<'Principal' | 'Empréstimos' | 'Quitados' | 'Clientes' | 'Cadastro Online' | 'Agendados' | 'Transações' | 'Reverter Ações' | 'Pagamento' | 'Relatórios' | 'Configurações' | 'Notificações' | 'Suporte'>('Principal');
+  const [undoEntries, setUndoEntries] = useState<UndoEntry[]>([]);
+  const [recentUndoEntry, setRecentUndoEntry] = useState<UndoEntry | null>(null);
+  const [revertingUndoId, setRevertingUndoId] = useState<string | null>(null);
+  const [revertingRegId, setRevertingRegId] = useState<string | null>(null);
+  const [undoSearch, setUndoSearch] = useState('');
+  const [undoFilter, setUndoFilter] = useState<'available' | 'reverted' | 'all'>('available');
   const [registrationLinks, setRegistrationLinks] = useState<RegistrationLink[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [clientRegistrations, setClientRegistrations] = useState<ClientRegistration[]>([]);
@@ -2156,6 +2166,15 @@ export default function App() {
   const handleSaveProfile = async () => {
     if (!user) return;
     setIsSubmitting(true);
+    const prevProfileSnap: Record<string, unknown> = {
+      displayName: userProfile?.displayName || '',
+      pixKey: userProfile?.pixKey || '',
+      pixName: userProfile?.pixName || '',
+      pixBank: userProfile?.pixBank || '',
+      ...(userProfile?.profilePicture && userProfile.profilePicture.length <= 250000
+        ? { profilePicture: userProfile.profilePicture }
+        : {})
+    };
     try {
       const userRef = doc(db, 'users', user.uid);
       const updateData = {
@@ -2182,6 +2201,13 @@ export default function App() {
           lenderName: nextLenderName
         }).catch(() => {});
       }
+      await recordUndoEntry({
+        actionType: 'profile_updated',
+        title: 'Perfil / PIX Atualizado',
+        description: `Dados do perfil de ${newDisplayName || user.email || 'usuário'} salvos`,
+        clientName: newDisplayName || user.email || 'Perfil',
+        payload: { prevProfile: prevProfileSnap }
+      });
     } catch (err) {
       console.error("Error saving profile:", err);
       setError("Erro ao salvar configurações. " + (err instanceof Error ? err.message : ""));
@@ -2770,6 +2796,22 @@ export default function App() {
       handleFirestoreError(err, OperationType.LIST, 'client_registrations');
     });
 
+    const qUndoHistory = query(
+      collection(db, 'users', user.uid, 'undo_history'),
+      orderBy('createdAtIso', 'desc'),
+      limit(60)
+    );
+    const unsubscribeUndoHistory = onSnapshot(qUndoHistory, (snapshot) => {
+      const entries = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data()
+      } as UndoEntry));
+      entries.sort((a, b) => (toDate(b.createdAtIso)?.getTime() || 0) - (toDate(a.createdAtIso)?.getTime() || 0));
+      setUndoEntries(entries);
+    }, (err) => {
+      console.error('Error listening to undo_history:', err);
+    });
+
     return () => {
       unsubscribeLoans();
       unsubscribeActions();
@@ -2777,6 +2819,7 @@ export default function App() {
       unsubscribeSettings();
       unsubscribeRegLinks();
       unsubscribeRegistrations();
+      unsubscribeUndoHistory();
     };
   }, [user, isAuthReady, userProfile?.role]);
 
@@ -2848,6 +2891,528 @@ export default function App() {
     }
   };
 
+  const sanitizeForFirestore = (val: unknown): unknown => {
+    if (Array.isArray(val)) {
+      return val.map(sanitizeForFirestore);
+    }
+    if (val && typeof val === 'object') {
+      const out: Record<string, unknown> = {};
+      Object.entries(val as Record<string, unknown>).forEach(([k, v]) => {
+        if (v !== undefined) {
+          out[k] = sanitizeForFirestore(v);
+        }
+      });
+      return out;
+    }
+    return val;
+  };
+
+  const buildCleanLoanSnapshot = (loan: Loan, rawTotalBruto?: number): Record<string, unknown> => {
+    const baseTotal = typeof rawTotalBruto === 'number'
+      ? rawTotalBruto
+      : Math.round((loan.capital || 0) * (1 + (loan.interestRate || 0)) * 100) / 100;
+    const snap: Record<string, unknown> = {
+      clientName: (loan.clientName || '').slice(0, 120),
+      clientPhone: (loan.clientPhone || '').slice(0, 50),
+      clientAddress: (loan.clientAddress || '').slice(0, 300),
+      date: (loan.date || '').slice(0, 20),
+      dueDate: (loan.dueDate || '').slice(0, 20),
+      capital: Number(loan.capital || 0),
+      interestRate: Number(loan.interestRate || 0),
+      totalBruto: Number(baseTotal),
+      capitalPago: Number(loan.capitalPago || 0),
+      jurosPagos: Number(loan.jurosPagos || 0),
+      status: loan.status || 'Pendente',
+      uid: loan.uid
+    };
+    if (loan.clientCpf) snap.clientCpf = String(loan.clientCpf).slice(0, 20);
+    if (loan.clientEmail) snap.clientEmail = String(loan.clientEmail).slice(0, 256);
+    if (loan.clientUid) snap.clientUid = String(loan.clientUid).slice(0, 128);
+    if (loan.clientProfession) snap.clientProfession = String(loan.clientProfession).slice(0, 100);
+    if (typeof loan.clientMonthlyIncome === 'number' && loan.clientMonthlyIncome >= 0) {
+      snap.clientMonthlyIncome = loan.clientMonthlyIncome;
+    }
+    if (loan.clientReceivingDetails) snap.clientReceivingDetails = String(loan.clientReceivingDetails).slice(0, 500);
+    if (loan.registrationId) snap.registrationId = String(loan.registrationId).slice(0, 128);
+    if (loan.originalClientName) snap.originalClientName = String(loan.originalClientName).slice(0, 120);
+    if (loan.transferredFromName) snap.transferredFromName = String(loan.transferredFromName).slice(0, 120);
+    if (loan.transferredFromPhone) snap.transferredFromPhone = String(loan.transferredFromPhone).slice(0, 50);
+    if (loan.transferredFromCpf) snap.transferredFromCpf = String(loan.transferredFromCpf).slice(0, 20);
+    if (loan.transferredAt) snap.transferredAt = String(loan.transferredAt).slice(0, 50);
+    if (loan.transferReason) snap.transferReason = String(loan.transferReason).slice(0, 300);
+    if (loan.transferSnapshot) snap.transferSnapshot = sanitizeForFirestore(loan.transferSnapshot);
+    return snap;
+  };
+
+  const getStoredLoanSnapshot = async (loanId: string, fallbackLoan?: Loan): Promise<Record<string, unknown> | null> => {
+    try {
+      const snap = await getDoc(doc(db, 'loans', loanId));
+      if (snap.exists()) {
+        const raw = { id: snap.id, ...snap.data() } as Loan;
+        return buildCleanLoanSnapshot(raw, Number(snap.data().totalBruto ?? raw.totalBruto));
+      }
+    } catch {
+      // Fallback to in-memory loan if network fetch fails
+    }
+    return fallbackLoan ? buildCleanLoanSnapshot(fallbackLoan) : null;
+  };
+
+  const recordUndoEntry = async (params: {
+    actionType: UndoActionType;
+    title: string;
+    description: string;
+    clientName?: string;
+    payload: UndoPayload;
+  }): Promise<UndoEntry | null> => {
+    if (!user) return null;
+    try {
+      const entryId = `undo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const createdAtIso = new Date().toISOString();
+      const cleanPayload = sanitizeForFirestore(params.payload) as UndoPayload;
+      const entryDoc = {
+        uid: user.uid,
+        actionType: params.actionType,
+        title: params.title.trim().slice(0, 120) || 'Ação no Sistema',
+        description: params.description.trim().slice(0, 500),
+        clientName: (params.clientName || '').trim().slice(0, 120),
+        createdAt: serverTimestamp(),
+        createdAtIso,
+        reverted: false,
+        revertedAt: null,
+        payload: cleanPayload
+      };
+      await setDoc(doc(db, 'users', user.uid, 'undo_history', entryId), entryDoc);
+      const localEntry: UndoEntry = { id: entryId, ...entryDoc };
+      setRecentUndoEntry(localEntry);
+      return localEntry;
+    } catch (err) {
+      console.error('Error recording undo entry:', err);
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!recentUndoEntry) return;
+    const timer = setTimeout(() => setRecentUndoEntry(null), 12000);
+    return () => clearTimeout(timer);
+  }, [recentUndoEntry]);
+
+  const executeTransferRestoreByLoanId = async (targetLoanId: string) => {
+    if (!user) return;
+    const loanSnap = await getDoc(doc(db, 'loans', targetLoanId));
+    if (!loanSnap.exists()) {
+      throw new Error('Contrato transferido não encontrado.');
+    }
+    const currentLoan = { id: loanSnap.id, ...loanSnap.data() } as Loan;
+    const snap = currentLoan.transferSnapshot;
+    if (!snap) {
+      throw new Error('Dados da transferência original não estão mais disponíveis.');
+    }
+
+    let prevSnapshot: TransferSnapshot | null = null;
+    if (snap.previousSnapshotJson) {
+      try {
+        prevSnapshot = JSON.parse(snap.previousSnapshotJson) as TransferSnapshot;
+      } catch {
+        prevSnapshot = null;
+      }
+    }
+
+    const batch = writeBatch(db);
+    if (snap.mode === 'merged') {
+      const restoredTargetCapital = typeof snap.targetPrevCapital === 'number'
+        ? snap.targetPrevCapital
+        : Math.max(0, Math.round((currentLoan.capital - snap.addedCapital) * 100) / 100);
+      const restoredTargetRate = typeof snap.targetPrevInterestRate === 'number'
+        ? snap.targetPrevInterestRate
+        : currentLoan.interestRate;
+      const restoredTargetTotal = typeof snap.targetPrevTotalBruto === 'number'
+        ? snap.targetPrevTotalBruto
+        : Math.round(restoredTargetCapital * (1 + restoredTargetRate) * 100) / 100;
+
+      batch.update(doc(db, 'loans', currentLoan.id), {
+        capital: restoredTargetCapital,
+        interestRate: restoredTargetRate,
+        totalBruto: restoredTargetTotal,
+        date: snap.targetPrevDate || currentLoan.date,
+        dueDate: snap.targetPrevDueDate || currentLoan.dueDate,
+        capitalPago: typeof snap.targetPrevCapitalPago === 'number' ? snap.targetPrevCapitalPago : (currentLoan.capitalPago || 0),
+        jurosPagos: typeof snap.targetPrevJurosPagos === 'number' ? snap.targetPrevJurosPagos : (currentLoan.jurosPagos || 0),
+        status: snap.targetPrevStatus || 'Pendente',
+        originalClientName: snap.targetPrevOriginalClientName ?? null,
+        transferredFromName: snap.targetPrevTransferredFromName ?? null,
+        transferredFromPhone: snap.targetPrevTransferredFromPhone ?? null,
+        transferredFromCpf: snap.targetPrevTransferredFromCpf ?? null,
+        transferredAt: snap.targetPrevTransferredAt ?? null,
+        transferReason: snap.targetPrevTransferReason ?? null,
+        transferSnapshot: prevSnapshot
+      });
+
+      const restoredSourcePayload: Record<string, unknown> = {
+        clientName: snap.sourceClientName,
+        clientPhone: snap.sourceClientPhone || '',
+        clientAddress: snap.sourceClientAddress || '',
+        clientCpf: snap.sourceClientCpf || '',
+        clientEmail: snap.sourceClientEmail ?? null,
+        clientUid: snap.sourceClientUid ?? null,
+        clientProfession: snap.sourceClientProfession || '',
+        clientMonthlyIncome: typeof snap.sourceClientMonthlyIncome === 'number' ? snap.sourceClientMonthlyIncome : 0,
+        clientReceivingDetails: snap.sourceClientReceivingDetails || '',
+        ...(snap.sourceRegistrationId ? { registrationId: snap.sourceRegistrationId } : {}),
+        date: snap.sourceDate,
+        dueDate: snap.sourceDueDate,
+        capital: snap.sourceCapital,
+        interestRate: snap.sourceInterestRate,
+        totalBruto: snap.sourceTotalBruto,
+        capitalPago: typeof snap.sourceCapitalPago === 'number' ? snap.sourceCapitalPago : 0,
+        jurosPagos: typeof snap.sourceJurosPagos === 'number' ? snap.sourceJurosPagos : 0,
+        status: snap.sourceStatus,
+        originalClientName: snap.sourceOriginalClientName ?? null,
+        transferredFromName: snap.sourceTransferredFromName ?? null,
+        transferredFromPhone: snap.sourceTransferredFromPhone ?? null,
+        transferredFromCpf: snap.sourceTransferredFromCpf ?? null,
+        transferredAt: snap.sourceTransferredAt ?? null,
+        transferReason: snap.sourceTransferReason ?? null,
+        transferSnapshot: null,
+        uid: user.uid,
+        createdAt: serverTimestamp()
+      };
+      batch.set(doc(db, 'loans', snap.sourceLoanId), restoredSourcePayload);
+    } else {
+      batch.update(doc(db, 'loans', currentLoan.id), {
+        clientName: snap.sourceClientName,
+        clientPhone: snap.sourceClientPhone || '',
+        clientAddress: snap.sourceClientAddress || '',
+        clientCpf: snap.sourceClientCpf || '',
+        clientEmail: snap.sourceClientEmail ?? null,
+        clientUid: snap.sourceClientUid ?? null,
+        clientProfession: snap.sourceClientProfession || '',
+        clientMonthlyIncome: typeof snap.sourceClientMonthlyIncome === 'number' ? snap.sourceClientMonthlyIncome : 0,
+        clientReceivingDetails: snap.sourceClientReceivingDetails || '',
+        date: snap.sourceDate,
+        dueDate: snap.sourceDueDate,
+        capital: snap.sourceCapital,
+        interestRate: snap.sourceInterestRate,
+        totalBruto: snap.sourceTotalBruto,
+        capitalPago: typeof snap.sourceCapitalPago === 'number' ? snap.sourceCapitalPago : 0,
+        jurosPagos: typeof snap.sourceJurosPagos === 'number' ? snap.sourceJurosPagos : 0,
+        status: snap.sourceStatus,
+        originalClientName: snap.sourceOriginalClientName ?? null,
+        transferredFromName: snap.sourceTransferredFromName ?? null,
+        transferredFromPhone: snap.sourceTransferredFromPhone ?? null,
+        transferredFromCpf: snap.sourceTransferredFromCpf ?? null,
+        transferredAt: snap.sourceTransferredAt ?? null,
+        transferReason: snap.sourceTransferReason ?? null,
+        transferSnapshot: prevSnapshot
+      });
+    }
+
+    if (snap.actionId && /^[a-zA-Z0-9_\-]+$/.test(snap.actionId)) {
+      batch.delete(doc(db, 'actions', snap.actionId));
+    }
+
+    await batch.commit();
+  };
+
+  const revertUndoEntry = async (entry: UndoEntry) => {
+    if (!user || entry.reverted || revertingUndoId) return;
+    setRevertingUndoId(entry.id);
+    try {
+      const p = entry.payload || {};
+
+      switch (entry.actionType) {
+        case 'registration_approved': {
+          if (p.createdLoanId) {
+            await deleteDoc(doc(db, 'loans', p.createdLoanId)).catch(() => {});
+          }
+          if (p.createdActionId) {
+            await deleteDoc(doc(db, 'actions', p.createdActionId)).catch(() => {});
+          }
+          if (p.registrationId) {
+            const regRef = doc(db, 'client_registrations', p.registrationId);
+            const regSnap = await getDoc(regRef);
+            if (regSnap.exists()) {
+              await updateDoc(regRef, {
+                status: p.prevRegStatus || 'pending',
+                approvedAt: p.prevRegApprovedAt ?? deleteField(),
+                approvedAmount: typeof p.prevRegApprovedAmount === 'number' ? p.prevRegApprovedAmount : deleteField(),
+                loanId: p.prevRegLoanId ?? deleteField()
+              });
+            }
+          }
+          break;
+        }
+
+        case 'registration_rejected': {
+          if (p.registrationId) {
+            const regRef = doc(db, 'client_registrations', p.registrationId);
+            const regSnap = await getDoc(regRef);
+            if (regSnap.exists()) {
+              await updateDoc(regRef, {
+                status: p.prevRegStatus || 'pending'
+              });
+            }
+          }
+          break;
+        }
+
+        case 'registration_deleted': {
+          if (p.registrationId && p.restoredRegistration) {
+            const restored = sanitizeForFirestore(p.restoredRegistration) as Record<string, unknown>;
+            await setDoc(doc(db, 'client_registrations', p.registrationId), restored);
+          }
+          break;
+        }
+
+        case 'loan_created': {
+          if (p.createdLoanId) {
+            await deleteDoc(doc(db, 'loans', p.createdLoanId)).catch(() => {});
+            if (viewingScheduleReceipt?.id === p.createdLoanId) {
+              setViewingScheduleReceipt(null);
+            }
+          }
+          if (p.createdActionId) {
+            await deleteDoc(doc(db, 'actions', p.createdActionId)).catch(() => {});
+          }
+          break;
+        }
+
+        case 'loan_updated':
+        case 'client_updated':
+        case 'loan_activated':
+        case 'payment_received': {
+          if (p.prevLoans && p.prevLoans.length > 0) {
+            await Promise.all(
+              p.prevLoans.map(async (snap: UndoLoanSnapshot) => {
+                const loanRef = doc(db, 'loans', snap.id);
+                const currentSnap = await getDoc(loanRef);
+                if (!currentSnap.exists()) return;
+                const d = snap.data;
+                const restorePatch: Record<string, unknown> = {
+                  clientName: d.clientName,
+                  clientPhone: d.clientPhone ?? '',
+                  clientAddress: d.clientAddress ?? '',
+                  date: d.date,
+                  dueDate: d.dueDate,
+                  capital: d.capital,
+                  interestRate: d.interestRate,
+                  totalBruto: d.totalBruto,
+                  capitalPago: d.capitalPago ?? 0,
+                  jurosPagos: d.jurosPagos ?? 0,
+                  status: d.status
+                };
+                if ('clientCpf' in d) {
+                  restorePatch.clientCpf = d.clientCpf;
+                } else if ('clientCpf' in currentSnap.data()) {
+                  restorePatch.clientCpf = deleteField();
+                }
+                if ('clientEmail' in d) {
+                  restorePatch.clientEmail = d.clientEmail;
+                } else if ('clientEmail' in currentSnap.data()) {
+                  restorePatch.clientEmail = deleteField();
+                }
+                await updateDoc(loanRef, restorePatch);
+              })
+            );
+          }
+          if (p.createdActionId) {
+            await deleteDoc(doc(db, 'actions', p.createdActionId)).catch(() => {});
+            if (lastAction?.id === p.createdActionId) {
+              setLastAction(null);
+            }
+            if (viewingReceipt?.id === p.createdActionId) {
+              setViewingReceipt(null);
+            }
+          }
+          if (entry.actionType === 'client_updated' && p.prevLoans && p.prevLoans.length > 0 && viewingClientDetail) {
+            const firstPrev = p.prevLoans[0].data;
+            setViewingClientDetail(prev => prev ? {
+              ...prev,
+              phone: String(firstPrev.clientPhone || ''),
+              address: String(firstPrev.clientAddress || ''),
+              email: firstPrev.clientEmail ? String(firstPrev.clientEmail) : undefined,
+              cpf: firstPrev.clientCpf ? String(firstPrev.clientCpf) : undefined
+            } : null);
+          }
+          break;
+        }
+
+        case 'loan_transferred': {
+          if (p.targetLoanId) {
+            await executeTransferRestoreByLoanId(p.targetLoanId);
+            if (viewingClientLoans && viewingClientLoans === entry.clientName) {
+              setViewingClientLoans(null);
+            }
+            if (viewingReceipt?.loanId === p.targetLoanId && viewingReceipt.type === 'loan_transferred') {
+              setViewingReceipt(null);
+              setTransferReceiptLoan(null);
+            }
+          }
+          break;
+        }
+
+        case 'loan_deleted':
+        case 'loans_deleted_batch': {
+          if (p.prevLoans && p.prevLoans.length > 0) {
+            await Promise.all(
+              p.prevLoans.map((snap: UndoLoanSnapshot) =>
+                setDoc(doc(db, 'loans', snap.id), {
+                  ...(sanitizeForFirestore(snap.data) as Record<string, unknown>),
+                  createdAt: serverTimestamp()
+                })
+              )
+            );
+          }
+          if (p.restoredActions && p.restoredActions.length > 0) {
+            await Promise.all(
+              p.restoredActions.map((act: UndoActionSnapshot) =>
+                setDoc(doc(db, 'actions', act.id), sanitizeForFirestore(act.data) as Record<string, unknown>)
+              )
+            );
+          }
+          if (p.createdActionId) {
+            await deleteDoc(doc(db, 'actions', p.createdActionId)).catch(() => {});
+          }
+          break;
+        }
+
+        case 'closure_created': {
+          await updateDoc(doc(db, 'users', user.uid), {
+            lastClosureDate: p.prevLastClosureDate ?? null
+          });
+          setUserProfile(prev => prev ? { ...prev, lastClosureDate: p.prevLastClosureDate ?? null } : null);
+          if (p.closureId) {
+            if (p.closureWasNew) {
+              await deleteDoc(doc(db, 'monthly_closures', p.closureId)).catch(() => {});
+            } else if (p.prevClosureDoc) {
+              await setDoc(doc(db, 'monthly_closures', p.closureId), sanitizeForFirestore(p.prevClosureDoc) as Record<string, unknown>);
+            }
+          }
+          if (p.restoredActions && p.restoredActions.length > 0) {
+            await Promise.all(
+              p.restoredActions.map((act: UndoActionSnapshot) =>
+                setDoc(doc(db, 'actions', act.id), sanitizeForFirestore(act.data) as Record<string, unknown>)
+              )
+            );
+          }
+          break;
+        }
+
+        case 'closure_reset': {
+          await updateDoc(doc(db, 'users', user.uid), {
+            lastClosureDate: p.prevLastClosureDate ?? null
+          });
+          setUserProfile(prev => prev ? { ...prev, lastClosureDate: p.prevLastClosureDate ?? null } : null);
+          break;
+        }
+
+        case 'profile_updated': {
+          if (p.prevProfile) {
+            await setDoc(doc(db, 'users', user.uid), {
+              ...sanitizeForFirestore(p.prevProfile) as Record<string, unknown>,
+              uid: user.uid,
+              email: user.email,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
+          break;
+        }
+
+        case 'settings_updated': {
+          if (p.prevSettings) {
+            const restoredSettings = p.prevSettings as unknown as SystemSettings;
+            await setDoc(doc(db, 'users', user.uid, 'settings', 'system'), restoredSettings);
+            setSystemSettings(restoredSettings);
+          }
+          break;
+        }
+      }
+
+      const revertedAt = new Date().toISOString();
+      await updateDoc(doc(db, 'users', user.uid, 'undo_history', entry.id), {
+        reverted: true,
+        revertedAt
+      });
+      if (recentUndoEntry?.id === entry.id) {
+        setRecentUndoEntry(null);
+      }
+      setAddSuccess(`Ação revertida: ${entry.title}`);
+    } catch (err) {
+      console.error('Error reverting undo entry:', err);
+      setError(err instanceof Error ? err.message : 'Não foi possível reverter esta ação.');
+    } finally {
+      setRevertingUndoId(null);
+    }
+  };
+
+  const requestRevertUndoEntry = (entry: UndoEntry) => {
+    setConfirmPassword('');
+    setConfirmError(null);
+    setConfirmModal({
+      isOpen: true,
+      requiresPassword: false,
+      title: `Reverter: ${entry.title}`,
+      message: `${entry.description}. Deseja desfazer esta ação e restaurar o estado anterior?`,
+      onConfirm: async () => {
+        await revertUndoEntry(entry);
+        setConfirmModal(prev => ({ ...prev, isOpen: false }));
+      }
+    });
+  };
+
+  const handleRevertRegistration = async (reg: ClientRegistration) => {
+    if (!user || revertingRegId) return;
+    const matchingUndo = undoEntries.find(
+      (e) =>
+        !e.reverted &&
+        e.payload?.registrationId === reg.id &&
+        (e.actionType === 'registration_approved' || e.actionType === 'registration_rejected')
+    );
+    if (matchingUndo) {
+      requestRevertUndoEntry(matchingUndo);
+      return;
+    }
+
+    setConfirmPassword('');
+    setConfirmError(null);
+    setConfirmModal({
+      isOpen: true,
+      requiresPassword: false,
+      title: reg.status === 'approved' ? 'Reverter Aprovação de Cadastro' : 'Reverter Recusa de Cadastro',
+      message:
+        reg.status === 'approved'
+          ? `A solicitação de ${reg.fullName} voltará para Pendente e o empréstimo vinculado será removido.`
+          : `A solicitação de ${reg.fullName} voltará para Pendente para nova análise.`,
+      onConfirm: async () => {
+        setRevertingRegId(reg.id);
+        try {
+          if (reg.status === 'approved' && reg.loanId) {
+            await deleteDoc(doc(db, 'loans', reg.loanId)).catch(() => {});
+            const qAct = query(
+              collection(db, 'actions'),
+              where('loanId', '==', reg.loanId),
+              where('uid', '==', user.uid)
+            );
+            const actSnap = await getDocs(qAct);
+            await Promise.all(actSnap.docs.map((d) => deleteDoc(d.ref)));
+          }
+          await updateDoc(doc(db, 'client_registrations', reg.id), {
+            status: 'pending',
+            approvedAt: deleteField(),
+            approvedAmount: deleteField(),
+            loanId: deleteField()
+          });
+          setAddSuccess(`Cadastro de ${reg.fullName} revertido para Pendente.`);
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `client_registrations/${reg.id}`);
+        } finally {
+          setRevertingRegId(null);
+        }
+      }
+    });
+  };
+
   const handleApproveRegistration = async (
     reg: ClientRegistration,
     approval: {
@@ -2860,6 +3425,11 @@ export default function App() {
   ) => {
     if (!user) return;
     try {
+      const prevRegStatus = reg.status;
+      const prevRegApprovedAt = reg.approvedAt || null;
+      const prevRegApprovedAmount = typeof reg.approvedAmount === 'number' ? reg.approvedAmount : null;
+      const prevRegLoanId = reg.loanId || null;
+
       const capitalRounded = Math.round(approval.capital * 100) / 100;
       const interestRateDec = approval.interestRatePercent / 100;
       const totalBrutoRounded = Math.round(capitalRounded * (1 + interestRateDec) * 100) / 100;
@@ -2898,7 +3468,7 @@ export default function App() {
 
       const isScheduled = approval.status === 'Agendado';
 
-      await logAction(
+      const createdAction = await logAction(
         isScheduled ? 'loan_scheduled' : 'loan_created',
         `${isScheduled ? 'Agendamento aprovado via Cadastro Online' : 'Crédito aprovado via Cadastro Online'} para ${String(newLoanPayload.clientName)}`,
         String(newLoanPayload.clientName),
@@ -2910,6 +3480,22 @@ export default function App() {
         normalizedEmail || undefined
       );
 
+      await recordUndoEntry({
+        actionType: 'registration_approved',
+        title: 'Aprovação de Cadastro',
+        description: `${reg.fullName} aprovado em ${formatCurrency(capitalRounded)} (${approval.status})`,
+        clientName: reg.fullName,
+        payload: {
+          registrationId: reg.id,
+          prevRegStatus,
+          prevRegApprovedAt,
+          prevRegApprovedAmount,
+          prevRegLoanId,
+          createdLoanId: loanRef.id,
+          createdActionId: createdAction?.id
+        }
+      });
+
       setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'client_registrations');
@@ -2919,8 +3505,19 @@ export default function App() {
   const handleRejectRegistration = async (reg: ClientRegistration) => {
     if (!user) return;
     try {
+      const prevRegStatus = reg.status;
       await updateDoc(doc(db, 'client_registrations', reg.id), {
         status: 'rejected'
+      });
+      await recordUndoEntry({
+        actionType: 'registration_rejected',
+        title: 'Cadastro Recusado',
+        description: `Solicitação de ${reg.fullName} marcada como recusada`,
+        clientName: reg.fullName,
+        payload: {
+          registrationId: reg.id,
+          prevRegStatus
+        }
       });
       setAddSuccess(`Solicitação de ${reg.fullName} marcada como recusada.`);
     } catch (err) {
@@ -2931,7 +3528,22 @@ export default function App() {
   const handleDeleteRegistration = async (reg: ClientRegistration) => {
     if (!user) return;
     try {
+      const regSnap = await getDoc(doc(db, 'client_registrations', reg.id));
+      const rawReg = regSnap.exists() ? regSnap.data() : { ...reg };
+      const { id: _unusedId, ...regPayload } = rawReg as Record<string, unknown>;
+      void _unusedId;
+
       await deleteDoc(doc(db, 'client_registrations', reg.id));
+      await recordUndoEntry({
+        actionType: 'registration_deleted',
+        title: 'Solicitação Excluída',
+        description: `Cadastro online de ${reg.fullName} (${formatCurrency(reg.requestedAmount)}) removido`,
+        clientName: reg.fullName,
+        payload: {
+          registrationId: reg.id,
+          restoredRegistration: regPayload
+        }
+      });
       setAddSuccess(`Solicitação de ${reg.fullName} removida.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `client_registrations/${reg.id}`);
@@ -2982,6 +3594,12 @@ export default function App() {
       const clientLoans = loans.filter(l => l.clientName === viewingClientDetail.name);
       if (clientLoans.length === 0) return;
 
+      const prevLoansSnapshots: UndoLoanSnapshot[] = [];
+      for (const l of clientLoans.slice(0, 50)) {
+        const snap = await getStoredLoanSnapshot(l.id, l);
+        if (snap) prevLoansSnapshots.push({ id: l.id, data: snap });
+      }
+
       const cleanEmail = editClientData.email.trim().toLowerCase();
       const cleanCpf = editClientData.cpf.trim();
 
@@ -2995,6 +3613,14 @@ export default function App() {
       );
 
       await Promise.all(batch);
+      await recordUndoEntry({
+        actionType: 'client_updated',
+        title: 'Edição de Cliente',
+        description: `Dados cadastrais de ${viewingClientDetail.name} atualizados`,
+        clientName: viewingClientDetail.name,
+        payload: { prevLoans: prevLoansSnapshots }
+      });
+
       setViewingClientDetail(prev => prev ? { 
         ...prev, 
         phone: editClientData.phone, 
@@ -3057,12 +3683,18 @@ export default function App() {
     try {
       if (editingLoanId) {
         const oldLoan = loans.find(l => l.id === editingLoanId);
+        const affectedPrevLoans: UndoLoanSnapshot[] = [];
+        if (oldLoan) {
+          const primarySnap = await getStoredLoanSnapshot(editingLoanId, oldLoan);
+          if (primarySnap) affectedPrevLoans.push({ id: editingLoanId, data: primarySnap });
+        }
+
         const updateData: Record<string, unknown> = { ...loanData };
         if (newLoan.status) {
           updateData.status = newLoan.status;
         }
         await updateDoc(doc(db, 'loans', editingLoanId), updateData);
-        await logAction('loan_updated', `Empréstimo atualizado para ${newLoan.clientName}`, newLoan.clientName, editingLoanId, Number(loanData.capital), undefined, undefined, undefined, normalizedClientEmail || undefined);
+        const createdAction = await logAction('loan_updated', `Empréstimo atualizado para ${newLoan.clientName}`, newLoan.clientName, editingLoanId, Number(loanData.capital), undefined, undefined, undefined, normalizedClientEmail || undefined);
         
         // If name, phone, address, cpf or email changed, bulk update all other loans for this client
         if (oldLoan && (
@@ -3073,6 +3705,10 @@ export default function App() {
           (oldLoan.clientEmail || '') !== normalizedClientEmail
         )) {
           const otherLoans = loans.filter(l => l.clientName === oldLoan.clientName && l.id !== editingLoanId);
+          for (const l of otherLoans.slice(0, 49)) {
+            const otherSnap = await getStoredLoanSnapshot(l.id, l);
+            if (otherSnap) affectedPrevLoans.push({ id: l.id, data: otherSnap });
+          }
           const batch = otherLoans.map(l => 
             updateDoc(doc(db, 'loans', l.id), {
               clientName: newLoan.clientName,
@@ -3084,6 +3720,17 @@ export default function App() {
           );
           await Promise.all(batch);
         }
+
+        await recordUndoEntry({
+          actionType: 'loan_updated',
+          title: 'Edição de Cadastro / Contrato',
+          description: `Alterações salvas para ${newLoan.clientName} (${formatCurrency(Number(loanData.capital))})`,
+          clientName: newLoan.clientName,
+          payload: {
+            prevLoans: affectedPrevLoans,
+            createdActionId: createdAction?.id
+          }
+        });
       } else {
         const newDocData = {
           ...loanData,
@@ -3094,7 +3741,7 @@ export default function App() {
         };
         const docRef = await addDoc(collection(db, 'loans'), newDocData);
         const isScheduled = (newLoan.status as string) === 'Agendado';
-        await logAction(
+        const createdAction = await logAction(
           isScheduled ? 'loan_scheduled' : 'loan_created', 
           `${isScheduled ? 'Agendamento' : 'Novo empréstimo'} para ${newLoan.clientName}`, 
           newLoan.clientName, 
@@ -3105,6 +3752,17 @@ export default function App() {
           undefined,
           normalizedClientEmail || undefined
         );
+
+        await recordUndoEntry({
+          actionType: 'loan_created',
+          title: isScheduled ? 'Novo Agendamento' : 'Novo Empréstimo',
+          description: `${newLoan.clientName} — ${formatCurrency(Number(loanData.capital))}`,
+          clientName: newLoan.clientName,
+          payload: {
+            createdLoanId: docRef.id,
+            createdActionId: createdAction?.id
+          }
+        });
 
         if (newDocData.status === 'Agendado') {
           setViewingScheduleReceipt({ id: docRef.id, ...newDocData, createdAt: new Date().toISOString() } as unknown as Loan);
@@ -3132,6 +3790,7 @@ export default function App() {
 
   const activateLoan = async (loan: Loan) => {
     try {
+      const prevSnap = await getStoredLoanSnapshot(loan.id, loan);
       // Calculate original duration in days to preserve the exact period
       const oldStartDate = parseISO(loan.date);
       const oldEndDate = parseISO(loan.dueDate);
@@ -3146,7 +3805,17 @@ export default function App() {
         dueDate: format(newEndDate, 'yyyy-MM-dd')
       };
       await updateDoc(doc(db, 'loans', loan.id), activationPatch);
-      await logAction('loan_activated', `Empréstimo efetivado para ${loan.clientName}`, loan.clientName, loan.id, loan.capital, undefined, undefined, undefined, loan.clientEmail);
+      const createdAction = await logAction('loan_activated', `Empréstimo efetivado para ${loan.clientName}`, loan.clientName, loan.id, loan.capital, undefined, undefined, undefined, loan.clientEmail);
+      await recordUndoEntry({
+        actionType: 'loan_activated',
+        title: 'Agendamento Efetivado',
+        description: `Empréstimo de ${loan.clientName} (${formatCurrency(loan.capital)}) efetivado`,
+        clientName: loan.clientName,
+        payload: {
+          prevLoans: prevSnap ? [{ id: loan.id, data: prevSnap }] : [],
+          createdActionId: createdAction?.id
+        }
+      });
       changeTab('Empréstimos');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`);
@@ -3472,6 +4141,17 @@ export default function App() {
           transferSnapshot: mergedSnapshot
         };
 
+        await recordUndoEntry({
+          actionType: 'loan_transferred',
+          title: 'Transferência Unificada',
+          description: `${transferringLoan.clientName} → ${selectedTargetLoan.clientName} (${formatCurrency(addedCapital)})`,
+          clientName: selectedTargetLoan.clientName,
+          payload: {
+            targetLoanId: selectedTargetLoan.id,
+            createdActionId: actionRef.id
+          }
+        });
+
         setAddSuccess(`Dívida de ${transferringLoan.clientName} unificada no contrato de ${selectedTargetLoan.clientName}! Capital total de ${formatCurrency(newTargetCapital)} com vencimento mantido em ${safeFormatDate(keptDueDate, 'dd/MM/yyyy')}.`);
         setTransferringLoan(null);
         setTransferTargetLoanId('');
@@ -3570,6 +4250,17 @@ export default function App() {
           transferReason: cleanReason,
           transferSnapshot: directSnapshot
         };
+
+        await recordUndoEntry({
+          actionType: 'loan_transferred',
+          title: 'Transferência de Contrato',
+          description: `${transferringLoan.clientName} → ${cleanName} (${formatCurrency(addedCapital)})`,
+          clientName: cleanName,
+          payload: {
+            targetLoanId: transferringLoan.id,
+            createdActionId: actionRef.id
+          }
+        });
 
         setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName} com capital de ${formatCurrency(addedCapital)}!`);
         setTransferringLoan(null);
@@ -3738,6 +4429,7 @@ export default function App() {
     const newStatus = newCapital === 0 ? 'Pago' : payingLoan.status;
     
     try {
+      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
       await updateDoc(doc(db, 'loans', payingLoan.id), {
         capital: newCapital,
         totalBruto: newTotalBruto,
@@ -3750,6 +4442,17 @@ export default function App() {
       const description = `Amortização de capital: ${formatCurrency(amount)}${methodText}`;
 
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, amount, amount, 0, method, payingLoan.clientEmail, 'AMORTIZACAO');
+
+      await recordUndoEntry({
+        actionType: 'payment_received',
+        title: 'Amortização de Capital',
+        description: `${payingLoan.clientName} · ${description}`,
+        clientName: payingLoan.clientName,
+        payload: {
+          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
+          createdActionId: action?.id
+        }
+      });
 
       setAmortizationAmount('');
       if (action) setLastAction(action);
@@ -3789,6 +4492,7 @@ export default function App() {
     const formattedDueDate = format(newDueDate, 'yyyy-MM-dd');
     
     try {
+      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
       await updateDoc(doc(db, 'loans', payingLoan.id), {
         date: formattedDate,
         dueDate: formattedDueDate,
@@ -3801,6 +4505,17 @@ export default function App() {
       const methodText = method ? ` via ${method}` : '';
       const description = `Pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
+
+      await recordUndoEntry({
+        actionType: 'payment_received',
+        title: 'Pagamento de Juros',
+        description: `${payingLoan.clientName} · ${description}`,
+        clientName: payingLoan.clientName,
+        payload: {
+          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
+          createdActionId: action?.id
+        }
+      });
 
       if (action) setLastAction(action);
     } catch (err) {
@@ -3839,6 +4554,7 @@ export default function App() {
     const formattedDueDate = format(newDueDate, 'yyyy-MM-dd');
     
     try {
+      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
       await updateDoc(doc(db, 'loans', payingLoan.id), {
         date: formattedDate,
         dueDate: formattedDueDate,
@@ -3851,6 +4567,17 @@ export default function App() {
       const methodText = method ? ` via ${method}` : '';
       const description = `Renovação com pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
+
+      await recordUndoEntry({
+        actionType: 'payment_received',
+        title: 'Renovação de Contrato',
+        description: `${payingLoan.clientName} · ${description}`,
+        clientName: payingLoan.clientName,
+        payload: {
+          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
+          createdActionId: action?.id
+        }
+      });
 
       if (action) setLastAction(action);
     } catch (err) {
@@ -3869,6 +4596,7 @@ export default function App() {
     const newJurosPagos = Math.round(((payingLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
     
     try {
+      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
       await updateDoc(doc(db, 'loans', payingLoan.id), {
         status: 'Pago',
         capital: 0,
@@ -3881,6 +4609,17 @@ export default function App() {
       const description = `Quitação Total: ${formatCurrency(payoffAmount)} (Capital: ${formatCurrency(capitalAmount)} + Juros: ${formatCurrency(interestAmount)}${methodText})`;
       
       const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, payoffAmount, capitalAmount, interestAmount, method, payingLoan.clientEmail, 'QUITACAO');
+
+      await recordUndoEntry({
+        actionType: 'payment_received',
+        title: 'Quitação Total',
+        description: `${payingLoan.clientName} · Quitação de ${formatCurrency(payoffAmount)}`,
+        clientName: payingLoan.clientName,
+        payload: {
+          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
+          createdActionId: action?.id
+        }
+      });
 
       if (action) setLastAction(action);
     } catch (err) {
@@ -3912,20 +4651,41 @@ export default function App() {
           await reauthenticateWithCredential(user, credential);
 
           const loanToDelete = loans.find(l => l.id === id);
-          await deleteDoc(doc(db, 'loans', id));
+          const prevSnap = await getStoredLoanSnapshot(id, loanToDelete);
           
-          // Delete associated actions
+          // Snapshot associated actions before deleting
           const q = query(
             collection(db, 'actions'), 
             where('loanId', '==', id),
             where('uid', '==', user.uid)
           );
           const snapshot = await getDocs(q);
-          const actionDeletions = snapshot.docs.map(d => deleteDoc(d.ref));
-          await Promise.all(actionDeletions);
+          const restoredActions: UndoActionSnapshot[] = snapshot.docs.slice(0, 200).map((d) => ({
+            id: d.id,
+            data: d.data() as Record<string, unknown>
+          }));
 
+          await deleteDoc(doc(db, 'loans', id));
+          await Promise.all(snapshot.docs.map(d => deleteDoc(d.ref)));
+
+          let deletedLogId: string | undefined;
           if (loanToDelete) {
-            await logAction('loan_deleted', `Empréstimo excluído - ${loanToDelete.clientName}`, loanToDelete.clientName, id, loanToDelete.capital);
+            const logAct = await logAction('loan_deleted', `Empréstimo excluído - ${loanToDelete.clientName}`, loanToDelete.clientName, id, loanToDelete.capital);
+            deletedLogId = logAct?.id;
+          }
+
+          if (prevSnap && loanToDelete) {
+            await recordUndoEntry({
+              actionType: 'loan_deleted',
+              title: 'Exclusão de Empréstimo',
+              description: `Contrato de ${loanToDelete.clientName} (${formatCurrency(loanToDelete.capital)}) excluído`,
+              clientName: loanToDelete.clientName,
+              payload: {
+                prevLoans: [{ id, data: prevSnap }],
+                restoredActions,
+                createdActionId: deletedLogId
+              }
+            });
           }
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err: unknown) {
@@ -3958,20 +4718,40 @@ export default function App() {
 
         try {
           const loanToDelete = loans.find(l => l.id === id);
-          await deleteDoc(doc(db, 'loans', id));
-          
-          // Delete associated actions
+          const prevSnap = await getStoredLoanSnapshot(id, loanToDelete);
+
           const q = query(
             collection(db, 'actions'), 
             where('loanId', '==', id),
             where('uid', '==', user.uid)
           );
           const snapshot = await getDocs(q);
-          const actionDeletions = snapshot.docs.map(d => deleteDoc(d.ref));
-          await Promise.all(actionDeletions);
+          const restoredActions: UndoActionSnapshot[] = snapshot.docs.slice(0, 200).map((d) => ({
+            id: d.id,
+            data: d.data() as Record<string, unknown>
+          }));
 
+          await deleteDoc(doc(db, 'loans', id));
+          await Promise.all(snapshot.docs.map(d => deleteDoc(d.ref)));
+
+          let deletedLogId: string | undefined;
           if (loanToDelete) {
-            await logAction('loan_deleted', `Agendamento cancelado - ${loanToDelete.clientName}`, loanToDelete.clientName, id, loanToDelete.capital);
+            const logAct = await logAction('loan_deleted', `Agendamento cancelado - ${loanToDelete.clientName}`, loanToDelete.clientName, id, loanToDelete.capital);
+            deletedLogId = logAct?.id;
+          }
+
+          if (prevSnap && loanToDelete) {
+            await recordUndoEntry({
+              actionType: 'loan_deleted',
+              title: 'Cancelamento de Agendamento',
+              description: `Agendamento de ${loanToDelete.clientName} (${formatCurrency(loanToDelete.capital)}) cancelado`,
+              clientName: loanToDelete.clientName,
+              payload: {
+                prevLoans: [{ id, data: prevSnap }],
+                restoredActions,
+                createdActionId: deletedLogId
+              }
+            });
           }
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err: unknown) {
@@ -4009,22 +4789,50 @@ export default function App() {
           const credential = EmailAuthProvider.credential(user.email, password);
           await reauthenticateWithCredential(user, credential);
 
-          // We delete each paid loan and its associated actions in parallel
-          await Promise.all(paidLoans.map(async (loan) => {
-            await deleteDoc(doc(db, 'loans', loan.id));
-            
-            // Delete associated actions for this loan
+          const prevLoans: UndoLoanSnapshot[] = [];
+          const allRestoredActions: UndoActionSnapshot[] = [];
+
+          for (const loan of paidLoans) {
+            if (prevLoans.length < 50) {
+              const snap = await getStoredLoanSnapshot(loan.id, loan);
+              if (snap) prevLoans.push({ id: loan.id, data: snap });
+            }
+
             const q = query(
-              collection(db, 'actions'), 
+              collection(db, 'actions'),
               where('loanId', '==', loan.id),
               where('uid', '==', user.uid)
             );
             const snapshot = await getDocs(q);
-            const actionDeletions = snapshot.docs.map(d => deleteDoc(d.ref));
-            await Promise.all(actionDeletions);
+            snapshot.docs.forEach((d) => {
+              if (allRestoredActions.length < 200) {
+                allRestoredActions.push({ id: d.id, data: d.data() as Record<string, unknown> });
+              }
+            });
 
-            await logAction('loan_deleted', `Empréstimo quitado excluído - ${loan.clientName}`, loan.clientName, loan.id, loan.capital);
-          }));
+            await deleteDoc(doc(db, 'loans', loan.id));
+            await Promise.all(snapshot.docs.map(d => deleteDoc(d.ref)));
+          }
+
+          const summaryAct = await logAction(
+            'loan_deleted',
+            `Exclusão em lote de ${paidLoans.length} empréstimo(s) quitado(s)`,
+            paidLoans.length === 1 ? paidLoans[0].clientName : `${paidLoans.length} clientes`,
+            paidLoans[0].id,
+            0
+          );
+
+          await recordUndoEntry({
+            actionType: 'loans_deleted_batch',
+            title: 'Exclusão de Quitados',
+            description: `${paidLoans.length} empréstimo(s) quitado(s) excluído(s)`,
+            clientName: paidLoans.length === 1 ? paidLoans[0].clientName : `${paidLoans.length} contratos`,
+            payload: {
+              prevLoans,
+              restoredActions: allRestoredActions,
+              createdActionId: summaryAct?.id
+            }
+          });
 
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err: unknown) {
@@ -4035,6 +4843,88 @@ export default function App() {
           } else {
             setConfirmError("Erro ao verificar senha.");
           }
+        } finally {
+          setIsVerifyingPassword(false);
+        }
+      }
+    });
+  };
+
+  const executeLegacyActionReversal = async (action: SystemAction) => {
+    if (action.type === 'payment_received' && action.loanId) {
+      const loan = loans.find(l => l.id === action.loanId);
+      if (loan) {
+        const amount = action.amount || 0;
+        const descLower = (action.description || '').toLowerCase();
+        const isPayoff = action.operationType === 'QUITACAO' || descLower.includes('quitação') || descLower.includes('quitacao');
+        const isCapital = !isPayoff && (action.operationType === 'AMORTIZACAO' || descLower.includes('amortização') || descLower.includes('amortizacao'));
+        const isInterest = !isPayoff && !isCapital && (action.operationType === 'JUROS' || descLower.includes('juros'));
+
+        const updates: Partial<Loan> = {};
+        if (isPayoff) {
+          const capDelta = action.capitalAmount || 0;
+          const intDelta = action.interestAmount || 0;
+          const restoredCapital = Math.round((loan.capital + capDelta) * 100) / 100;
+          updates.capital = restoredCapital;
+          updates.capitalPago = Math.max(0, Math.round(((loan.capitalPago || 0) - capDelta) * 100) / 100);
+          updates.jurosPagos = Math.max(0, Math.round(((loan.jurosPagos || 0) - intDelta) * 100) / 100);
+          updates.totalBruto = Math.round(restoredCapital * (1 + (loan.interestRate || 0)) * 100) / 100;
+          updates.status = 'Pendente';
+        } else if (isCapital) {
+          const capDelta = action.capitalAmount || amount;
+          updates.capital = Math.round((loan.capital + capDelta) * 100) / 100;
+          updates.capitalPago = Math.max(0, Math.round(((loan.capitalPago || 0) - capDelta) * 100) / 100);
+          updates.totalBruto = Math.round(updates.capital * (1 + (loan.interestRate || 0)) * 100) / 100;
+          if (loan.status === 'Pago') {
+            updates.status = 'Pendente';
+          }
+        } else if (isInterest) {
+          const intDelta = action.interestAmount || amount;
+          updates.jurosPagos = Math.max(0, Math.round(((loan.jurosPagos || 0) - intDelta) * 100) / 100);
+          if (loan.status === 'Pago' && loan.capital > 0) {
+            updates.status = 'Pendente';
+          }
+        }
+
+        if (Object.keys(updates).length > 0) {
+          await updateDoc(doc(db, 'loans', loan.id), updates);
+        }
+      }
+    }
+    await deleteDoc(doc(db, 'actions', action.id));
+    if (lastAction?.id === action.id) {
+      setLastAction(null);
+    }
+    if (viewingReceipt?.id === action.id) {
+      setViewingReceipt(null);
+    }
+  };
+
+  const revertTransactionAction = (action: SystemAction) => {
+    const matchingUndo = undoEntries.find(
+      (e) => !e.reverted && e.payload?.createdActionId === action.id
+    );
+    if (matchingUndo) {
+      requestRevertUndoEntry(matchingUndo);
+      return;
+    }
+
+    setConfirmPassword('');
+    setConfirmError(null);
+    setConfirmModal({
+      isOpen: true,
+      requiresPassword: false,
+      title: 'Reverter Transação',
+      message: `Deseja estornar "${action.description}" de ${action.clientName} e restaurar o saldo do contrato?`,
+      onConfirm: async () => {
+        try {
+          setIsVerifyingPassword(true);
+          await executeLegacyActionReversal(action);
+          setAddSuccess(`Transação de ${action.clientName} revertida com sucesso.`);
+          setConfirmModal(prev => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          console.error('Error reverting transaction:', err);
+          setConfirmError('Erro ao reverter esta transação.');
         } finally {
           setIsVerifyingPassword(false);
         }
@@ -4079,31 +4969,14 @@ export default function App() {
         }
 
         try {
-          if (action.type === 'payment_received' && action.loanId) {
-            const loan = loans.find(l => l.id === action.loanId);
-            if (loan) {
-              const amount = action.amount || 0;
-              const isCapital = action.description.toLowerCase().includes('amortização');
-              const isInterest = action.description.toLowerCase().includes('juros');
-
-              const updates: Partial<Loan> = {};
-              if (isCapital) {
-                updates.capital = loan.capital + amount;
-                updates.capitalPago = Math.max(0, (loan.capitalPago || 0) - amount);
-                updates.totalBruto = updates.capital * (1 + loan.interestRate);
-                if (loan.status === 'Pago') {
-                  updates.status = 'Pendente';
-                }
-              } else if (isInterest) {
-                updates.jurosPagos = Math.max(0, (loan.jurosPagos || 0) - amount);
-              }
-
-              if (Object.keys(updates).length > 0) {
-                await updateDoc(doc(db, 'loans', loan.id), updates);
-              }
-            }
+          const matchingUndo = undoEntries.find(
+            (e) => !e.reverted && e.payload?.createdActionId === id
+          );
+          if (matchingUndo) {
+            await revertUndoEntry(matchingUndo);
+          } else {
+            await executeLegacyActionReversal(action);
           }
-          await deleteDoc(doc(db, 'actions', id));
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err: unknown) {
           const error = err as { code?: string };
@@ -5061,6 +5934,7 @@ export default function App() {
           const credential = EmailAuthProvider.credential(user.email, password);
           await reauthenticateWithCredential(user, credential);
 
+          const prevLastClosureDate = userProfile?.lastClosureDate ?? null;
           const userRef = doc(db, 'users', user.uid);
           const closureMarker = endOfMonth.getTime() > Date.now() ? new Date().toISOString() : endOfMonth.toISOString();
           await updateDoc(userRef, {
@@ -5071,13 +5945,23 @@ export default function App() {
           const closureRef = collection(db, 'monthly_closures');
           const existingClosure = monthlyClosures.find(c => c.month === reportMonth && c.year === reportYear);
 
+          let closureId: string;
+          let closureWasNew = false;
+          let prevClosureDoc: Record<string, unknown> | undefined;
+
           if (existingClosure) {
+            closureId = existingClosure.id;
+            const prevSnap = await getDoc(doc(db, 'monthly_closures', existingClosure.id));
+            if (prevSnap.exists()) {
+              prevClosureDoc = prevSnap.data() as Record<string, unknown>;
+            }
             await updateDoc(doc(db, 'monthly_closures', existingClosure.id), {
               updatedAt: new Date().toISOString(),
               stats: monthlyReportStats
             });
           } else {
-            await addDoc(closureRef, {
+            closureWasNew = true;
+            const createdClosureRef = await addDoc(closureRef, {
               userId: user.uid,
               month: reportMonth,
               year: reportYear,
@@ -5085,12 +5969,21 @@ export default function App() {
               closurePeriodEnd: endOfMonth.toISOString(),
               stats: monthlyReportStats
             });
+            closureId = createdClosureRef.id;
           }
 
-          // Delete history for the selected month/year
+          // Snapshot & delete history for the selected month/year
           const monthActions = actions.filter(action => {
             const actionDate = new Date(action.date);
             return actionDate.getMonth() === reportMonth && actionDate.getFullYear() === reportYear;
+          });
+
+          const restoredActions: UndoActionSnapshot[] = monthActions.slice(0, 200).map((act) => {
+            const { id: actId, ...rest } = act;
+            return {
+              id: actId,
+              data: sanitizeForFirestore(rest) as Record<string, unknown>
+            };
           });
 
           if (monthActions.length > 0) {
@@ -5100,6 +5993,19 @@ export default function App() {
             });
             await batch.commit();
           }
+
+          await recordUndoEntry({
+            actionType: 'closure_created',
+            title: isAlreadyClosed ? `Fechamento Atualizado (${monthName}/${reportYear})` : `Fechamento de Caixa (${monthName}/${reportYear})`,
+            description: `Fechamento do período ${monthName}/${reportYear} (${monthActions.length} registro(s) arquivado(s))`,
+            payload: {
+              prevLastClosureDate,
+              closureId,
+              closureWasNew,
+              ...(prevClosureDoc ? { prevClosureDoc } : {}),
+              restoredActions
+            }
+          });
 
           setConfirmModal(prev => ({ ...prev, isOpen: false }));
         } catch (err: unknown) {
@@ -5605,17 +6511,32 @@ export default function App() {
     { id: 'Agendados', label: 'Agendamentos', icon: Calendar },
     { id: 'Notificações', label: 'Alertas', icon: Bell },
     { id: 'Relatórios', label: 'Relatórios', icon: FileText },
+    { id: 'Reverter Ações', label: 'Reverter Ações', icon: RotateCcw },
     { id: 'Configurações', label: 'Configurações', icon: Settings },
     { id: 'Suporte', label: 'Suporte', icon: Headphones },
   ];
+
+  const availableUndoCount = undoEntries.filter(e => !e.reverted).length;
 
   const handleSaveSystemSettings = async (settings: SystemSettings) => {
     if (!user) return;
     const path = `users/${user.uid}/settings/system`;
     try {
       const settingsRef = doc(db, 'users', user.uid, 'settings', 'system');
+      const prevSnap = await getDoc(settingsRef);
+      const prevData = prevSnap.exists() ? (prevSnap.data() as Record<string, unknown>) : null;
       await setDoc(settingsRef, settings);
       setSystemSettings(settings);
+      if (prevData && JSON.stringify(prevData) !== JSON.stringify(settings)) {
+        await recordUndoEntry({
+          actionType: 'settings_updated',
+          title: 'Configurações Atualizadas',
+          description: 'Preferências de cobrança, aparência ou ordenação atualizadas',
+          payload: {
+            prevSettings: prevData
+          }
+        });
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -5763,7 +6684,16 @@ export default function App() {
                     {pendingRegistrationsCount}
                   </span>
                 )}
-                {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && (
+                {item.id === 'Reverter Ações' && availableUndoCount > 0 && (
+                  <span className={cn(
+                    "ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold leading-none tabular-nums",
+                    isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
+                    isActive ? "bg-black text-white" : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                  )}>
+                    {availableUndoCount}
+                  </span>
+                )}
+                {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && !(item.id === 'Reverter Ações' && availableUndoCount > 0) && (
                   <div className="absolute right-3.5 transform translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-200">
                     <ChevronRight className="w-3.5 h-3.5 opacity-45" />
                   </div>
@@ -5862,10 +6792,18 @@ export default function App() {
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] truncate">{item.label}</span>
                   {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
                     <span className={cn(
-                      "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0",
+                      "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0 tabular-nums",
                       activeTab === item.id ? "bg-black text-white" : "bg-brand-primary text-black"
                     )}>
                       {pendingRegistrationsCount}
+                    </span>
+                  )}
+                  {item.id === 'Reverter Ações' && availableUndoCount > 0 && (
+                    <span className={cn(
+                      "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0 tabular-nums",
+                      activeTab === item.id ? "bg-black text-white" : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                    )}>
+                      {availableUndoCount}
                     </span>
                   )}
                 </button>
@@ -7274,9 +8212,24 @@ export default function App() {
 
                            <div className="space-y-3">
                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
-                               <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>
-                                 Detalhamento de Recebimentos
-                               </h3>
+                               <div className="flex items-center gap-3 flex-wrap">
+                                 <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>
+                                   Detalhamento de Recebimentos
+                                 </h3>
+                                 <button
+                                   type="button"
+                                   onClick={() => changeTab('Reverter Ações')}
+                                   className={cn(
+                                     "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors",
+                                     isDark
+                                       ? "bg-amber-500/10 border-amber-500/25 text-amber-300 hover:bg-amber-500/20"
+                                       : "bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100"
+                                   )}
+                                 >
+                                   <RotateCcw className="w-3 h-3" />
+                                   <span>Reverter Ações</span>
+                                 </button>
+                               </div>
                                <div className={cn(
                                  "inline-flex items-center p-1 rounded-xl border w-fit max-w-full overflow-x-auto scrollbar-none",
                                  isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
@@ -7394,6 +8347,14 @@ export default function App() {
                                     <span>Recibo</span>
                                   </button>
                                   <button 
+                                    onClick={() => revertTransactionAction(action)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 transition-colors active:scale-95 whitespace-nowrap shrink-0"
+                                    title="Reverter Transação"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>Reverter</span>
+                                  </button>
+                                  <button 
                                     onClick={() => deleteAction(action.id)}
                                     className="p-2 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors shrink-0"
                                     title="Excluir Registro"
@@ -7454,13 +8415,21 @@ export default function App() {
                             </p>
                           )}
 
-                          <div className="flex items-center justify-end gap-2 pt-0.5">
+                          <div className="flex items-center justify-end gap-2 pt-0.5 flex-wrap">
                             <button 
                               onClick={() => deleteAction(action.id)}
                               className="p-2 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
                               title="Excluir Registro"
                             >
                               <Trash2 className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => revertTransactionAction(action)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 transition-colors active:scale-95"
+                              title="Reverter Transação"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reverter</span>
                             </button>
                             <button 
                               onClick={() => setViewingReceipt(action)}
@@ -8924,9 +9893,16 @@ export default function App() {
                                     onClick={async () => {
                                       if (!user) return;
                                       try {
+                                        const prevLastClosureDate = userProfile?.lastClosureDate ?? null;
                                         const userRef = doc(db, 'users', user.uid);
                                         await updateDoc(userRef, { lastClosureDate: null });
                                         setUserProfile(prev => prev ? { ...prev, lastClosureDate: null } : null);
+                                        await recordUndoEntry({
+                                          actionType: 'closure_reset',
+                                          title: 'Redefinição de Marco',
+                                          description: `Marco de fechamento (${safeFormatDate(prevLastClosureDate, 'dd/MM/yyyy HH:mm')}) removido do Dashboard`,
+                                          payload: { prevLastClosureDate }
+                                        });
                                         setAddSuccess("Marco de fechamento redefinido! Todas as baixas estão visíveis no Dashboard.");
                                       } catch (e) {
                                         console.error('Error clearing closure date:', e);
@@ -8937,6 +9913,34 @@ export default function App() {
                                     Exibir Todas
                                   </button>
                                 )}
+                              </div>
+                            </div>
+
+                            <div className="px-5 sm:px-6 py-4">
+                              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                <div className="flex items-center gap-3.5">
+                                  <RotateCcw className="w-4 h-4 text-amber-400 shrink-0" />
+                                  <div>
+                                    <h4 className={cn("text-sm font-medium", isDark ? "text-white" : "text-slate-900")}>Histórico e Reversão de Ações</h4>
+                                    <p className="text-xs text-zinc-500 tabular-nums">
+                                      {availableUndoCount === 0
+                                        ? "Nenhuma ação recente pendente de reversão"
+                                        : availableUndoCount === 1
+                                          ? "1 ação disponível para reverter"
+                                          : `${availableUndoCount} ações disponíveis para reverter`}
+                                    </p>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveSettingsSection('menu');
+                                    changeTab('Reverter Ações');
+                                  }}
+                                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 transition-colors shrink-0 active:scale-95"
+                                >
+                                  Abrir Reversões
+                                </button>
                               </div>
                             </div>
                           </div>
@@ -9073,11 +10077,217 @@ export default function App() {
                     onApproveRegistration={handleApproveRegistration}
                     onRejectRegistration={handleRejectRegistration}
                     onDeleteRegistration={handleDeleteRegistration}
+                    onRevertRegistration={handleRevertRegistration}
+                    revertingRegId={revertingRegId}
                     onGoToClient={(clientName) => {
                       changeTab('Clientes');
                       setCommand(clientName);
                     }}
                   />
+                </motion.div>
+              ) : activeTab === 'Reverter Ações' ? (
+                <motion.div
+                  key="tab-reverter-acoes"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.25 }}
+                  className="w-full space-y-4 sm:space-y-5"
+                >
+                  {(() => {
+                    const revertedCount = undoEntries.filter(e => e.reverted).length;
+                    const q = undoSearch.trim().toLowerCase();
+                    const filteredEntries = undoEntries.filter((e) => {
+                      if (undoFilter === 'available' && e.reverted) return false;
+                      if (undoFilter === 'reverted' && !e.reverted) return false;
+                      if (!q) return true;
+                      return (
+                        e.title.toLowerCase().includes(q) ||
+                        e.description.toLowerCase().includes(q) ||
+                        (e.clientName || '').toLowerCase().includes(q)
+                      );
+                    });
+                    const getCategoryLabel = (type: UndoActionType) => {
+                      if (type.startsWith('registration_')) return 'Cadastro Online';
+                      if (type === 'payment_received') return 'Pagamento';
+                      if (type === 'loan_transferred') return 'Transferência';
+                      if (type === 'client_updated') return 'Cliente';
+                      if (type.startsWith('closure_')) return 'Fechamento';
+                      if (type === 'profile_updated' || type === 'settings_updated') return 'Sistema';
+                      return 'Empréstimo';
+                    };
+
+                    return (
+                      <>
+                        {/* Summary Strip */}
+                        <div className={cn(
+                          "rounded-2xl border overflow-hidden grid grid-cols-3 divide-x",
+                          isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                        )}>
+                          <div className="px-4 py-3.5 sm:px-5 sm:py-4">
+                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Disponíveis</p>
+                            <p className="text-lg sm:text-xl font-bold tabular-nums mt-1 text-amber-400">
+                              {availableUndoCount}
+                            </p>
+                          </div>
+                          <div className="px-4 py-3.5 sm:px-5 sm:py-4">
+                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Revertidas</p>
+                            <p className="text-lg sm:text-xl font-bold tabular-nums mt-1 text-emerald-400">
+                              {revertedCount}
+                            </p>
+                          </div>
+                          <div className="px-4 py-3.5 sm:px-5 sm:py-4">
+                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Registradas</p>
+                            <p className={cn("text-lg sm:text-xl font-bold tabular-nums mt-1", isDark ? "text-white" : "text-slate-900")}>
+                              {undoEntries.length}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Search & Filter Controls */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="relative flex-1 min-w-0">
+                            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={undoSearch}
+                              onChange={(e) => setUndoSearch(e.target.value)}
+                              placeholder="Buscar por cliente, ação ou descrição..."
+                              className={cn(
+                                "w-full pl-10 pr-9 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-colors",
+                                isDark
+                                  ? "bg-black border-[#3F3F46] text-white placeholder:text-zinc-500 focus:border-[#71717A]"
+                                  : "bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-slate-400"
+                              )}
+                            />
+                            {undoSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setUndoSearch('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white"
+                                aria-label="Limpar busca"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className={cn(
+                            "inline-flex items-center p-1 rounded-xl border w-fit max-w-full overflow-x-auto scrollbar-none shrink-0",
+                            isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
+                          )}>
+                            {([
+                              { id: 'available', label: 'Disponíveis' },
+                              { id: 'reverted', label: 'Revertidas' },
+                              { id: 'all', label: 'Todas' }
+                            ] as const).map((tabOpt) => (
+                              <button
+                                key={tabOpt.id}
+                                type="button"
+                                onClick={() => setUndoFilter(tabOpt.id)}
+                                className={cn(
+                                  "px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0",
+                                  undoFilter === tabOpt.id
+                                    ? isDark ? "bg-white text-black" : "bg-slate-900 text-white"
+                                    : isDark ? "text-[#D4D4D8] hover:text-white" : "text-slate-600 hover:text-slate-900"
+                                )}
+                              >
+                                {tabOpt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Timeline List */}
+                        {filteredEntries.length === 0 ? (
+                          <div className={cn(
+                            "rounded-2xl border px-6 py-14 text-center space-y-2.5",
+                            isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
+                          )}>
+                            <RotateCcw className="w-7 h-7 text-zinc-500 mx-auto" />
+                            <p className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>
+                              {undoSearch.trim()
+                                ? 'Nenhuma ação encontrada para essa busca.'
+                                : undoFilter === 'available'
+                                  ? 'Nenhuma ação disponível para reverter.'
+                                  : undoFilter === 'reverted'
+                                    ? 'Nenhuma ação foi revertida ainda.'
+                                    : 'O histórico de reversões ainda está vazio.'}
+                            </p>
+                            <p className="text-xs text-zinc-500 max-w-md mx-auto leading-relaxed">
+                              Toda alteração realizada a partir de agora (cadastros, aprovações, recusas, edições, empréstimos, pagamentos, transferências e fechamentos) é salva automaticamente aqui.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className={cn(
+                            "rounded-2xl border overflow-hidden divide-y",
+                            isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                          )}>
+                            {filteredEntries.map((entry) => {
+                              const isRevertingThis = revertingUndoId === entry.id;
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className={cn(
+                                    "p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
+                                    isDark ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"
+                                  )}
+                                >
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className={cn(
+                                        "text-[10px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md border",
+                                        entry.reverted
+                                          ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
+                                          : "bg-white/[0.05] border-[#3F3F46] text-[#D4D4D8]"
+                                      )}>
+                                        {getCategoryLabel(entry.actionType)}
+                                      </span>
+                                      <span className="text-[11px] text-zinc-500 tabular-nums">
+                                        {safeFormatDate(entry.createdAtIso, 'dd/MM/yyyy HH:mm')}
+                                      </span>
+                                      {entry.clientName && (
+                                        <span className={cn("text-xs font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>
+                                          · {entry.clientName}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className={cn("text-sm font-semibold leading-snug break-words", isDark ? "text-white" : "text-slate-900")}>
+                                      {entry.title}
+                                    </p>
+                                    <p className={cn("text-xs leading-relaxed break-words", isDark ? "text-[#A1A1AA]" : "text-slate-600")}>
+                                      {entry.description}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex items-center justify-end shrink-0">
+                                    {entry.reverted ? (
+                                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 tabular-nums">
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>
+                                          Revertida {entry.revertedAt ? `em ${safeFormatDate(entry.revertedAt, 'dd/MM HH:mm')}` : ''}
+                                        </span>
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(revertingUndoId)}
+                                        onClick={() => requestRevertUndoEntry(entry)}
+                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-colors active:scale-95 disabled:opacity-50"
+                                      >
+                                        <RotateCcw className={cn("w-3.5 h-3.5", isRevertingThis && "animate-spin")} />
+                                        <span>{isRevertingThis ? 'Revertendo...' : 'Reverter Ação'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </motion.div>
               ) : (
 
@@ -10196,6 +11406,14 @@ export default function App() {
                           className="w-full py-3 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors"
                         >
                           Finalizar e Ver Recibo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => revertTransactionAction(lastAction)}
+                          className="w-full py-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 rounded-xl font-semibold text-xs transition-colors border border-amber-500/25 flex items-center justify-center gap-2"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Reverter este Pagamento</span>
                         </button>
                         <button
                           type="button"
@@ -12910,6 +14128,44 @@ export default function App() {
           </div>
         </>
       )}
+
+      {/* Floating Instant Undo Toast */}
+      <AnimatePresence>
+        {recentUndoEntry && !recentUndoEntry.reverted && !confirmModal.isOpen && (
+          <motion.div
+            key={recentUndoEntry.id}
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.22 }}
+            className="fixed bottom-[calc(76px+env(safe-area-inset-bottom)*0.5)] left-3 right-3 sm:left-auto sm:right-6 sm:w-[390px] lg:bottom-6 z-[120] rounded-2xl bg-[#09090B]/95 backdrop-blur-xl border border-[#3F3F46] shadow-[0_18px_42px_rgba(0,0,0,0.7)] px-4 py-3 flex items-center gap-3"
+          >
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <RotateCcw className="w-4 h-4 text-amber-300" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-white truncate">{recentUndoEntry.title}</p>
+              <p className="text-[11px] text-zinc-400 truncate">{recentUndoEntry.description}</p>
+            </div>
+            <button
+              type="button"
+              disabled={Boolean(revertingUndoId)}
+              onClick={() => revertUndoEntry(recentUndoEntry)}
+              className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-[11px] font-bold transition-colors shrink-0 active:scale-95 disabled:opacity-50"
+            >
+              {revertingUndoId === recentUndoEntry.id ? '...' : 'Reverter'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setRecentUndoEntry(null)}
+              aria-label="Dispensar aviso"
+              className="p-1 text-zinc-500 hover:text-white transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(

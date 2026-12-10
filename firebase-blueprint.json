@@ -260,6 +260,43 @@
         "monthlyIncome", "requestedAmount", "receivingType", "accountHolder",
         "receivingDetails", "status", "submittedAt"
       ]
+    },
+    "undo_entry": {
+      "title": "Undo Entry",
+      "description": "Reversible action snapshot allowing users to undo any mutation across registrations, loans, payments, clients, closures, and settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "registration_approved",
+            "registration_rejected",
+            "registration_deleted",
+            "loan_created",
+            "loan_updated",
+            "loan_activated",
+            "loan_deleted",
+            "loans_deleted_batch",
+            "payment_received",
+            "loan_transferred",
+            "client_updated",
+            "closure_created",
+            "closure_reset",
+            "profile_updated",
+            "settings_updated"
+          ]
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdAtIso": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "reverted": { "type": "boolean" },
+        "revertedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "payload": { "type": "object" }
+      },
+      "required": ["uid", "actionType", "title", "description", "clientName", "createdAt", "createdAtIso", "reverted", "payload"]
     }
   },
   "firestore": {
@@ -274,6 +311,10 @@
     "/users/{userId}/settings/{settingId}": {
       "schema": "system_settings",
       "description": "User-specific settings (e.g. system)."
+    },
+    "/users/{userId}/undo_history/{entryId}": {
+      "schema": "undo_entry",
+      "description": "Per-user reversible action snapshots."
     },
     "/actions/{actionId}": {
       "schema": "system_action",
