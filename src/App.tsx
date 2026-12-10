@@ -4058,11 +4058,15 @@ export default function App() {
 
         let nextStatus: Loan['status'] = (targetRaw.status as Loan['status']) || selectedTargetLoan.status;
         if (nextStatus !== 'Agendado') {
-          const parsedDue = parseISO(keptDueDate);
-          if (!isNaN(parsedDue.getTime())) {
-            nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+          if (addedCapital <= 0 && nextStatus === 'Pago') {
+            nextStatus = 'Pago';
           } else {
-            nextStatus = 'Pendente';
+            const parsedDue = parseISO(keptDueDate);
+            if (!isNaN(parsedDue.getTime())) {
+              nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+            } else {
+              nextStatus = 'Pendente';
+            }
           }
         }
 
@@ -4165,9 +4169,13 @@ export default function App() {
 
         let nextStatus: Loan['status'] = transferringLoan.status;
         if (transferringLoan.status !== 'Agendado') {
-          const parsedDue = parseISO(finalDueDate);
-          if (!isNaN(parsedDue.getTime())) {
-            nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+          if (addedCapital <= 0 && transferringLoan.status === 'Pago') {
+            nextStatus = 'Pago';
+          } else {
+            const parsedDue = parseISO(finalDueDate);
+            if (!isNaN(parsedDue.getTime())) {
+              nextStatus = startOfDay(parsedDue) < startOfDay(new Date()) ? 'Atrasado' : 'Pendente';
+            }
           }
         }
 
@@ -4179,6 +4187,13 @@ export default function App() {
           ...baseSourceSnapshot,
           previousSnapshotJson
         };
+
+        const nextCapitalPago = addedCapital <= 0 && transferringLoan.status === 'Pago'
+          ? (Number(sourceRaw.capitalPago ?? transferringLoan.capitalPago ?? 0) || 0)
+          : 0;
+        const nextJurosPagos = addedCapital <= 0 && transferringLoan.status === 'Pago'
+          ? (Number(sourceRaw.jurosPagos ?? transferringLoan.jurosPagos ?? 0) || 0)
+          : 0;
 
         const updatePayload: Record<string, unknown> = {
           clientName: cleanName,
@@ -4195,8 +4210,8 @@ export default function App() {
           capital: addedCapital,
           interestRate: nextInterestRate,
           totalBruto: nextTotalBruto,
-          capitalPago: 0,
-          jurosPagos: 0,
+          capitalPago: nextCapitalPago,
+          jurosPagos: nextJurosPagos,
           status: nextStatus,
           originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
           transferredFromName: transferringLoan.clientName.slice(0, 120),
@@ -4239,8 +4254,8 @@ export default function App() {
           capital: addedCapital,
           interestRate: nextInterestRate,
           totalBruto: nextTotalBruto,
-          capitalPago: 0,
-          jurosPagos: 0,
+          capitalPago: nextCapitalPago,
+          jurosPagos: nextJurosPagos,
           status: nextStatus,
           originalClientName: (transferringLoan.originalClientName || transferringLoan.clientName).slice(0, 120),
           transferredFromName: transferringLoan.clientName.slice(0, 120),
@@ -10513,15 +10528,13 @@ export default function App() {
                                   )}
                                   {loan.status !== 'Agendado' && (
                                     <>
-                                      {loan.status !== 'Pago' && (
-                                        <button
-                                          onClick={() => openTransferModal(loan)}
-                                          className="p-2 text-zinc-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
-                                          title="Transferir Empréstimo"
-                                        >
-                                          <ArrowLeftRight className="w-4 h-4" />
-                                        </button>
-                                      )}
+                                      <button
+                                        onClick={() => openTransferModal(loan)}
+                                        className="p-2 text-zinc-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
+                                        title="Transferir Empréstimo"
+                                      >
+                                        <ArrowLeftRight className="w-4 h-4" />
+                                      </button>
                                       {loan.transferSnapshot && (
                                         <button
                                           onClick={() => setCancelingTransferLoan(loan)}
@@ -10774,15 +10787,13 @@ export default function App() {
                                       </>
                                     ) : (
                                       <>
-                                        {loan.status !== 'Pago' && (
-                                          <button
-                                            onClick={() => openTransferModal(loan)}
-                                            className="p-2 text-zinc-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
-                                            title="Transferir Empréstimo"
-                                          >
-                                            <ArrowLeftRight className="w-4 h-4" />
-                                          </button>
-                                        )}
+                                        <button
+                                          onClick={() => openTransferModal(loan)}
+                                          className="p-2 text-zinc-400 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors"
+                                          title="Transferir Empréstimo"
+                                        >
+                                          <ArrowLeftRight className="w-4 h-4" />
+                                        </button>
                                         {loan.transferSnapshot && (
                                           <button
                                             onClick={() => setCancelingTransferLoan(loan)}
@@ -12339,7 +12350,7 @@ export default function App() {
                               >
                                 <FileText className="w-3.5 h-3.5" />
                               </button>
-                              {loan.status !== 'Pago' && (
+                              {loan.status !== 'Agendado' && (
                                 <button
                                   type="button"
                                   onClick={() => openTransferModal(loan)}
