@@ -742,11 +742,12 @@ export default function App() {
   });
   const [activeTab, setActiveTab] = useState<'Principal' | 'Empréstimos' | 'Quitados' | 'Clientes' | 'Cadastro Online' | 'Agendados' | 'Transações' | 'Reverter Ações' | 'Pagamento' | 'Relatórios' | 'Configurações' | 'Notificações' | 'Suporte'>('Principal');
   const [undoEntries, setUndoEntries] = useState<UndoEntry[]>([]);
-  const [recentUndoEntry, setRecentUndoEntry] = useState<UndoEntry | null>(null);
+  const [undoNowMs, setUndoNowMs] = useState<number>(() => Date.now());
   const [revertingUndoId, setRevertingUndoId] = useState<string | null>(null);
-  const [revertingRegId, setRevertingRegId] = useState<string | null>(null);
   const [undoSearch, setUndoSearch] = useState('');
   const [undoFilter, setUndoFilter] = useState<'available' | 'reverted' | 'all'>('available');
+  const cleanedExpiredUndoIdsRef = useRef<Set<string>>(new Set());
+  const hasCleanedOlderUndoRef = useRef(false);
   const [registrationLinks, setRegistrationLinks] = useState<RegistrationLink[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [clientRegistrations, setClientRegistrations] = useState<ClientRegistration[]>([]);
@@ -2799,20 +2800,22 @@ export default function App() {
     const qUndoHistory = query(
       collection(db, 'users', user.uid, 'undo_history'),
       orderBy('createdAtIso', 'desc'),
-      limit(60)
+      limit(100)
     );
     const unsubscribeUndoHistory = onSnapshot(qUndoHistory, (snapshot) => {
       const entries = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data()
       } as UndoEntry));
-      entries.sort((a, b) => (toDate(b.createdAtIso)?.getTime() || 0) - (toDate(a.createdAtIso)?.getTime() || 0));
+      entries.sort((a, b) => getUndoEntryCreatedAtMs(b) - getUndoEntryCreatedAtMs(a));
       setUndoEntries(entries);
     }, (err) => {
       console.error('Error listening to undo_history:', err);
     });
 
     return () => {
+      hasCleanedOlderUndoRef.current = false;
+      cleanedExpiredUndoIdsRef.current.clear();
       unsubscribeLoans();
       unsubscribeActions();
       unsubscribeClosures();
@@ -2957,6 +2960,88 @@ export default function App() {
     return fallbackLoan ? buildCleanLoanSnapshot(fallbackLoan) : null;
   };
 
+  const UNDO_EXPIRATION_MS = 3 * 24 * 60 * 60 * 1000;
+
+  const getUndoEntryCreatedAtMs = (entry: UndoEntry): number => {
+    const ca = entry.createdAt as { toDate?: () => Date } | string | null | undefined;
+    if (ca && typeof ca === 'object' && typeof ca.toDate === 'function') {
+      const d = ca.toDate();
+      if (!isNaN(d.getTime())) return d.getTime();
+    }
+    if (typeof ca === 'string') {
+      const d = toDate(ca);
+      if (d && !isNaN(d.getTime())) return d.getTime();
+    }
+    const iso = toDate(entry.createdAtIso);
+    return iso && !isNaN(iso.getTime()) ? iso.getTime() : 0;
+  };
+
+  const isUndoEntryExpired = (entry: UndoEntry, nowMs: number = Date.now()): boolean => {
+    const createdMs = getUndoEntryCreatedAtMs(entry);
+    if (!createdMs) return false;
+    return nowMs - createdMs >= UNDO_EXPIRATION_MS;
+  };
+
+  const formatUndoRemainingTime = (entry: UndoEntry, nowMs: number): string => {
+    const createdMs = getUndoEntryCreatedAtMs(entry);
+    if (!createdMs) return 'Prazo de 72h';
+    const remainingMs = Math.max(0, UNDO_EXPIRATION_MS - (nowMs - createdMs));
+    const totalHours = Math.floor(remainingMs / (60 * 60 * 1000));
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+    if (days > 0) return `Expira em ${days}d ${hours}h`;
+    if (hours > 0) return `Expira em ${hours}h ${mins}m`;
+    return `Expira em ${Math.max(1, mins)}m`;
+  };
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      setUndoNowMs(Date.now());
+    }, 60000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    if (!user || !isAuthReady || userProfile?.role === 'client') return;
+
+    const expiredPending = undoEntries.filter(
+      (e) => !e.reverted && isUndoEntryExpired(e, undoNowMs) && !cleanedExpiredUndoIdsRef.current.has(e.id)
+    );
+
+    if (expiredPending.length > 0) {
+      expiredPending.forEach((e) => cleanedExpiredUndoIdsRef.current.add(e.id));
+      const cleanupBatch = writeBatch(db);
+      expiredPending.forEach((e) => {
+        cleanupBatch.delete(doc(db, 'users', user.uid, 'undo_history', e.id));
+      });
+      cleanupBatch.commit().catch((err) => {
+        console.error('Error cleaning expired undo entries:', err);
+      });
+    }
+
+    if (!hasCleanedOlderUndoRef.current) {
+      hasCleanedOlderUndoRef.current = true;
+      const cutoffIso = new Date(Date.now() - UNDO_EXPIRATION_MS).toISOString();
+      const qOlderExpired = query(
+        collection(db, 'users', user.uid, 'undo_history'),
+        where('createdAtIso', '<', cutoffIso),
+        limit(50)
+      );
+      getDocs(qOlderExpired)
+        .then((snap) => {
+          const toDelete = snap.docs.filter((d) => d.data()?.reverted !== true);
+          if (toDelete.length === 0) return;
+          const batch = writeBatch(db);
+          toDelete.forEach((d) => batch.delete(d.ref));
+          return batch.commit();
+        })
+        .catch((err) => {
+          console.error('Error purging older expired undo entries:', err);
+        });
+    }
+  }, [user?.uid, isAuthReady, userProfile?.role, undoEntries, undoNowMs]);
+
   const recordUndoEntry = async (params: {
     actionType: UndoActionType;
     title: string;
@@ -2982,20 +3067,12 @@ export default function App() {
         payload: cleanPayload
       };
       await setDoc(doc(db, 'users', user.uid, 'undo_history', entryId), entryDoc);
-      const localEntry: UndoEntry = { id: entryId, ...entryDoc };
-      setRecentUndoEntry(localEntry);
-      return localEntry;
+      return { id: entryId, ...entryDoc };
     } catch (err) {
       console.error('Error recording undo entry:', err);
       return null;
     }
   };
-
-  useEffect(() => {
-    if (!recentUndoEntry) return;
-    const timer = setTimeout(() => setRecentUndoEntry(null), 12000);
-    return () => clearTimeout(timer);
-  }, [recentUndoEntry]);
 
   const executeTransferRestoreByLoanId = async (targetLoanId: string) => {
     if (!user) return;
@@ -3333,9 +3410,6 @@ export default function App() {
         reverted: true,
         revertedAt
       });
-      if (recentUndoEntry?.id === entry.id) {
-        setRecentUndoEntry(null);
-      }
       setAddSuccess(`Ação revertida: ${entry.title}`);
     } catch (err) {
       console.error('Error reverting undo entry:', err);
@@ -3346,6 +3420,13 @@ export default function App() {
   };
 
   const requestRevertUndoEntry = (entry: UndoEntry) => {
+    if (isUndoEntryExpired(entry)) {
+      if (user) {
+        deleteDoc(doc(db, 'users', user.uid, 'undo_history', entry.id)).catch(() => {});
+      }
+      setError('Esta ação ultrapassou o prazo de 3 dias e não pode mais ser revertida.');
+      return;
+    }
     setConfirmPassword('');
     setConfirmError(null);
     setConfirmModal({
@@ -3356,59 +3437,6 @@ export default function App() {
       onConfirm: async () => {
         await revertUndoEntry(entry);
         setConfirmModal(prev => ({ ...prev, isOpen: false }));
-      }
-    });
-  };
-
-  const handleRevertRegistration = async (reg: ClientRegistration) => {
-    if (!user || revertingRegId) return;
-    const matchingUndo = undoEntries.find(
-      (e) =>
-        !e.reverted &&
-        e.payload?.registrationId === reg.id &&
-        (e.actionType === 'registration_approved' || e.actionType === 'registration_rejected')
-    );
-    if (matchingUndo) {
-      requestRevertUndoEntry(matchingUndo);
-      return;
-    }
-
-    setConfirmPassword('');
-    setConfirmError(null);
-    setConfirmModal({
-      isOpen: true,
-      requiresPassword: false,
-      title: reg.status === 'approved' ? 'Reverter Aprovação de Cadastro' : 'Reverter Recusa de Cadastro',
-      message:
-        reg.status === 'approved'
-          ? `A solicitação de ${reg.fullName} voltará para Pendente e o empréstimo vinculado será removido.`
-          : `A solicitação de ${reg.fullName} voltará para Pendente para nova análise.`,
-      onConfirm: async () => {
-        setRevertingRegId(reg.id);
-        try {
-          if (reg.status === 'approved' && reg.loanId) {
-            await deleteDoc(doc(db, 'loans', reg.loanId)).catch(() => {});
-            const qAct = query(
-              collection(db, 'actions'),
-              where('loanId', '==', reg.loanId),
-              where('uid', '==', user.uid)
-            );
-            const actSnap = await getDocs(qAct);
-            await Promise.all(actSnap.docs.map((d) => deleteDoc(d.ref)));
-          }
-          await updateDoc(doc(db, 'client_registrations', reg.id), {
-            status: 'pending',
-            approvedAt: deleteField(),
-            approvedAmount: deleteField(),
-            loanId: deleteField()
-          });
-          setAddSuccess(`Cadastro de ${reg.fullName} revertido para Pendente.`);
-          setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `client_registrations/${reg.id}`);
-        } finally {
-          setRevertingRegId(null);
-        }
       }
     });
   };
@@ -4915,38 +4943,6 @@ export default function App() {
     }
   };
 
-  const revertTransactionAction = (action: SystemAction) => {
-    const matchingUndo = undoEntries.find(
-      (e) => !e.reverted && e.payload?.createdActionId === action.id
-    );
-    if (matchingUndo) {
-      requestRevertUndoEntry(matchingUndo);
-      return;
-    }
-
-    setConfirmPassword('');
-    setConfirmError(null);
-    setConfirmModal({
-      isOpen: true,
-      requiresPassword: false,
-      title: 'Reverter Transação',
-      message: `Deseja estornar "${action.description}" de ${action.clientName} e restaurar o saldo do contrato?`,
-      onConfirm: async () => {
-        try {
-          setIsVerifyingPassword(true);
-          await executeLegacyActionReversal(action);
-          setAddSuccess(`Transação de ${action.clientName} revertida com sucesso.`);
-          setConfirmModal(prev => ({ ...prev, isOpen: false }));
-        } catch (err) {
-          console.error('Error reverting transaction:', err);
-          setConfirmError('Erro ao reverter esta transação.');
-        } finally {
-          setIsVerifyingPassword(false);
-        }
-      }
-    });
-  };
-
   const deleteAction = async (id: string) => {
     const action = actions.find(a => a.id === id);
     if (!action) return;
@@ -4985,7 +4981,7 @@ export default function App() {
 
         try {
           const matchingUndo = undoEntries.find(
-            (e) => !e.reverted && e.payload?.createdActionId === id
+            (e) => !e.reverted && !isUndoEntryExpired(e) && e.payload?.createdActionId === id
           );
           if (matchingUndo) {
             await revertUndoEntry(matchingUndo);
@@ -6531,7 +6527,12 @@ export default function App() {
     { id: 'Suporte', label: 'Suporte', icon: Headphones },
   ];
 
-  const availableUndoCount = undoEntries.filter(e => !e.reverted).length;
+  const validUndoEntries = useMemo(
+    () => undoEntries.filter(e => !isUndoEntryExpired(e, undoNowMs)),
+    [undoEntries, undoNowMs]
+  );
+
+  const availableUndoCount = validUndoEntries.filter(e => !e.reverted).length;
 
   const handleSaveSystemSettings = async (settings: SystemSettings) => {
     if (!user) return;
@@ -8227,24 +8228,9 @@ export default function App() {
 
                            <div className="space-y-3">
                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
-                               <div className="flex items-center gap-3 flex-wrap">
-                                 <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>
-                                   Detalhamento de Recebimentos
-                                 </h3>
-                                 <button
-                                   type="button"
-                                   onClick={() => changeTab('Reverter Ações')}
-                                   className={cn(
-                                     "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors",
-                                     isDark
-                                       ? "bg-amber-500/10 border-amber-500/25 text-amber-300 hover:bg-amber-500/20"
-                                       : "bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100"
-                                   )}
-                                 >
-                                   <RotateCcw className="w-3 h-3" />
-                                   <span>Reverter Ações</span>
-                                 </button>
-                               </div>
+                               <h3 className={cn("text-xs font-semibold tracking-tight", isDark ? "text-[#D4D4D8]" : "text-slate-700")}>
+                                 Detalhamento de Recebimentos
+                               </h3>
                                <div className={cn(
                                  "inline-flex items-center p-1 rounded-xl border w-fit max-w-full overflow-x-auto scrollbar-none",
                                  isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
@@ -8362,14 +8348,6 @@ export default function App() {
                                     <span>Recibo</span>
                                   </button>
                                   <button 
-                                    onClick={() => revertTransactionAction(action)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 transition-colors active:scale-95 whitespace-nowrap shrink-0"
-                                    title="Reverter Transação"
-                                  >
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                    <span>Reverter</span>
-                                  </button>
-                                  <button 
                                     onClick={() => deleteAction(action.id)}
                                     className="p-2 text-zinc-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors shrink-0"
                                     title="Excluir Registro"
@@ -8437,14 +8415,6 @@ export default function App() {
                               title="Excluir Registro"
                             >
                               <Trash2 className="w-4 h-4" />
-                            </button>
-                            <button 
-                              onClick={() => revertTransactionAction(action)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 transition-colors active:scale-95"
-                              title="Reverter Transação"
-                            >
-                              <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Reverter</span>
                             </button>
                             <button 
                               onClick={() => setViewingReceipt(action)}
@@ -9930,34 +9900,6 @@ export default function App() {
                                 )}
                               </div>
                             </div>
-
-                            <div className="px-5 sm:px-6 py-4">
-                              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                                <div className="flex items-center gap-3.5">
-                                  <RotateCcw className="w-4 h-4 text-amber-400 shrink-0" />
-                                  <div>
-                                    <h4 className={cn("text-sm font-medium", isDark ? "text-white" : "text-slate-900")}>Histórico e Reversão de Ações</h4>
-                                    <p className="text-xs text-zinc-500 tabular-nums">
-                                      {availableUndoCount === 0
-                                        ? "Nenhuma ação recente pendente de reversão"
-                                        : availableUndoCount === 1
-                                          ? "1 ação disponível para reverter"
-                                          : `${availableUndoCount} ações disponíveis para reverter`}
-                                    </p>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveSettingsSection('menu');
-                                    changeTab('Reverter Ações');
-                                  }}
-                                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 transition-colors shrink-0 active:scale-95"
-                                >
-                                  Abrir Reversões
-                                </button>
-                              </div>
-                            </div>
                           </div>
                         )}
 
@@ -10092,8 +10034,6 @@ export default function App() {
                     onApproveRegistration={handleApproveRegistration}
                     onRejectRegistration={handleRejectRegistration}
                     onDeleteRegistration={handleDeleteRegistration}
-                    onRevertRegistration={handleRevertRegistration}
-                    revertingRegId={revertingRegId}
                     onGoToClient={(clientName) => {
                       changeTab('Clientes');
                       setCommand(clientName);
@@ -10110,9 +10050,9 @@ export default function App() {
                   className="w-full space-y-4 sm:space-y-5"
                 >
                   {(() => {
-                    const revertedCount = undoEntries.filter(e => e.reverted).length;
+                    const revertedCount = validUndoEntries.filter(e => e.reverted).length;
                     const q = undoSearch.trim().toLowerCase();
-                    const filteredEntries = undoEntries.filter((e) => {
+                    const filteredEntries = validUndoEntries.filter((e) => {
                       if (undoFilter === 'available' && e.reverted) return false;
                       if (undoFilter === 'reverted' && !e.reverted) return false;
                       if (!q) return true;
@@ -10137,10 +10077,10 @@ export default function App() {
                         {/* Summary Strip */}
                         <div className={cn(
                           "rounded-2xl border overflow-hidden grid grid-cols-3 divide-x",
-                          isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                          isDark ? "bg-[#09090B] border-[#27272A] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                         )}>
                           <div className="px-4 py-3.5 sm:px-5 sm:py-4">
-                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Disponíveis</p>
+                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Disponíveis (72h)</p>
                             <p className="text-lg sm:text-xl font-bold tabular-nums mt-1 text-amber-400">
                               {availableUndoCount}
                             </p>
@@ -10152,9 +10092,9 @@ export default function App() {
                             </p>
                           </div>
                           <div className="px-4 py-3.5 sm:px-5 sm:py-4">
-                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Registradas</p>
+                            <p className={cn("text-[11px] font-medium", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Válidas (3 dias)</p>
                             <p className={cn("text-lg sm:text-xl font-bold tabular-nums mt-1", isDark ? "text-white" : "text-slate-900")}>
-                              {undoEntries.length}
+                              {validUndoEntries.length}
                             </p>
                           </div>
                         </div>
@@ -10171,7 +10111,7 @@ export default function App() {
                               className={cn(
                                 "w-full pl-10 pr-9 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-colors",
                                 isDark
-                                  ? "bg-black border-[#3F3F46] text-white placeholder:text-zinc-500 focus:border-[#71717A]"
+                                  ? "bg-[#121215] border-[#27272A] text-white placeholder:text-zinc-500 focus:border-[#3F3F46]"
                                   : "bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-slate-400"
                               )}
                             />
@@ -10189,7 +10129,7 @@ export default function App() {
 
                           <div className={cn(
                             "inline-flex items-center p-1 rounded-xl border w-fit max-w-full overflow-x-auto scrollbar-none shrink-0",
-                            isDark ? "bg-black border-[#3F3F46]" : "bg-slate-100 border-slate-200"
+                            isDark ? "bg-[#09090B] border-[#27272A]" : "bg-slate-100 border-slate-200"
                           )}>
                             {([
                               { id: 'available', label: 'Disponíveis' },
@@ -10213,30 +10153,40 @@ export default function App() {
                           </div>
                         </div>
 
+                        <div className={cn(
+                          "px-4 py-2.5 rounded-xl border flex items-center gap-2.5 text-[11px]",
+                          isDark ? "bg-[#121215] border-[#27272A] text-[#A1A1AA]" : "bg-slate-50 border-slate-200 text-slate-600"
+                        )}>
+                          <Clock className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+                          <span>
+                            Cada ação permanece disponível para reversão por <strong className={cn("font-semibold", isDark ? "text-white" : "text-slate-900")}>3 dias (72 horas)</strong> e é removida automaticamente após o prazo, sem afetar os lançamentos do sistema.
+                          </span>
+                        </div>
+
                         {/* Timeline List */}
                         {filteredEntries.length === 0 ? (
                           <div className={cn(
                             "rounded-2xl border px-6 py-14 text-center space-y-2.5",
-                            isDark ? "bg-black border-[#3F3F46]" : "bg-white border-slate-200 shadow-sm"
+                            isDark ? "bg-[#09090B] border-[#27272A]" : "bg-white border-slate-200 shadow-sm"
                           )}>
                             <RotateCcw className="w-7 h-7 text-zinc-500 mx-auto" />
                             <p className={cn("text-sm font-semibold", isDark ? "text-white" : "text-slate-900")}>
                               {undoSearch.trim()
                                 ? 'Nenhuma ação encontrada para essa busca.'
                                 : undoFilter === 'available'
-                                  ? 'Nenhuma ação disponível para reverter.'
+                                  ? 'Nenhuma ação disponível dentro do prazo de 3 dias.'
                                   : undoFilter === 'reverted'
-                                    ? 'Nenhuma ação foi revertida ainda.'
-                                    : 'O histórico de reversões ainda está vazio.'}
+                                    ? 'Nenhuma ação foi revertida nos últimos 3 dias.'
+                                    : 'Nenhuma ação registrada nos últimos 3 dias.'}
                             </p>
                             <p className="text-xs text-zinc-500 max-w-md mx-auto leading-relaxed">
-                              Toda alteração realizada a partir de agora (cadastros, aprovações, recusas, edições, empréstimos, pagamentos, transferências e fechamentos) é salva automaticamente aqui.
+                              Alterações recentes (empréstimos, clientes, cadastros, pagamentos, transferências e fechamentos) ficam registradas aqui por até 72 horas.
                             </p>
                           </div>
                         ) : (
                           <div className={cn(
                             "rounded-2xl border overflow-hidden divide-y",
-                            isDark ? "bg-black border-[#3F3F46] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
+                            isDark ? "bg-[#09090B] border-[#27272A] divide-[#27272A]" : "bg-white border-slate-200 divide-slate-100 shadow-sm"
                           )}>
                             {filteredEntries.map((entry) => {
                               const isRevertingThis = revertingUndoId === entry.id;
@@ -10245,7 +10195,7 @@ export default function App() {
                                   key={entry.id}
                                   className={cn(
                                     "p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
-                                    isDark ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"
+                                    isDark ? "hover:bg-[#121215]" : "hover:bg-slate-50"
                                   )}
                                 >
                                   <div className="min-w-0 flex-1 space-y-1">
@@ -10254,13 +10204,18 @@ export default function App() {
                                         "text-[10px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md border",
                                         entry.reverted
                                           ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
-                                          : "bg-white/[0.05] border-[#3F3F46] text-[#D4D4D8]"
+                                          : "bg-[#121215] border-[#3F3F46] text-[#D4D4D8]"
                                       )}>
                                         {getCategoryLabel(entry.actionType)}
                                       </span>
                                       <span className="text-[11px] text-zinc-500 tabular-nums">
                                         {safeFormatDate(entry.createdAtIso, 'dd/MM/yyyy HH:mm')}
                                       </span>
+                                      {!entry.reverted && (
+                                        <span className="text-[10px] font-medium text-amber-300/90 tabular-nums">
+                                          · {formatUndoRemainingTime(entry, undoNowMs)}
+                                        </span>
+                                      )}
                                       {entry.clientName && (
                                         <span className={cn("text-xs font-semibold truncate", isDark ? "text-white" : "text-slate-900")}>
                                           · {entry.clientName}
@@ -11417,14 +11372,6 @@ export default function App() {
                           className="w-full py-3 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors"
                         >
                           Finalizar e Ver Recibo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => revertTransactionAction(lastAction)}
-                          className="w-full py-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 rounded-xl font-semibold text-xs transition-colors border border-amber-500/25 flex items-center justify-center gap-2"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Reverter este Pagamento</span>
                         </button>
                         <button
                           type="button"
@@ -14139,44 +14086,6 @@ export default function App() {
           </div>
         </>
       )}
-
-      {/* Floating Instant Undo Toast */}
-      <AnimatePresence>
-        {recentUndoEntry && !recentUndoEntry.reverted && !confirmModal.isOpen && (
-          <motion.div
-            key={recentUndoEntry.id}
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ duration: 0.22 }}
-            className="fixed bottom-[calc(76px+env(safe-area-inset-bottom)*0.5)] left-3 right-3 sm:left-auto sm:right-6 sm:w-[390px] lg:bottom-6 z-[120] rounded-2xl bg-[#09090B]/95 backdrop-blur-xl border border-[#3F3F46] shadow-[0_18px_42px_rgba(0,0,0,0.7)] px-4 py-3 flex items-center gap-3"
-          >
-            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-              <RotateCcw className="w-4 h-4 text-amber-300" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-white truncate">{recentUndoEntry.title}</p>
-              <p className="text-[11px] text-zinc-400 truncate">{recentUndoEntry.description}</p>
-            </div>
-            <button
-              type="button"
-              disabled={Boolean(revertingUndoId)}
-              onClick={() => revertUndoEntry(recentUndoEntry)}
-              className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-[11px] font-bold transition-colors shrink-0 active:scale-95 disabled:opacity-50"
-            >
-              {revertingUndoId === recentUndoEntry.id ? '...' : 'Reverter'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setRecentUndoEntry(null)}
-              aria-label="Dispensar aviso"
-              className="p-1 text-zinc-500 hover:text-white transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(
