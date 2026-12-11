@@ -584,19 +584,70 @@ function MobileLiveClock({ isDark }: { isDark: boolean }) {
 }
 
 const pureToDate = (val: unknown): Date | null => {
-  if (!val) return null;
-  if (val instanceof Date) return val;
-  const v = val as { toDate?: () => Date };
-  if (typeof v.toDate === 'function') return v.toDate();
-  if (typeof val === 'string') {
-    try {
-      const d = parseISO(val);
-      return isNaN(d.getTime()) ? new Date(val) : d;
-    } catch {
-      return new Date(val);
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+  if (typeof val === 'object') {
+    const v = val as { toDate?: () => Date; seconds?: number };
+    if (typeof v.toDate === 'function') {
+      try {
+        const d = v.toDate();
+        return d instanceof Date && !isNaN(d.getTime()) ? d : null;
+      } catch {
+        return null;
+      }
     }
+    if (typeof v.seconds === 'number' && Number.isFinite(v.seconds)) {
+      const d = new Date(v.seconds * 1000);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    return null;
   }
-  return new Date(val as string | number);
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    try {
+      const d = parseISO(trimmed);
+      if (!isNaN(d.getTime())) return d;
+    } catch {
+      // Fallback below
+    }
+    const fallback = new Date(trimmed);
+    return isNaN(fallback.getTime()) ? null : fallback;
+  }
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
+
+const UNDO_EXPIRATION_MS = 3 * 24 * 60 * 60 * 1000;
+
+const getUndoEntryCreatedAtMs = (entry: UndoEntry | null | undefined): number => {
+  if (!entry) return 0;
+  const createdFromField = pureToDate(entry.createdAt);
+  if (createdFromField) return createdFromField.getTime();
+  const createdFromIso = pureToDate(entry.createdAtIso);
+  return createdFromIso ? createdFromIso.getTime() : 0;
+};
+
+const isUndoEntryExpired = (entry: UndoEntry | null | undefined, nowMs: number = Date.now()): boolean => {
+  const createdMs = getUndoEntryCreatedAtMs(entry);
+  if (!createdMs) return false;
+  return nowMs - createdMs >= UNDO_EXPIRATION_MS;
+};
+
+const formatUndoRemainingTime = (entry: UndoEntry | null | undefined, nowMs: number): string => {
+  const createdMs = getUndoEntryCreatedAtMs(entry);
+  if (!createdMs) return 'Prazo de 72h';
+  const remainingMs = Math.max(0, UNDO_EXPIRATION_MS - (nowMs - createdMs));
+  const totalHours = Math.floor(remainingMs / (60 * 60 * 1000));
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+  if (days > 0) return `Expira em ${days}d ${hours}h`;
+  if (hours > 0) return `Expira em ${hours}h ${mins}m`;
+  return `Expira em ${Math.max(1, mins)}m`;
 };
 
 const getOverdueMonths = (dueDateVal: unknown): number => {
@@ -1913,22 +1964,7 @@ export default function App() {
     return isNaN(parsed) ? 0 : parsed;
   };
 
-  const toDate = (val: unknown): Date | null => {
-    if (!val) return null;
-    if (val instanceof Date) return val;
-    // Firestore Timestamp check
-    const v = val as { toDate?: () => Date };
-    if (typeof v.toDate === 'function') return v.toDate();
-    if (typeof val === 'string') {
-      try {
-        const d = parseISO(val);
-        return isNaN(d.getTime()) ? new Date(val) : d;
-      } catch {
-        return new Date(val);
-      }
-    }
-    return new Date(val as string | number);
-  };
+  const toDate = (val: unknown): Date | null => pureToDate(val);
 
   const safeFormatDate = (dateVal: unknown, formatStr: string, fallback: string = '---') => {
     const date = toDate(dateVal);
@@ -2131,7 +2167,15 @@ export default function App() {
               displayName: savedName,
               profilePicture: savedPic
             };
-            localStorage.setItem('nexus_saved_account_info', JSON.stringify(accInfo));
+            try {
+              localStorage.setItem('nexus_saved_account_info', JSON.stringify(accInfo));
+            } catch {
+              try {
+                localStorage.setItem('nexus_saved_account_info', JSON.stringify({ ...accInfo, profilePicture: null }));
+              } catch {
+                // Ignore storage quota errors
+              }
+            }
             setSavedAccount(accInfo);
           } else {
             // Create profile if doesn't exist
@@ -2806,7 +2850,7 @@ export default function App() {
       const entries = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data()
-      } as UndoEntry));
+      } as UndoEntry)).filter((entry) => Boolean(entry && entry.id));
       entries.sort((a, b) => getUndoEntryCreatedAtMs(b) - getUndoEntryCreatedAtMs(a));
       setUndoEntries(entries);
     }, (err) => {
@@ -2960,41 +3004,6 @@ export default function App() {
     return fallbackLoan ? buildCleanLoanSnapshot(fallbackLoan) : null;
   };
 
-  const UNDO_EXPIRATION_MS = 3 * 24 * 60 * 60 * 1000;
-
-  const getUndoEntryCreatedAtMs = (entry: UndoEntry): number => {
-    const ca = entry.createdAt as { toDate?: () => Date } | string | null | undefined;
-    if (ca && typeof ca === 'object' && typeof ca.toDate === 'function') {
-      const d = ca.toDate();
-      if (!isNaN(d.getTime())) return d.getTime();
-    }
-    if (typeof ca === 'string') {
-      const d = toDate(ca);
-      if (d && !isNaN(d.getTime())) return d.getTime();
-    }
-    const iso = toDate(entry.createdAtIso);
-    return iso && !isNaN(iso.getTime()) ? iso.getTime() : 0;
-  };
-
-  const isUndoEntryExpired = (entry: UndoEntry, nowMs: number = Date.now()): boolean => {
-    const createdMs = getUndoEntryCreatedAtMs(entry);
-    if (!createdMs) return false;
-    return nowMs - createdMs >= UNDO_EXPIRATION_MS;
-  };
-
-  const formatUndoRemainingTime = (entry: UndoEntry, nowMs: number): string => {
-    const createdMs = getUndoEntryCreatedAtMs(entry);
-    if (!createdMs) return 'Prazo de 72h';
-    const remainingMs = Math.max(0, UNDO_EXPIRATION_MS - (nowMs - createdMs));
-    const totalHours = Math.floor(remainingMs / (60 * 60 * 1000));
-    const days = Math.floor(totalHours / 24);
-    const hours = totalHours % 24;
-    const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
-    if (days > 0) return `Expira em ${days}d ${hours}h`;
-    if (hours > 0) return `Expira em ${hours}h ${mins}m`;
-    return `Expira em ${Math.max(1, mins)}m`;
-  };
-
   useEffect(() => {
     const intervalId = setInterval(() => {
       setUndoNowMs(Date.now());
@@ -3003,10 +3012,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || !isAuthReady || userProfile?.role === 'client') return;
+    if (!user?.uid || !isAuthReady || userProfile?.role === 'client') return;
 
     const expiredPending = undoEntries.filter(
-      (e) => !e.reverted && isUndoEntryExpired(e, undoNowMs) && !cleanedExpiredUndoIdsRef.current.has(e.id)
+      (e) => Boolean(e && e.id && !e.reverted && isUndoEntryExpired(e, undoNowMs) && !cleanedExpiredUndoIdsRef.current.has(e.id))
     );
 
     if (expiredPending.length > 0) {
@@ -5467,7 +5476,7 @@ export default function App() {
     const activeLoans = loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && l.status !== 'Agendado');
     
     const capitalLiberado = activeLoans
-      .reduce((acc, curr) => acc + curr.capital, 0);
+      .reduce((acc, curr) => acc + (Number(curr.capital) || 0), 0);
     
     // Calculate received values based on actions since last closure
     const rawClosureDate = userProfile?.lastClosureDate ? toDate(userProfile.lastClosureDate) : null;
@@ -5518,7 +5527,7 @@ export default function App() {
       }, 0) * 100) / 100;
     
     const overdueLoans = activeLoans.filter(l => l.status === 'Atrasado' || isOverdue(l));
-    const atrasado = Math.round(overdueLoans.reduce((acc, curr) => acc + curr.totalBruto, 0) * 100) / 100;
+    const atrasado = Math.round(overdueLoans.reduce((acc, curr) => acc + (Number(curr.totalBruto) || 0), 0) * 100) / 100;
     const atrasadosCount = overdueLoans.length;
 
     // Calculate due today (contracts whose due day matches today, including overdue ones falling on today's day)
@@ -6065,6 +6074,13 @@ export default function App() {
     localStorage.setItem('nexus_privacy_mode', String(privacyMode));
   }, [privacyMode]);
 
+  const validUndoEntries = useMemo(
+    () => undoEntries.filter(e => Boolean(e && !isUndoEntryExpired(e, undoNowMs))),
+    [undoEntries, undoNowMs]
+  );
+
+  const availableUndoCount = validUndoEntries.filter(e => !e.reverted).length;
+
   // --- Render Helpers ---
   if (cadastroLinkId) {
     return <PublicRegistrationPage linkId={cadastroLinkId} />;
@@ -6527,13 +6543,6 @@ export default function App() {
     { id: 'Suporte', label: 'Suporte', icon: Headphones },
   ];
 
-  const validUndoEntries = useMemo(
-    () => undoEntries.filter(e => !isUndoEntryExpired(e, undoNowMs)),
-    [undoEntries, undoNowMs]
-  );
-
-  const availableUndoCount = validUndoEntries.filter(e => !e.reverted).length;
-
   const handleSaveSystemSettings = async (settings: SystemSettings) => {
     if (!user) return;
     const path = `users/${user.uid}/settings/system`;
@@ -6562,7 +6571,7 @@ export default function App() {
     <div 
       className={cn(
         "h-dvh w-full flex flex-col lg:flex-row overflow-hidden font-sans selection:bg-brand-primary/20 transition-colors duration-500",
-        isDark ? "bg-black text-slate-300" : "bg-slate-50 text-slate-700"
+        isDark ? "bg-[#09090B] lg:bg-black text-slate-300" : "bg-slate-50 text-slate-700"
       )}
       style={{ '--color-brand-primary': getAccentColorHex() } as React.CSSProperties}
     >
@@ -6950,6 +6959,7 @@ export default function App() {
 
       <main className={cn(
         "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-8 relative z-10",
+        isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
           ? "pt-3"
           : "pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]"
@@ -7145,7 +7155,7 @@ export default function App() {
             </div>
           )}
 
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {activeTab === 'Principal' ? (
               <motion.div 
                 key="tab-principal"
@@ -7160,7 +7170,7 @@ export default function App() {
                   <div className="space-y-1 min-w-0 flex-1">
                     <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors break-words", isDark ? "text-white" : "text-slate-900")}>
                       Olá, {(() => {
-                        const raw = (userProfile?.displayName || user?.displayName || 'Usuário').trim().split(' ')[0];
+                        const raw = (userProfile?.displayName?.trim() || user?.displayName?.trim() || 'Usuário').split(/\s+/)[0] || 'Usuário';
                         return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
                       })()}
                     </h2>
@@ -7790,7 +7800,7 @@ export default function App() {
                           <>
                             {loans
                               .filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l))
-                              .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                              .sort((a, b) => (toDate(a.dueDate)?.getTime() || 0) - (toDate(b.dueDate)?.getTime() || 0))
                               .slice(0, 3)
                               .map(loan => (
                                 <button
@@ -7808,7 +7818,7 @@ export default function App() {
                                       Atraso de {Math.abs(getDaysDiff(loan.dueDate))} {Math.abs(getDaysDiff(loan.dueDate)) === 1 ? 'dia' : 'dias'}
                                     </span>
                                   </div>
-                                  <span className="text-xs sm:text-sm font-bold text-red-400 tabular-nums shrink-0">R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                                  <span className="text-xs sm:text-sm font-bold text-red-400 tabular-nums shrink-0">R$ {(loan.totalBruto || 0).toLocaleString('pt-BR')}</span>
                                 </button>
                               ))}
                             {loans.filter(l => (l.status !== 'Pago' || l.capital > 0) && isOverdue(l)).length === 0 && (
@@ -7872,7 +7882,7 @@ export default function App() {
                           <>
                             {loans
                               .filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0))
-                              .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+                              .sort((a, b) => (toDate(a.dueDate)?.getTime() || 0) - (toDate(b.dueDate)?.getTime() || 0))
                               .slice(0, 3)
                               .map(loan => (
                                 <button
@@ -7890,7 +7900,7 @@ export default function App() {
                                       Vence em {safeFormatDate(loan.dueDate, 'dd/MM/yyyy')}
                                     </span>
                                   </div>
-                                  <span className={cn("text-xs sm:text-sm font-bold tabular-nums shrink-0", isDark ? "text-white" : "text-slate-900")}>R$ {loan.totalBruto.toLocaleString('pt-BR')}</span>
+                                  <span className={cn("text-xs sm:text-sm font-bold tabular-nums shrink-0", isDark ? "text-white" : "text-slate-900")}>R$ {(loan.totalBruto || 0).toLocaleString('pt-BR')}</span>
                                 </button>
                               ))}
                             {loans.filter(l => (l.status === 'Pendente' && !isOverdue(l)) || (l.status === 'Atrasado' && getDaysDiff(l.dueDate) === 0)).length === 0 && (
