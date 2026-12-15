@@ -6882,93 +6882,163 @@ export default function App() {
       )}
 
         {/* Header (Global bar shown only on Início / Principal) */}
-        {activeTab === 'Principal' && (
-        <header className={cn(
-          "shrink-0 relative z-40 border-b backdrop-blur-xl transition-colors pt-[max(1.75rem,calc(env(safe-area-inset-top)+1.15rem))] pb-2 lg:pt-0 lg:pb-0",
-          isDark ? "bg-black/95 border-[#27272A]" : "bg-white/85 border-slate-200"
-        )}>
-          <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-[54px] sm:h-20 flex items-center justify-between gap-2.5">
-            {/* Mobile Sidebar Toggle & Live Clock */}
-            <div className="flex lg:hidden items-center gap-3 min-w-0">
-              <button 
-                onClick={() => setIsMobileSidebarOpen(true)}
-                className="p-0.5 text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
-                aria-label="Abrir menu"
-              >
-                {userProfile?.profilePicture ? (
-                  <div className="w-[38px] h-[38px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
-                    <div className={cn(
-                      "w-full h-full rounded-full p-[2px]",
-                      isDark ? "bg-[#000000]" : "bg-white"
-                    )}>
-                      <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
-                        <img 
-                          src={userProfile.profilePicture} 
-                          className="w-full h-full object-cover rounded-full" 
-                          alt="Perfil" 
-                          referrerPolicy="no-referrer"
-                        />
+        {activeTab === 'Principal' && (() => {
+          const firstUserName = (() => {
+            const sourceName = userProfile?.displayName?.trim() || user?.displayName?.trim() || '';
+            if (!sourceName) return 'Usuário';
+            const first = sourceName.split(/\s+/)[0] || '';
+            return first ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : 'Usuário';
+          })();
+
+          return (
+            <header className={cn(
+              "shrink-0 sticky top-0 z-40 border-b transition-colors pt-[max(1.35rem,calc(env(safe-area-inset-top)+0.75rem))] pb-2.5 lg:py-3",
+              isDark ? "bg-[#000000] border-[#27272A]" : "bg-white/95 border-slate-200 backdrop-blur-xl"
+            )}>
+              <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[54px] flex items-center justify-between gap-3">
+                {/* Mobile Sidebar Avatar + Greeting + Compact Clock */}
+                <div className="flex lg:hidden items-center gap-3 min-w-0 flex-1">
+                  <button 
+                    onClick={() => setIsMobileSidebarOpen(true)}
+                    className="p-0.5 text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
+                    aria-label="Abrir menu"
+                  >
+                    {userProfile?.profilePicture ? (
+                      <div className="w-[42px] h-[42px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
+                        <div className={cn(
+                          "w-full h-full rounded-full p-[2px]",
+                          isDark ? "bg-[#000000]" : "bg-white"
+                        )}>
+                          <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
+                            <img 
+                              src={userProfile.profilePicture} 
+                              className="w-full h-full object-cover rounded-full" 
+                              alt="Perfil" 
+                              referrerPolicy="no-referrer"
+                            />
+                          </div>
+                        </div>
                       </div>
+                    ) : (
+                      <div className="w-[42px] h-[42px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
+                        <div className={cn(
+                          "w-full h-full rounded-full p-[2px]",
+                          isDark ? "bg-[#000000]" : "bg-white"
+                        )}>
+                          <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
+                            <NexusLogo className="w-7 h-7" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </button>
+                  <div className="flex flex-col justify-center min-w-0 flex-1">
+                    <h1 className={cn(
+                      "text-[15px] font-extrabold tracking-[-0.015em] leading-tight truncate",
+                      isDark ? "text-white" : "text-slate-900"
+                    )}>
+                      Olá, {firstUserName}
+                    </h1>
+                    <p className={cn(
+                      "text-[11px] font-medium leading-tight truncate mt-0.5",
+                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
+                    )}>
+                      Gerencie seus empréstimos
+                    </p>
+                    <div className="mt-1">
+                      <MobileLiveClock isDark={isDark} />
                     </div>
                   </div>
-                ) : (
-                  <NexusLogo className="w-8 h-8" />
-                )}
-              </button>
-              <div className="flex flex-col justify-center min-w-0">
-                <h1 className={cn("text-xs font-extrabold tracking-[0.14em] uppercase leading-none mb-1", isDark ? "text-white" : "text-slate-900")}>
-                  Nexus Private
-                </h1>
-                <MobileLiveClock isDark={isDark} />
+                </div>
+
+                {/* Desktop Greeting + Live Clock */}
+                <div className="hidden lg:flex items-center gap-5 min-w-0">
+                  <div className="flex flex-col justify-center min-w-0">
+                    <h1 className={cn(
+                      "text-lg font-extrabold tracking-[-0.02em] leading-tight truncate",
+                      isDark ? "text-white" : "text-slate-900"
+                    )}>
+                      Olá, {firstUserName}
+                    </h1>
+                    <p className={cn(
+                      "text-xs font-medium leading-tight truncate mt-0.5",
+                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
+                    )}>
+                      Gerencie seus empréstimos
+                    </p>
+                  </div>
+                  <DesktopLiveClock isDark={isDark} />
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLoanId(null);
+                      setNewLoan({
+                        clientName: '',
+                        clientPhone: '',
+                        clientAddress: '',
+                        clientCpf: '',
+                        clientEmail: '',
+                        capital: '',
+                        interestRate: '',
+                        date: format(new Date(), 'yyyy-MM-dd'),
+                        dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
+                        status: 'Pendente'
+                      });
+                      setIsAdding(true);
+                    }}
+                    className={cn(
+                      "hidden lg:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl font-semibold text-xs transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]",
+                      isDark ? "bg-white hover:bg-[#E4E4E7] text-black" : "bg-slate-900 hover:bg-slate-800 text-white"
+                    )}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Novo Empréstimo</span>
+                  </button>
+
+                  <button 
+                    onClick={() => setPrivacyMode(!privacyMode)}
+                    className={cn(
+                      "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border",
+                      privacyMode 
+                        ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
+                        : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                    )}
+                    title={privacyMode ? "Desativar Modo Privado" : "Ativar Modo Privado"}
+                  >
+                    {privacyMode ? <EyeOff className="w-4 h-4 sm:w-[18px] sm:h-[18px]" /> : <Eye className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />}
+                  </button>
+
+                  <div className="relative">
+                    <button 
+                      onClick={() => changeTab('Notificações')}
+                      className={cn(
+                        "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group",
+                        activeTab === 'Notificações'
+                          ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
+                          : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                      )}
+                      title="Notificações"
+                    >
+                      <Bell className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
+                      {notifications.length > 0 && (
+                        <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-black" />
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            <div className="hidden lg:flex items-center">
-              {/* Professional Live Clock & Date */}
-              <DesktopLiveClock isDark={isDark} />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button 
-                onClick={() => setPrivacyMode(!privacyMode)}
-                className={cn(
-                  "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border",
-                  privacyMode 
-                    ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
-                    : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-                )}
-                title={privacyMode ? "Desativar Modo Privado" : "Ativar Modo Privado"}
-              >
-                {privacyMode ? <EyeOff className="w-4 h-4 sm:w-[18px] sm:h-[18px]" /> : <Eye className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />}
-              </button>
-
-              <div className="relative">
-                <button 
-                  onClick={() => changeTab('Notificações')}
-                  className={cn(
-                    "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group",
-                    activeTab === 'Notificações'
-                      ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
-                      : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-                  )}
-                  title="Notificações"
-                >
-                  <Bell className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
-                  {notifications.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-black" />
-                  )}
-                </button>
-              </div>
-            </div>
-        </div>
-      </header>
-        )}
+            </header>
+          );
+        })()}
 
       <main className={cn(
         "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(7.5rem+env(safe-area-inset-bottom)*0.5)] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
-          ? "pt-3"
+          ? "pt-4 lg:pt-6"
           : "pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]"
       )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
@@ -7172,51 +7242,6 @@ export default function App() {
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                 className="w-full space-y-4 sm:space-y-5 pb-2 sm:pb-0"
               >
-                {/* Welcome Header */}
-                <div className="flex items-center justify-between gap-4">
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <h2 className={cn("text-xl sm:text-[26px] font-extrabold tracking-[-0.02em] leading-tight transition-colors break-words", isDark ? "text-white" : "text-slate-900")}>
-                      Olá, {(() => {
-                        const raw = (userProfile?.displayName?.trim() || user?.displayName?.trim() || 'Usuário').split(/\s+/)[0] || 'Usuário';
-                        return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
-                      })()}
-                    </h2>
-                    <p className={cn(
-                      "text-[11px] font-semibold uppercase tracking-[0.18em] leading-none",
-                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
-                    )}>
-                      Gerencie seus Empréstimos
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingLoanId(null);
-                      setNewLoan({
-                        clientName: '',
-                        clientPhone: '',
-                        clientAddress: '',
-                        clientCpf: '',
-                        clientEmail: '',
-                        capital: '',
-                        interestRate: '',
-                        date: format(new Date(), 'yyyy-MM-dd'),
-                        dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
-                        status: 'Pendente'
-                      });
-                      setIsAdding(true);
-                    }}
-                    className={cn(
-                      "hidden lg:inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-xs transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]",
-                      isDark ? "bg-white hover:bg-[#E4E4E7] text-black" : "bg-slate-900 hover:bg-slate-800 text-white"
-                    )}
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Novo Empréstimo</span>
-                  </button>
-                </div>
-
                 {/* Primary Bento Row: Hero Capital Liberado + Secondary KPIs */}
                 <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
                   {/* HERO CARD: CAPITAL LIBERADO */}
