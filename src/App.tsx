@@ -6709,16 +6709,7 @@ export default function App() {
                     {pendingRegistrationsCount}
                   </span>
                 )}
-                {item.id === 'Reverter Ações' && availableUndoCount > 0 && (
-                  <span className={cn(
-                    "ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold leading-none tabular-nums",
-                    isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
-                    isActive ? "bg-black text-white" : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  )}>
-                    {availableUndoCount}
-                  </span>
-                )}
-                {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && !(item.id === 'Reverter Ações' && availableUndoCount > 0) && (
+                {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && (
                   <div className="absolute right-3.5 transform translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-200">
                     <ChevronRight className="w-3.5 h-3.5 opacity-45" />
                   </div>
@@ -6821,14 +6812,6 @@ export default function App() {
                       activeTab === item.id ? "bg-black text-white" : "bg-brand-primary text-black"
                     )}>
                       {pendingRegistrationsCount}
-                    </span>
-                  )}
-                  {item.id === 'Reverter Ações' && availableUndoCount > 0 && (
-                    <span className={cn(
-                      "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0 tabular-nums",
-                      activeTab === item.id ? "bg-black text-white" : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                    )}>
-                      {availableUndoCount}
                     </span>
                   )}
                 </button>
