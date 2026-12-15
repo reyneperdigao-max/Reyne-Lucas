@@ -811,6 +811,7 @@ export default function App() {
   }, [clientRegistrations]);
   const [activeReportTab, setActiveReportTab] = useState<'mensal' | 'fechamentos'>('mensal');
   const [previousTab, setPreviousTab] = useState<typeof activeTab>('Principal');
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [systemSettings, setSystemSettings] = useState<SystemSettings>(() => {
     const savedSort = localStorage.getItem('nexus_default_list_sort');
     const validSort = savedSort === 'alpha' || savedSort === 'amount' ? savedSort : 'amount';
@@ -2122,6 +2123,25 @@ export default function App() {
       reader.onerror = reject;
     });
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const resetScroll = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTop = 0;
+      }
+    };
+    resetScroll();
+    const rafId = requestAnimationFrame(resetScroll);
+    const timerId = window.setTimeout(resetScroll, 120);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [user, activeTab]);
 
   // --- Firebase Auth ---
   useEffect(() => {
@@ -6570,7 +6590,7 @@ export default function App() {
   return (
     <div 
       className={cn(
-        "h-dvh w-full flex flex-col lg:flex-row overflow-hidden font-sans selection:bg-brand-primary/20 transition-colors duration-500",
+        "fixed inset-0 lg:static lg:inset-auto lg:h-dvh w-full flex flex-col lg:flex-row overflow-hidden print:static print:h-auto print:overflow-visible font-sans selection:bg-brand-primary/20 transition-colors duration-500",
         isDark ? "bg-[#09090B] lg:bg-black text-slate-300" : "bg-slate-50 text-slate-700"
       )}
       style={{ '--color-brand-primary': getAccentColorHex() } as React.CSSProperties}
@@ -6849,7 +6869,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 w-full h-full overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex flex-col min-w-0 w-full lg:h-full overflow-hidden relative">
       {/* Background Glows */}
       {!isDark && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
@@ -6875,21 +6895,21 @@ export default function App() {
 
           return (
             <header className={cn(
-              "shrink-0 sticky top-0 z-40 border-b transition-colors pt-[max(2.15rem,calc(env(safe-area-inset-top)+1.35rem))] pb-3 lg:pt-4 lg:pb-3.5",
+              "shrink-0 relative z-40 border-b transition-colors pt-[max(1rem,calc(env(safe-area-inset-top)+0.625rem))] pb-2.5 lg:pt-4 lg:pb-3.5",
               isDark ? "bg-[#000000] border-[#27272A]" : "bg-white/95 border-slate-200 backdrop-blur-xl"
             )}>
-              <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[58px] flex items-center justify-between gap-3">
+              <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[48px] flex items-center justify-between gap-3">
                 {/* Mobile Sidebar Avatar + Greeting + Compact Clock */}
-                <div className="flex lg:hidden items-center gap-3.5 min-w-0 flex-1">
+                <div className="flex lg:hidden items-center gap-3 min-w-0 flex-1">
                   <button 
                     onClick={() => setIsMobileSidebarOpen(true)}
-                    className="p-0 text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
+                    className="inline-flex items-center justify-center p-0 rounded-full text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
                     aria-label="Abrir menu"
                   >
                     {userProfile?.profilePicture ? (
-                      <div className="w-[52px] h-[52px] rounded-full p-[2.25px] nexus-metallic-ring">
+                      <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[2.5px]",
+                          "w-full h-full rounded-full p-[1.5px]",
                           isDark ? "bg-[#000000]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
@@ -6903,13 +6923,13 @@ export default function App() {
                         </div>
                       </div>
                     ) : (
-                      <div className="w-[52px] h-[52px] rounded-full p-[2.25px] nexus-metallic-ring">
+                      <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[2.5px]",
+                          "w-full h-full rounded-full p-[1.5px]",
                           isDark ? "bg-[#000000]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
-                            <NexusLogo className="w-8 h-8" />
+                            <NexusLogo className="w-6 h-6" />
                           </div>
                         </div>
                       </div>
@@ -7017,12 +7037,14 @@ export default function App() {
           );
         })()}
 
-      <main className={cn(
-        "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(6.75rem+env(safe-area-inset-bottom)*0.35)] lg:py-8 relative z-10",
+      <main
+        ref={mainScrollRef}
+        className={cn(
+        "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(6.5rem+env(safe-area-inset-bottom)*0.35)] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
-          ? "pt-4 lg:pt-6"
-          : "pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]"
+          ? "pt-3.5 lg:pt-6"
+          : "pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]"
       )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
         {/* Error Alert */}
