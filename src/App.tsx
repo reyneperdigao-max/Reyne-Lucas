@@ -6887,7 +6887,7 @@ export default function App() {
                     aria-label="Abrir menu"
                   >
                     {userProfile?.profilePicture ? (
-                      <div className="w-[42px] h-[42px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
+                      <div className="w-[44px] h-[44px] rounded-full p-[2.25px] nexus-metallic-ring">
                         <div className={cn(
                           "w-full h-full rounded-full p-[2px]",
                           isDark ? "bg-[#000000]" : "bg-white"
@@ -6903,7 +6903,7 @@ export default function App() {
                         </div>
                       </div>
                     ) : (
-                      <div className="w-[42px] h-[42px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
+                      <div className="w-[44px] h-[44px] rounded-full p-[2.25px] nexus-metallic-ring">
                         <div className={cn(
                           "w-full h-full rounded-full p-[2px]",
                           isDark ? "bg-[#000000]" : "bg-white"

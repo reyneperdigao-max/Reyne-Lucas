@@ -143,15 +143,21 @@
 
   .nexus-metallic-ring {
     background: conic-gradient(
-      from 225deg at 50% 50%,
+      from 215deg at 50% 50%,
       #FFFFFF 0deg,
-      #E2E8F0 52deg,
-      #94A3B8 128deg,
-      #475569 205deg,
-      #94A3B8 278deg,
-      #E2E8F0 326deg,
+      #F8FAFC 38deg,
+      #CBD5E1 82deg,
+      #64748B 118deg,
+      #CBD5E1 154deg,
+      #FFFFFF 195deg,
+      #F1F5F9 235deg,
+      #94A3B8 282deg,
+      #E2E8F0 322deg,
       #FFFFFF 360deg
     );
+    box-shadow:
+      0 0 12px rgba(255, 255, 255, 0.34),
+      0 0 4px rgba(226, 232, 240, 0.55);
   }
 }
 
