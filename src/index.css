@@ -140,6 +140,19 @@
   .btn-ghost {
     @apply bg-white/[0.04] hover:bg-white/[0.09] text-white px-6 py-3 rounded-xl sm:rounded-2xl text-xs sm:text-sm font-semibold transition-all duration-200 border border-white/[0.08] active:scale-[0.98];
   }
+
+  .nexus-metallic-ring {
+    background: conic-gradient(
+      from 225deg at 50% 50%,
+      #FFFFFF 0deg,
+      #E2E8F0 52deg,
+      #94A3B8 128deg,
+      #475569 205deg,
+      #94A3B8 278deg,
+      #E2E8F0 326deg,
+      #FFFFFF 360deg
+    );
+  }
 }
 
 .text-neon-red {

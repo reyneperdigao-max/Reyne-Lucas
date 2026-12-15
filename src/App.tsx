@@ -6896,13 +6896,20 @@ export default function App() {
                 aria-label="Abrir menu"
               >
                 {userProfile?.profilePicture ? (
-                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/25 shadow-md">
-                    <img 
-                      src={userProfile.profilePicture} 
-                      className="w-full h-full object-cover" 
-                      alt="Perfil" 
-                      referrerPolicy="no-referrer"
-                    />
+                  <div className="w-[38px] h-[38px] rounded-full p-[1.75px] nexus-metallic-ring shadow-[0_0_12px_rgba(226,232,240,0.18)]">
+                    <div className={cn(
+                      "w-full h-full rounded-full p-[2px]",
+                      isDark ? "bg-[#000000]" : "bg-white"
+                    )}>
+                      <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
+                        <img 
+                          src={userProfile.profilePicture} 
+                          className="w-full h-full object-cover rounded-full" 
+                          alt="Perfil" 
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <NexusLogo className="w-8 h-8" />
