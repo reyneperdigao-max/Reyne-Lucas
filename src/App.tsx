@@ -2125,7 +2125,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user?.uid) return;
     const resetScroll = () => {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
@@ -2136,12 +2136,12 @@ export default function App() {
     };
     resetScroll();
     const rafId = requestAnimationFrame(resetScroll);
-    const timerId = window.setTimeout(resetScroll, 120);
+    const timerId = window.setTimeout(resetScroll, 150);
     return () => {
       cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
     };
-  }, [user, activeTab]);
+  }, [user?.uid, activeTab]);
 
   // --- Firebase Auth ---
   useEffect(() => {
@@ -6091,7 +6091,11 @@ export default function App() {
   }, [addSuccess]);
 
   useEffect(() => {
-    localStorage.setItem('nexus_privacy_mode', String(privacyMode));
+    try {
+      localStorage.setItem('nexus_privacy_mode', String(privacyMode));
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
   }, [privacyMode]);
 
   const validUndoEntries = useMemo(
@@ -6590,7 +6594,7 @@ export default function App() {
   return (
     <div 
       className={cn(
-        "fixed inset-0 lg:static lg:inset-auto lg:h-dvh w-full flex flex-col lg:flex-row overflow-hidden print:static print:h-auto print:overflow-visible font-sans selection:bg-brand-primary/20 transition-colors duration-500",
+        "min-h-dvh w-full flex flex-col lg:flex-row lg:h-dvh lg:overflow-hidden overflow-x-clip print:static print:h-auto print:overflow-visible font-sans selection:bg-brand-primary/20 transition-colors duration-500",
         isDark ? "bg-[#09090B] lg:bg-black text-slate-300" : "bg-slate-50 text-slate-700"
       )}
       style={{ '--color-brand-primary': getAccentColorHex() } as React.CSSProperties}
@@ -6869,7 +6873,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 min-h-0 flex flex-col min-w-0 w-full lg:h-full overflow-hidden relative">
+      <div className="flex-1 flex flex-col min-w-0 w-full lg:min-h-0 lg:h-full lg:overflow-hidden relative">
       {/* Background Glows */}
       {!isDark && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden">
@@ -6895,21 +6899,22 @@ export default function App() {
 
           return (
             <header className={cn(
-              "shrink-0 relative z-40 border-b transition-colors pt-[max(1rem,calc(env(safe-area-inset-top)+0.625rem))] pb-2.5 lg:pt-4 lg:pb-3.5",
+              "shrink-0 sticky top-0 z-40 border-b transition-colors pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-2.5 lg:pt-4 lg:pb-3.5",
               isDark ? "bg-[#000000] border-[#27272A]" : "bg-white/95 border-slate-200 backdrop-blur-xl"
             )}>
               <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[48px] flex items-center justify-between gap-3">
                 {/* Mobile Sidebar Avatar + Greeting + Compact Clock */}
                 <div className="flex lg:hidden items-center gap-3 min-w-0 flex-1">
                   <button 
+                    type="button"
                     onClick={() => setIsMobileSidebarOpen(true)}
-                    className="inline-flex items-center justify-center p-0 rounded-full text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none shrink-0"
+                    className="inline-flex items-center justify-center p-0 rounded-full text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none touch-manipulation shrink-0"
                     aria-label="Abrir menu"
                   >
                     {userProfile?.profilePicture ? (
                       <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[1.5px]",
+                          "w-full h-full rounded-full p-[2px]",
                           isDark ? "bg-[#000000]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
@@ -6925,7 +6930,7 @@ export default function App() {
                     ) : (
                       <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[1.5px]",
+                          "w-full h-full rounded-full p-[2px]",
                           isDark ? "bg-[#000000]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
@@ -7002,9 +7007,12 @@ export default function App() {
                   </button>
 
                   <button 
-                    onClick={() => setPrivacyMode(!privacyMode)}
+                    type="button"
+                    onClick={() => setPrivacyMode(prev => !prev)}
+                    aria-pressed={privacyMode}
+                    aria-label={privacyMode ? "Mostrar valores" : "Ocultar valores"}
                     className={cn(
-                      "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border",
+                      "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border touch-manipulation",
                       privacyMode 
                         ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
                         : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
@@ -7016,9 +7024,11 @@ export default function App() {
 
                   <div className="relative">
                     <button 
+                      type="button"
                       onClick={() => changeTab('Notificações')}
+                      aria-label="Notificações"
                       className={cn(
-                        "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group",
+                        "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group touch-manipulation",
                         activeTab === 'Notificações'
                           ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
                           : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
@@ -7040,7 +7050,7 @@ export default function App() {
       <main
         ref={mainScrollRef}
         className={cn(
-        "w-full max-w-full flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-y-contain custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(6.5rem+env(safe-area-inset-bottom)*0.35)] lg:py-8 relative z-10",
+        "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.25rem+max(0.45rem,calc(env(safe-area-inset-bottom)*0.75)))] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
           ? "pt-3.5 lg:pt-6"
@@ -14034,7 +14044,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(60px+max(0.25rem,calc(env(safe-area-inset-bottom)*0.35)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(62px+max(0.45rem,calc(env(safe-area-inset-bottom)*0.75)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -14136,12 +14146,12 @@ export default function App() {
 
       {/* Bottom Navigation - Mobile only */}
       <nav className={cn(
-        "shrink-0 lg:hidden relative z-[90] border-t backdrop-blur-xl transition-colors pt-1 pb-[max(0.25rem,calc(env(safe-area-inset-bottom)*0.35))] px-2 overflow-hidden",
+        "fixed bottom-0 inset-x-0 lg:hidden z-[90] border-t backdrop-blur-xl transition-colors pt-1 pb-[max(0.45rem,calc(env(safe-area-inset-bottom)*0.75))] px-2 overflow-hidden",
         isDark
-          ? "bg-black/90 border-white/[0.1]"
-          : "bg-white/92 border-slate-200"
+          ? "bg-black/95 border-white/[0.1]"
+          : "bg-white/95 border-slate-200"
       )}>
-        <div className="grid grid-cols-4 gap-1 items-center h-[48px] w-full max-w-md mx-auto">
+        <div className="grid grid-cols-4 gap-1 items-center h-[46px] w-full max-w-md mx-auto">
           {[
             { id: 'Principal' as const, label: 'Início', icon: BarChart3 },
             { id: 'Empréstimos' as const, label: 'Empréstimos', icon: DollarSign },
