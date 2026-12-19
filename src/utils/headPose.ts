@@ -2,6 +2,33 @@ import { FaceLandmarker, FilesetResolver, FaceLandmarkerResult } from '@mediapip
 
 export type GuidedStep = 'center' | 'left' | 'right';
 
+export interface EyeOpennessMeasurement {
+  /** True only when required eye landmarks are present with enough pixel resolution to evaluate reliably */
+  hasConfidence: boolean;
+  /** Canonical eye A (landmarks 33, 133, 160, 158, 144, 153) aspect-corrected EAR */
+  rightEyeEar: number;
+  /** Canonical eye B (landmarks 263, 362, 385, 387, 380, 373) aspect-corrected EAR */
+  leftEyeEar: number;
+  /** Horizontal span in pixels of eye A */
+  rightEyeSpanPx: number;
+  /** Horizontal span in pixels of eye B */
+  leftEyeSpanPx: number;
+  /** Which canonical eye is more visible/closer to the camera during lateral turns */
+  visibleEyeSide: 'left' | 'right';
+  /** EAR of the more visible (near-camera) eye */
+  visibleEyeEar: number;
+  /** Whether MediaPipe eyeBlink blendshapes were returned for this frame */
+  blendshapeAvailable: boolean;
+  /** MediaPipe eyeBlinkLeft score (0 = open, 1 = closed) */
+  eyeBlinkLeft: number | null;
+  /** MediaPipe eyeBlinkRight score (0 = open, 1 = closed) */
+  eyeBlinkRight: number | null;
+  /** Blink score aligned with the visible eye side */
+  visibleEyeBlink: number | null;
+  /** Combined 0..1 score for ranking frames with the clearest open eyes */
+  opennessScore: number;
+}
+
 export interface FacePoseMeasurement {
   faceCount: number;
   hasValidFace: boolean;
@@ -26,6 +53,8 @@ export interface FacePoseMeasurement {
     noseX: number;
     noseY: number;
   };
+  /** Eye openness measurement combining aspect-corrected EAR and MediaPipe blink blendshapes */
+  eyes: EyeOpennessMeasurement;
   /** Estimated image sharpness inside the face crop (higher = sharper) */
   sharpness: number;
   /** Mean brightness inside the face crop (0..255) */
@@ -77,7 +106,7 @@ export async function loadFaceLandmarker(): Promise<FaceLandmarker> {
       minFacePresenceConfidence: 0.55,
       minTrackingConfidence: 0.5,
       outputFacialTransformationMatrixes: true,
-      outputFaceBlendshapes: false
+      outputFaceBlendshapes: true
     };
 
     try {
@@ -187,6 +216,126 @@ function measureRegionQuality(
   return { brightness, sharpness: variance };
 }
 
+const EMPTY_EYES: EyeOpennessMeasurement = {
+  hasConfidence: false,
+  rightEyeEar: 0,
+  leftEyeEar: 0,
+  rightEyeSpanPx: 0,
+  leftEyeSpanPx: 0,
+  visibleEyeSide: 'right',
+  visibleEyeEar: 0,
+  blendshapeAvailable: false,
+  eyeBlinkLeft: null,
+  eyeBlinkRight: null,
+  visibleEyeBlink: null,
+  opennessScore: 0
+};
+
+function distPx(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  width: number,
+  height: number
+): number {
+  return Math.hypot((a.x - b.x) * width, (a.y - b.y) * height);
+}
+
+/**
+ * Computes aspect-corrected Eye Aspect Ratio (EAR) from 6 canonical eye landmarks
+ * plus MediaPipe eyeBlinkLeft/eyeBlinkRight blendshape scores when available.
+ */
+function measureEyeOpenness(
+  lm: Array<{ x: number; y: number; z: number }>,
+  result: FaceLandmarkerResult,
+  width: number,
+  height: number
+): EyeOpennessMeasurement {
+  // Eye A (canonical right eye: outer 33, inner 133, upper 160/158, lower 144/153)
+  const rOuter = lm[33];
+  const rInner = lm[133];
+  const rUp1 = lm[160];
+  const rUp2 = lm[158];
+  const rLow1 = lm[144];
+  const rLow2 = lm[153];
+
+  // Eye B (canonical left eye: outer 263, inner 362, upper 387/385, lower 373/380)
+  const lOuter = lm[263];
+  const lInner = lm[362];
+  const lUp1 = lm[387];
+  const lUp2 = lm[385];
+  const lLow1 = lm[373];
+  const lLow2 = lm[380];
+
+  if (
+    !rOuter || !rInner || !rUp1 || !rUp2 || !rLow1 || !rLow2 ||
+    !lOuter || !lInner || !lUp1 || !lUp2 || !lLow1 || !lLow2
+  ) {
+    return EMPTY_EYES;
+  }
+
+  const rightEyeSpanPx = distPx(rOuter, rInner, width, height);
+  const leftEyeSpanPx = distPx(lOuter, lInner, width, height);
+
+  const rVert = (distPx(rUp1, rLow1, width, height) + distPx(rUp2, rLow2, width, height)) / 2;
+  const lVert = (distPx(lUp1, lLow1, width, height) + distPx(lUp2, lLow2, width, height)) / 2;
+
+  const rightEyeEar = rightEyeSpanPx > 0.001 ? rVert / rightEyeSpanPx : 0;
+  const leftEyeEar = leftEyeSpanPx > 0.001 ? lVert / leftEyeSpanPx : 0;
+
+  // On a mirrored input image, the eye with larger pixel span is reliably the eye facing the camera
+  const visibleEyeSide: 'left' | 'right' = rightEyeSpanPx >= leftEyeSpanPx ? 'right' : 'left';
+  const visibleEyeEar = visibleEyeSide === 'right' ? rightEyeEar : leftEyeEar;
+  const visibleSpanPx = Math.max(rightEyeSpanPx, leftEyeSpanPx);
+
+  let eyeBlinkLeft: number | null = null;
+  let eyeBlinkRight: number | null = null;
+  const categories = result.faceBlendshapes?.[0]?.categories;
+  if (categories && categories.length > 0) {
+    for (let i = 0; i < categories.length; i++) {
+      const cat = categories[i];
+      if (cat.categoryName === 'eyeBlinkLeft' && Number.isFinite(cat.score)) {
+        eyeBlinkLeft = clamp(cat.score, 0, 1);
+      } else if (cat.categoryName === 'eyeBlinkRight' && Number.isFinite(cat.score)) {
+        eyeBlinkRight = clamp(cat.score, 0, 1);
+      }
+    }
+  }
+
+  const blendshapeAvailable = eyeBlinkLeft !== null && eyeBlinkRight !== null;
+  const visibleEyeBlink = blendshapeAvailable
+    ? visibleEyeSide === 'right'
+      ? eyeBlinkRight
+      : eyeBlinkLeft
+    : null;
+
+  const hasConfidence =
+    Number.isFinite(rightEyeEar) &&
+    Number.isFinite(leftEyeEar) &&
+    visibleSpanPx >= 8;
+
+  const earScore = clamp((visibleEyeEar - 0.12) / 0.2, 0, 1);
+  const blinkOpenScore =
+    visibleEyeBlink !== null ? clamp(1 - visibleEyeBlink, 0, 1) : earScore;
+  const opennessScore = blendshapeAvailable
+    ? earScore * 0.45 + blinkOpenScore * 0.55
+    : earScore;
+
+  return {
+    hasConfidence,
+    rightEyeEar,
+    leftEyeEar,
+    rightEyeSpanPx,
+    leftEyeSpanPx,
+    visibleEyeSide,
+    visibleEyeEar,
+    blendshapeAvailable,
+    eyeBlinkLeft,
+    eyeBlinkRight,
+    visibleEyeBlink,
+    opennessScore
+  };
+}
+
 /**
  * Extracts reliable 3D head pose in MIRRORED screen space from a MediaPipe FaceLandmarker result.
  * Input image MUST already be mirrored horizontally to match the preview video & captured photo.
@@ -209,6 +358,7 @@ export function analyzeMirroredFacePose(
       noseYawRatio: 0,
       eyeYawRatio: 0,
       box: { x: 0, y: 0, width: 0, height: 0, centerX: 0, centerY: 0, noseX: 0, noseY: 0 },
+      eyes: EMPTY_EYES,
       sharpness: 0,
       brightness: fullQuality.brightness
     };
@@ -233,6 +383,7 @@ export function analyzeMirroredFacePose(
       noseYawRatio: 0,
       eyeYawRatio: 0,
       box: { x: 0, y: 0, width: 0, height: 0, centerX: 0, centerY: 0, noseX: 0, noseY: 0 },
+      eyes: EMPTY_EYES,
       sharpness: 0,
       brightness: 0
     };
@@ -311,6 +462,8 @@ export function analyzeMirroredFacePose(
     faceHeight
   );
 
+  const eyes = measureEyeOpenness(lm, result, width, height);
+
   return {
     faceCount,
     hasValidFace: true,
@@ -329,6 +482,7 @@ export function analyzeMirroredFacePose(
       noseX: nose.x,
       noseY: nose.y
     },
+    eyes,
     sharpness: quality.sharpness,
     brightness: quality.brightness
   };

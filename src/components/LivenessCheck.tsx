@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   X,
   Lock,
-  Loader2
+  Loader2,
+  EyeOff
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { LivenessEvidence } from '../types/registration';
@@ -29,6 +30,7 @@ interface CapturedSlot {
   yawDeg: number;
   noseYawRatio: number;
   sharpness: number;
+  eyesOpenScore: number;
   capturedAt: string;
 }
 
@@ -65,10 +67,20 @@ const MIN_LIGHT_BRIGHTNESS = 36;
 const MAX_LIGHT_BRIGHTNESS = 242;
 const MIN_CAPTURE_SHARPNESS = 14;
 
+// Strict eye-openness thresholds (dual check: aspect-corrected EAR + MediaPipe eyeBlink blendshapes)
+const CENTER_MIN_EAR = 0.20;
+const CENTER_MAX_BLINK = 0.40;
+const CENTER_MIN_EYE_SPAN_PX = 10;
+
+const TURN_MIN_VISIBLE_EAR = 0.185;
+const TURN_MAX_MIN_BLINK = 0.42;
+const TURN_MAX_VISIBLE_BLINK = 0.52;
+const TURN_MIN_EYE_SPAN_PX = 8;
+
 const HOLD_REQUIRED_MS: Record<GuidedStep, number> = {
-  center: 480,
-  left: 380,
-  right: 380
+  center: 520,
+  left: 420,
+  right: 420
 };
 
 const STEP_META: Record<
@@ -126,6 +138,72 @@ function formatAngleBadge(yawDeg: number, step: GuidedStep): string {
   return `${rounded > 0 ? '+' : ''}${rounded}°`;
 }
 
+type HintKind = 'ok' | 'adjust' | 'wrong_dir' | 'eyes_closed' | 'error';
+
+/**
+ * Verifies that eyes are clearly open for the active step.
+ * - Center (frontal): BOTH eyes must have confident open EAR & low blink score.
+ * - Left/Right (lateral): the camera-facing visible eye must be clearly open,
+ *   protecting against closed eyes, squinting, winking, or sleeping faces.
+ */
+function checkEyesOpenForStep(
+  step: GuidedStep,
+  pose: FacePoseMeasurement
+): { open: boolean; lowConfidence: boolean } {
+  const { eyes } = pose;
+  if (!eyes.hasConfidence) {
+    return { open: false, lowConfidence: true };
+  }
+
+  if (step === 'center') {
+    if (eyes.leftEyeSpanPx < CENTER_MIN_EYE_SPAN_PX || eyes.rightEyeSpanPx < CENTER_MIN_EYE_SPAN_PX) {
+      return { open: false, lowConfidence: true };
+    }
+    if (eyes.leftEyeEar < CENTER_MIN_EAR || eyes.rightEyeEar < CENTER_MIN_EAR) {
+      return { open: false, lowConfidence: false };
+    }
+    if (eyes.blendshapeAvailable) {
+      const bLeft = eyes.eyeBlinkLeft ?? 1;
+      const bRight = eyes.eyeBlinkRight ?? 1;
+      if (bLeft > CENTER_MAX_BLINK || bRight > CENTER_MAX_BLINK) {
+        return { open: false, lowConfidence: false };
+      }
+    } else {
+      // Without blendshapes, require a slightly stronger EAR margin to avoid false positives
+      if (eyes.leftEyeEar < CENTER_MIN_EAR + 0.025 || eyes.rightEyeEar < CENTER_MIN_EAR + 0.025) {
+        return { open: false, lowConfidence: false };
+      }
+    }
+    return { open: true, lowConfidence: false };
+  }
+
+  // Lateral step ('left' or 'right'): validate the near-camera visible eye
+  const visibleSpan =
+    eyes.visibleEyeSide === 'right' ? eyes.rightEyeSpanPx : eyes.leftEyeSpanPx;
+  if (visibleSpan < TURN_MIN_EYE_SPAN_PX) {
+    return { open: false, lowConfidence: true };
+  }
+  if (eyes.visibleEyeEar < TURN_MIN_VISIBLE_EAR) {
+    return { open: false, lowConfidence: false };
+  }
+  if (eyes.blendshapeAvailable) {
+    const bLeft = eyes.eyeBlinkLeft ?? 1;
+    const bRight = eyes.eyeBlinkRight ?? 1;
+    const minBlink = Math.min(bLeft, bRight);
+    const visBlink = eyes.visibleEyeBlink ?? 1;
+    // Block if both eyes look closed/squinting or if the camera-facing eye is clearly blinking/closed
+    if (minBlink > TURN_MAX_MIN_BLINK || visBlink > TURN_MAX_VISIBLE_BLINK) {
+      return { open: false, lowConfidence: false };
+    }
+  } else {
+    if (eyes.visibleEyeEar < TURN_MIN_VISIBLE_EAR + 0.025) {
+      return { open: false, lowConfidence: false };
+    }
+  }
+
+  return { open: true, lowConfidence: false };
+}
+
 function evaluateStepPose(
   step: GuidedStep,
   pose: FacePoseMeasurement,
@@ -133,7 +211,7 @@ function evaluateStepPose(
 ): {
   valid: boolean;
   message: string;
-  hintKind: 'ok' | 'adjust' | 'wrong_dir' | 'error';
+  hintKind: HintKind;
 } {
   if (pose.faceCount === 0 || !pose.hasValidFace) {
     return {
@@ -224,6 +302,14 @@ function evaluateStepPose(
         hintKind: 'adjust'
       };
     }
+    const eyesCheck = checkEyesOpenForStep('center', pose);
+    if (!eyesCheck.open) {
+      return {
+        valid: false,
+        message: 'Mantenha os olhos abertos',
+        hintKind: 'eyes_closed'
+      };
+    }
     if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
       return {
         valid: false,
@@ -278,6 +364,15 @@ function evaluateStepPose(
         valid: false,
         message: 'Mantenha o rosto na altura dos olhos ao virar para a esquerda.',
         hintKind: 'adjust'
+      };
+    }
+
+    const eyesCheck = checkEyesOpenForStep('left', pose);
+    if (!eyesCheck.open) {
+      return {
+        valid: false,
+        message: 'Mantenha os olhos abertos',
+        hintKind: 'eyes_closed'
       };
     }
 
@@ -339,6 +434,15 @@ function evaluateStepPose(
     };
   }
 
+  const eyesCheck = checkEyesOpenForStep('right', pose);
+  if (!eyesCheck.open) {
+    return {
+      valid: false,
+      message: 'Mantenha os olhos abertos',
+      hintKind: 'eyes_closed'
+    };
+  }
+
   if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
     return {
       valid: false,
@@ -369,6 +473,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 yawDeg: 0,
                 noseYawRatio: 0,
                 sharpness: 50,
+                eyesOpenScore: 1,
                 capturedAt: evidence.completedAt
               }
             : undefined,
@@ -378,6 +483,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 yawDeg: -24,
                 noseYawRatio: -0.32,
                 sharpness: 50,
+                eyesOpenScore: 1,
                 capturedAt: evidence.completedAt
               }
             : undefined,
@@ -387,6 +493,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 yawDeg: 24,
                 noseYawRatio: 0.32,
                 sharpness: 50,
+                eyesOpenScore: 1,
                 capturedAt: evidence.completedAt
               }
             : undefined
@@ -398,7 +505,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   const [liveYawDeg, setLiveYawDeg] = useState(0);
   const [hasLiveFace, setHasLiveFace] = useState(false);
   const [hintText, setHintText] = useState<string>('Prepare-se em um ambiente bem iluminado.');
-  const [hintKind, setHintKind] = useState<'ok' | 'adjust' | 'wrong_dir' | 'error'>('adjust');
+  const [hintKind, setHintKind] = useState<HintKind>('adjust');
   const [startingText, setStartingText] = useState<string>('Preparando verificação facial...');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'permission' | 'device' | 'timeout' | 'model' | null>(null);
@@ -658,11 +765,11 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
     const updateHint = (
       msg: string,
-      kind: 'ok' | 'adjust' | 'wrong_dir' | 'error',
+      kind: HintKind,
       force = false
     ) => {
       const now = performance.now();
-      if (force || now - lastHintAt > 240) {
+      if (force || now - lastHintAt > 200) {
         lastHintAt = now;
         setHintText(msg);
         setHintKind(kind);
@@ -836,12 +943,14 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           holdAccumMs = Math.min(requiredHold, holdAccumMs + dt);
           updateHint(evalRes.message, evalRes.hintKind);
 
-          // Keep the sharpest valid frame captured during the steady hold window
+          // Keep the sharpest valid frame with the clearest open eyes during the steady hold window
           if (
             !bestCandidate ||
-            pose.sharpness > bestCandidate.sharpness ||
-            (activeStep === 'left' && pose.yawDeg < bestCandidate.yawDeg - 4) ||
-            (activeStep === 'right' && pose.yawDeg > bestCandidate.yawDeg + 4)
+            pose.eyes.opennessScore > bestCandidate.eyesOpenScore + 0.08 ||
+            (pose.eyes.opennessScore >= bestCandidate.eyesOpenScore - 0.04 &&
+              (pose.sharpness > bestCandidate.sharpness ||
+                (activeStep === 'left' && pose.yawDeg < bestCandidate.yawDeg - 4) ||
+                (activeStep === 'right' && pose.yawDeg > bestCandidate.yawDeg + 4)))
           ) {
             const jpeg = captureVideoFrameAsJpeg(video, 360, 0.64, true, 75000);
             if (isValidJpegDataUrl(jpeg)) {
@@ -850,6 +959,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 yawDeg: pose.yawDeg,
                 noseYawRatio: pose.noseYawRatio,
                 sharpness: pose.sharpness,
+                eyesOpenScore: pose.eyes.opennessScore,
                 capturedAt: new Date().toISOString()
               };
             }
@@ -862,14 +972,22 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             lockCurrentStep(activeStep, bestCandidate);
           }
         } else {
-          // Decay slowly on minor wobble, faster on wrong direction or missing face
-          const decay = evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error' ? dt * 1.4 : dt * 0.65;
-          holdAccumMs = Math.max(0, holdAccumMs - decay);
-          if (holdAccumMs === 0) {
+          if (evalRes.hintKind === 'eyes_closed') {
+            // Immediately discard any candidate frame and pause hold progress whenever eyes close or confidence drops
             bestCandidate = null;
+            holdAccumMs = Math.max(0, holdAccumMs - dt * 1.8);
+            setStepProgress(holdAccumMs / requiredHold);
+            updateHint(evalRes.message, evalRes.hintKind, true);
+          } else {
+            // Decay slowly on minor wobble, faster on wrong direction or missing face
+            const decay = evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error' ? dt * 1.4 : dt * 0.65;
+            holdAccumMs = Math.max(0, holdAccumMs - decay);
+            if (holdAccumMs === 0) {
+              bestCandidate = null;
+            }
+            setStepProgress(holdAccumMs / requiredHold);
+            updateHint(evalRes.message, evalRes.hintKind);
           }
-          setStepProgress(holdAccumMs / requiredHold);
-          updateHint(evalRes.message, evalRes.hintKind);
         }
       }
 
@@ -912,7 +1030,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
   const renderCaptureSlots = (allowRetake: boolean) => (
     <div className="grid grid-cols-3 gap-2.5">
-      {STEP_ORDER.map((stepKey, idx) => {
+      {STEP_ORDER.map((stepKey) => {
         const slot = captured[stepKey];
         const isCurrent = stage === 'active' && currentStep === stepKey && !slot;
 
@@ -920,7 +1038,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           <div
             key={stepKey}
             className={cn(
-              'rounded-xl overflow-hidden border transition-all bg-[#07080C]',
+              'rounded-xl overflow-hidden border transition-all bg-[#07080C] flex flex-col',
               slot
                 ? 'border-white/35 shadow-[0_4px_18px_rgba(255,255,255,0.08)]'
                 : isCurrent
@@ -955,18 +1073,18 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               )}
             </div>
 
-            <div className="px-2 py-1.5 flex items-center justify-between gap-1 border-t border-white/[0.08]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-200 truncate">
-                {idx + 1}. {STEP_META[stepKey].shortLabel}
+            <div className="px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 border-t border-white/[0.08] flex-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-100 leading-none whitespace-nowrap">
+                {STEP_META[stepKey].shortLabel}
               </span>
               {slot && allowRetake && (
                 <button
                   type="button"
                   onClick={() => handleRetakeSingleStep(stepKey)}
                   title={`Refazer ${STEP_META[stepKey].shortLabel}`}
-                  className="text-[9px] font-bold uppercase tracking-wide text-zinc-400 hover:text-white transition-colors flex items-center gap-0.5 shrink-0"
+                  className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-[9px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition-colors inline-flex items-center justify-center gap-1 leading-none whitespace-nowrap"
                 >
-                  <RotateCcw className="w-2.5 h-2.5" />
+                  <RotateCcw className="w-2.5 h-2.5 shrink-0" />
                   Refazer
                 </button>
               )}
@@ -1145,6 +1263,14 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             </div>
           )}
 
+          {/* Discreet Eye-Open Warning Overlay */}
+          {stage === 'active' && hintKind === 'eyes_closed' && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-black/82 border border-white/35 text-zinc-100 flex items-center gap-1.5 text-[10px] font-bold tracking-wide pointer-events-none whitespace-nowrap shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+              <EyeOff className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>Mantenha os olhos abertos</span>
+            </div>
+          )}
+
           {stage === 'starting' && (
             <div className="absolute inset-0 bg-[#07080B]/92 flex flex-col items-center justify-center gap-3 p-5 text-center">
               <Loader2 className="w-8 h-8 text-white animate-spin" />
@@ -1193,6 +1319,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             'rounded-xl border px-4 py-3 text-center space-y-1 transition-colors',
             hintKind === 'ok'
               ? 'bg-white/[0.09] border-white/40'
+              : hintKind === 'eyes_closed'
+              ? 'bg-white/[0.06] border-white/35'
               : hintKind === 'wrong_dir' || hintKind === 'error'
               ? 'bg-white/[0.04] border-zinc-400/50'
               : 'bg-white/[0.03] border-white/15'
@@ -1203,7 +1331,9 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             <span>{activeMeta.title}</span>
             {currentStep === 'right' && <ArrowRight className="w-4 h-4 text-white" />}
           </div>
-          <p className="text-xs text-zinc-300 leading-relaxed">{hintText}</p>
+          <p className={cn('text-xs leading-relaxed', hintKind === 'eyes_closed' ? 'text-white font-semibold' : 'text-zinc-300')}>
+            {hintText}
+          </p>
         </div>
 
         {/* Live 3-Angle Capture Slots */}
@@ -1294,8 +1424,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 <div className="w-7 h-7 rounded-full bg-white/[0.07] border border-white/20 flex items-center justify-center text-zinc-200">
                   <Icon className="w-3.5 h-3.5" />
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-300">
-                  {item.step}. {item.label}
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-300 whitespace-nowrap">
+                  {item.label}
                 </span>
               </div>
             );
@@ -1314,9 +1444,9 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         {completedCount > 0 && completedCount < 3 ? 'Continuar Prova de Vida' : 'Iniciar Prova de Vida'}
       </button>
 
-      <div className="flex items-center justify-center gap-1.5 text-[10px] text-zinc-400">
+      <div className="flex items-center justify-center gap-1.5 text-[10px] text-zinc-400 text-center">
         <ShieldCheck className="w-3 h-3 shrink-0" />
-        <span>Só conclui após validar e capturar os 3 ângulos reais com nitidez.</span>
+        <span>Só conclui após validar os 3 ângulos reais com nitidez e olhos abertos.</span>
       </div>
     </div>
   );
