@@ -132,12 +132,6 @@ function getNextMissingStep(slots: CapturedMap, preferred?: GuidedStep): GuidedS
   return null;
 }
 
-function formatAngleBadge(yawDeg: number, step: GuidedStep): string {
-  if (step === 'center') return `${Math.abs(Math.round(yawDeg))}°`;
-  const rounded = Math.round(yawDeg);
-  return `${rounded > 0 ? '+' : ''}${rounded}°`;
-}
-
 type HintKind = 'ok' | 'adjust' | 'wrong_dir' | 'eyes_closed' | 'error';
 
 /**
@@ -1040,36 +1034,33 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             className={cn(
               'rounded-xl overflow-hidden border transition-all bg-[#07080C] flex flex-col',
               slot
-                ? 'border-white/35 shadow-[0_4px_18px_rgba(255,255,255,0.08)]'
+                ? 'border-white/35 bg-white/[0.04]'
                 : isCurrent
                 ? 'border-white/60 ring-1 ring-white/25'
                 : 'border-white/10'
             )}
           >
-            <div className="relative aspect-[4/3] w-full overflow-hidden bg-black flex items-center justify-center">
+            <div className="relative py-3 px-1.5 w-full flex flex-col items-center justify-center gap-1.5">
               {slot ? (
                 <>
-                  <img
-                    src={slot.src}
-                    alt={`Captura ${STEP_META[stepKey].shortLabel}`}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-white text-black flex items-center justify-center shadow">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <div className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_16px_rgba(255,255,255,0.2)]">
+                    <CheckCircle2 className="w-4 h-4" />
                   </div>
-                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/20 text-[9px] font-bold text-zinc-100 tabular-nums">
-                    {formatAngleBadge(slot.yawDeg, stepKey)}
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-zinc-100">
+                    Validado
                   </span>
                 </>
               ) : (
-                <div className="flex flex-col items-center justify-center gap-1 text-zinc-500 p-1">
-                  {stepKey === 'center' && <ScanFace className={cn('w-5 h-5', isCurrent && 'text-white')} />}
-                  {stepKey === 'left' && <ArrowLeft className={cn('w-5 h-5', isCurrent && 'text-white')} />}
-                  {stepKey === 'right' && <ArrowRight className={cn('w-5 h-5', isCurrent && 'text-white')} />}
+                <>
+                  <div className="w-7 h-7 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center text-zinc-400">
+                    {stepKey === 'center' && <ScanFace className={cn('w-4 h-4', isCurrent && 'text-white')} />}
+                    {stepKey === 'left' && <ArrowLeft className={cn('w-4 h-4', isCurrent && 'text-white')} />}
+                    {stepKey === 'right' && <ArrowRight className={cn('w-4 h-4', isCurrent && 'text-white')} />}
+                  </div>
                   <span className={cn('text-[9px] font-semibold uppercase tracking-wider', isCurrent ? 'text-zinc-200' : 'text-zinc-600')}>
                     {isCurrent ? 'Aguardando' : 'Pendente'}
                   </span>
-                </div>
+                </>
               )}
             </div>
 
@@ -1095,21 +1086,21 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     </div>
   );
 
-  // Verified state (silver-and-white)
+  // Verified state: clean discreet confirmation without exposing captured photos to the client
   if (stage === 'verified' && evidence && captured.center && captured.left && captured.right) {
     return (
-      <div className="rounded-2xl border border-white/30 bg-white/[0.04] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.22)]">
+      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.2)]">
               <CheckCircle2 className="w-5 h-5" />
             </div>
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-white">
-                Prova de Vida Validada
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.14em] text-white">
+                Verificação facial concluída
               </p>
-              <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
-                Os três ângulos reais (frente, esquerda e direita) foram conferidos e travados. Toque em Refazer se desejar repetir alguma foto.
+              <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
+                Os três ângulos (frente, esquerda e direita) foram validados com olhos abertos e registrados com segurança para análise.
               </p>
             </div>
           </div>
@@ -1120,15 +1111,13 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/20 text-[11px] font-bold text-zinc-100 hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Refazer tudo
+            Refazer
           </button>
         </div>
 
-        {renderCaptureSlots(true)}
-
-        <div className="flex items-center gap-2 text-[11px] text-zinc-300">
-          <ShieldCheck className="w-3.5 h-3.5 text-white shrink-0" />
-          <span>Três ângulos validados com detecção facial e prontos para envio.</span>
+        <div className="flex items-center gap-2 pt-2.5 border-t border-white/[0.08] text-[11px] text-zinc-400">
+          <ShieldCheck className="w-3.5 h-3.5 text-zinc-200 shrink-0" />
+          <span>Registro protegido e enviado apenas para conferência interna.</span>
         </div>
       </div>
     );
