@@ -7050,7 +7050,7 @@ export default function App() {
       <main
         ref={mainScrollRef}
         className={cn(
-        "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.25rem+max(0.45rem,calc(env(safe-area-inset-bottom)*0.75)))] lg:py-8 relative z-10",
+        "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.75rem+max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem)))] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
           ? "pt-3.5 lg:pt-6"
@@ -14044,7 +14044,7 @@ export default function App() {
           </AnimatePresence>
 
           {/* Speed Dial Menu Container */}
-          <div className="fixed bottom-[calc(62px+max(0.45rem,calc(env(safe-area-inset-bottom)*0.75)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
+          <div className="fixed bottom-[calc(74px+max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem)))] right-3.5 lg:hidden z-[85] flex flex-col items-end gap-2.5">
             <AnimatePresence>
               {showMobileFabMenu && (
                 <motion.div
@@ -14144,14 +14144,24 @@ export default function App() {
         </>
       )}
 
-      {/* Bottom Navigation - Mobile only */}
-      <nav className={cn(
-        "fixed bottom-0 inset-x-0 lg:hidden z-[90] border-t backdrop-blur-xl transition-colors pt-1 pb-[max(0.45rem,calc(env(safe-area-inset-bottom)*0.75))] px-2 overflow-hidden",
-        isDark
-          ? "bg-black/95 border-white/[0.1]"
-          : "bg-white/95 border-slate-200"
-      )}>
-        <div className="grid grid-cols-4 gap-1 items-center h-[46px] w-full max-w-md mx-auto">
+      {/* Bottom Navigation - Floating Glass Pill (Mobile only) */}
+      <nav
+        aria-label="Navegação principal"
+        className={cn(
+          "fixed bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem))] inset-x-3 mx-auto max-w-[400px] lg:hidden z-[90] rounded-full p-[1px] select-none",
+          isDark
+            ? "nexus-pill-nav-border"
+            : "bg-gradient-to-b from-slate-300/90 via-slate-200/80 to-slate-300/70 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.18)]"
+        )}
+      >
+        <div
+          className={cn(
+            "grid grid-cols-4 gap-0.5 items-center h-[58px] p-[5px] rounded-full transition-colors",
+            isDark
+              ? "nexus-pill-nav-glass"
+              : "bg-white/78 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+          )}
+        >
           {[
             { id: 'Principal' as const, label: 'Início', icon: BarChart3 },
             { id: 'Empréstimos' as const, label: 'Empréstimos', icon: DollarSign },
@@ -14165,37 +14175,37 @@ export default function App() {
                 key={`bottom-nav-${item.id}`}
                 type="button"
                 onClick={() => changeTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-1 min-w-0 w-full h-full min-h-[44px] px-1 py-0.5 bg-transparent transition-all duration-200 active:scale-95 focus:outline-none",
+                  "relative flex flex-col items-center justify-center gap-[3px] min-w-0 w-full h-full rounded-full px-1 py-1 transition-all duration-200 active:scale-[0.96] focus:outline-none touch-manipulation",
                   isActive
-                    ? isDark ? "text-white" : "text-slate-950"
-                    : isDark ? "text-zinc-500 hover:text-zinc-300" : "text-slate-400 hover:text-slate-600"
+                    ? isDark
+                      ? "nexus-pill-nav-active text-white"
+                      : "bg-slate-900/90 text-white shadow-sm"
+                    : isDark
+                      ? "bg-transparent text-[#A1A1AA] hover:text-zinc-200"
+                      : "bg-transparent text-slate-500 hover:text-slate-800"
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute top-0 left-1/2 -translate-x-1/2 h-[2px] rounded-full transition-all duration-200",
-                    isActive
-                      ? isDark ? "w-5 bg-white/90 opacity-100" : "w-5 bg-slate-900 opacity-100"
-                      : "w-0 opacity-0"
-                  )}
-                />
                 <Icon
-                  strokeWidth={isActive ? 2.15 : 1.8}
+                  strokeWidth={isActive ? 2.2 : 1.75}
                   className={cn(
                     "w-[18px] h-[18px] shrink-0 transition-colors duration-200",
                     isActive
-                      ? isDark ? "text-white" : "text-slate-950"
-                      : isDark ? "text-zinc-500" : "text-slate-400"
+                      ? "text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.35)]"
+                      : isDark
+                        ? "text-[#A1A1AA]"
+                        : "text-slate-500"
                   )}
                 />
                 <span
                   className={cn(
-                    "text-[10px] leading-none tracking-tight w-full text-center truncate transition-colors duration-200",
+                    "text-[9.5px] leading-none tracking-[-0.01em] w-full text-center truncate transition-colors duration-200",
                     isActive
-                      ? isDark ? "font-semibold text-white" : "font-semibold text-slate-950"
-                      : isDark ? "font-medium text-zinc-500" : "font-medium text-slate-400"
+                      ? "font-semibold text-white"
+                      : isDark
+                        ? "font-medium text-[#A1A1AA]"
+                        : "font-medium text-slate-500"
                   )}
                 >
                   {item.label}
