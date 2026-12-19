@@ -1086,12 +1086,12 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     </div>
   );
 
-  // Verified state: clean discreet confirmation without exposing captured photos to the client
+  // Verified state: clean discreet confirmation without exposing captured photos or technical details
   if (stage === 'verified' && evidence && captured.center && captured.left && captured.right) {
     return (
-      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5 space-y-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.2)]">
               <CheckCircle2 className="w-5 h-5" />
             </div>
@@ -1099,8 +1099,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               <p className="text-xs font-black uppercase tracking-[0.14em] text-white">
                 Verificação facial concluída
               </p>
-              <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
-                Os três ângulos (frente, esquerda e direita) foram validados com olhos abertos e registrados com segurança para análise.
+              <p className="text-xs text-zinc-400 mt-0.5 leading-snug">
+                Etapa concluída.
               </p>
             </div>
           </div>
@@ -1113,11 +1113,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
             Refazer
           </button>
-        </div>
-
-        <div className="flex items-center gap-2 pt-2.5 border-t border-white/[0.08] text-[11px] text-zinc-400">
-          <ShieldCheck className="w-3.5 h-3.5 text-zinc-200 shrink-0" />
-          <span>Registro protegido e enviado apenas para conferência interna.</span>
         </div>
       </div>
     );
