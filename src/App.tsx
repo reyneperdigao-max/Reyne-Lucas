@@ -6695,6 +6695,12 @@ export default function App() {
           )}
         </div>
 
+        {!isSidebarCollapsed && (
+          <div className="px-3.5 mb-3.5 shrink-0">
+            <NexusAnimatedPill text="Gerencie seus empréstimos" isDark={isDark} />
+          </div>
+        )}
+
         <nav className={cn("flex-1 space-y-1 transition-all", isSidebarCollapsed ? "px-2" : "px-3.5")}>
           {menuItems.map((item) => {
             const Icon = item.icon;
@@ -6813,6 +6819,10 @@ export default function App() {
               </button>
             </div>
 
+            <div className="mb-4 shrink-0">
+              <NexusAnimatedPill text="Gerencie seus empréstimos" isDark={isDark} />
+            </div>
+
             <nav className="flex-1 space-y-1 overflow-y-auto no-scrollbar pr-0.5">
               {menuItems.map((item) => (
                 <button
@@ -6893,23 +6903,27 @@ export default function App() {
         {/* Header (Global bar shown only on Início / Principal) */}
         {activeTab === 'Principal' && (() => {
           const firstUserName = (() => {
-            const sourceName = userProfile?.displayName?.trim() || user?.displayName?.trim() || '';
+            const sourceName =
+              userProfile?.displayName?.trim() ||
+              user?.displayName?.trim() ||
+              user?.email?.split('@')[0]?.trim() ||
+              '';
             if (!sourceName) return 'Usuário';
-            const first = sourceName.split(/\s+/)[0] || '';
+            const first = sourceName.split(/[\s._-]+/)[0] || '';
             return first ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase() : 'Usuário';
           })();
 
           return (
             <header
               className={cn(
-                "shrink-0 fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-4 lg:sticky lg:top-0 lg:pt-4 lg:pb-3",
+                "shrink-0 fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-3 lg:sticky lg:top-0 lg:pt-4 lg:pb-3",
                 isDark
-                  ? "bg-gradient-to-b from-[#09090B] via-[#09090B]/88 to-transparent lg:from-black lg:via-black/90 lg:to-transparent"
-                  : "bg-gradient-to-b from-slate-50 via-slate-50/90 to-transparent"
+                  ? "bg-gradient-to-b from-[#09090B] via-[#09090B]/90 to-transparent lg:from-black lg:via-black/92 lg:to-transparent"
+                  : "bg-gradient-to-b from-slate-50 via-slate-50/92 to-transparent"
               )}
             >
-              <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[48px] flex items-center justify-between gap-3">
-                {/* Mobile Sidebar Avatar + Greeting + Compact Clock */}
+              <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[46px] flex items-center justify-between gap-3">
+                {/* Mobile User Identity Block: Avatar + Dynamic Name + Aligned Clock Badge */}
                 <div className="pointer-events-auto flex lg:hidden items-center gap-3 min-w-0 flex-1">
                   <button 
                     type="button"
@@ -6946,41 +6960,25 @@ export default function App() {
                       </div>
                     )}
                   </button>
-                  <div className="flex flex-col justify-center min-w-0 flex-1">
+                  <div className="flex flex-col justify-center gap-1 min-w-0 flex-1">
                     <h1 className={cn(
-                      "text-[15px] font-extrabold tracking-[-0.015em] leading-tight truncate",
+                      "text-[15px] font-extrabold tracking-[-0.015em] leading-none truncate",
                       isDark ? "text-white" : "text-slate-900"
                     )}>
                       Olá, {firstUserName}
                     </h1>
-                    <p className={cn(
-                      "text-[11px] font-medium leading-tight truncate mt-0.5",
-                      isDark ? "text-[#CBD5E1]/75" : "text-slate-600"
-                    )}>
-                      Gerencie seus empréstimos
-                    </p>
-                    <div className="mt-1">
-                      <MobileLiveClock isDark={isDark} />
-                    </div>
+                    <MobileLiveClock isDark={isDark} />
                   </div>
                 </div>
 
-                {/* Desktop Greeting + Live Clock */}
-                <div className="pointer-events-auto hidden lg:flex items-center gap-5 min-w-0">
-                  <div className="flex flex-col justify-center min-w-0">
-                    <h1 className={cn(
-                      "text-lg font-extrabold tracking-[-0.02em] leading-tight truncate",
-                      isDark ? "text-white" : "text-slate-900"
-                    )}>
-                      Olá, {firstUserName}
-                    </h1>
-                    <p className={cn(
-                      "text-xs font-medium leading-tight truncate mt-0.5",
-                      isDark ? "text-[#CBD5E1]/75" : "text-slate-600"
-                    )}>
-                      Gerencie seus empréstimos
-                    </p>
-                  </div>
+                {/* Desktop User Identity Block: Dynamic Greeting + Live Clock */}
+                <div className="pointer-events-auto hidden lg:flex items-center gap-4 min-w-0">
+                  <h1 className={cn(
+                    "text-lg font-extrabold tracking-[-0.02em] leading-none truncate",
+                    isDark ? "text-white" : "text-slate-900"
+                  )}>
+                    Olá, {firstUserName}
+                  </h1>
                   <DesktopLiveClock isDark={isDark} />
                 </div>
 
@@ -7072,7 +7070,7 @@ export default function App() {
         "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.75rem+max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem)))] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
-          ? "pt-[calc(4.75rem+max(0.875rem,calc(env(safe-area-inset-top)+0.5rem)))] lg:pt-3"
+          ? "pt-[calc(4.1rem+max(0.875rem,calc(env(safe-area-inset-top)+0.5rem)))] lg:pt-3"
           : "pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]"
       )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
@@ -14318,6 +14316,39 @@ export default function App() {
 }
 
 // --- Sub-components ---
+
+function NexusAnimatedPill({
+  text,
+  isDark,
+}: {
+  text: string;
+  isDark: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "w-full select-none",
+        isDark ? "nexus-border-pill" : "nexus-border-pill-light"
+      )}
+    >
+      <div
+        className={cn(
+          "w-full flex items-center justify-center px-3 py-1.5",
+          isDark ? "nexus-border-pill-inner" : "rounded-full bg-slate-50"
+        )}
+      >
+        <span
+          className={cn(
+            "text-[10.5px] font-medium tracking-[0.015em] leading-none text-center truncate",
+            isDark ? "text-[#E2E8F0]" : "text-slate-700"
+          )}
+        >
+          {text}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function PrivacyValue({
   hidden,
