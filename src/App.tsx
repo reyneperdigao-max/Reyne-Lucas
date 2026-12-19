@@ -570,13 +570,15 @@ function MobileLiveClock({ isDark }: { isDark: boolean }) {
 
   return (
     <div className={cn(
-      "flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-mono tabular-nums font-bold leading-none w-fit transition-colors",
-      isDark ? "bg-white/[0.04] border-white/10 text-brand-primary" : "bg-slate-100 border-slate-200 text-slate-800"
+      "flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-mono tabular-nums font-semibold leading-none w-fit transition-colors",
+      isDark
+        ? "bg-white/[0.06] border-white/[0.16] text-white"
+        : "bg-slate-100/90 border-slate-200 text-slate-800"
     )}>
-      <Clock className="w-2.5 h-2.5 text-brand-primary shrink-0" />
+      <Clock className={cn("w-2.5 h-2.5 shrink-0", isDark ? "text-slate-200" : "text-slate-600")} />
       <span>{format(currentTime, "HH:mm:ss")}</span>
-      <span className={cn("w-0.5 h-2 rounded-full", isDark ? "bg-white/20" : "bg-slate-300")} />
-      <span className="font-sans text-[9px] font-bold text-slate-400 capitalize tabular-nums">
+      <span className={cn("w-px h-2 rounded-full", isDark ? "bg-white/25" : "bg-slate-300")} />
+      <span className={cn("font-sans text-[9px] font-semibold capitalize tabular-nums", isDark ? "text-slate-300" : "text-slate-500")}>
         {format(currentTime, "dd MMM", { locale: ptBR })}
       </span>
     </div>
@@ -6898,24 +6900,28 @@ export default function App() {
           })();
 
           return (
-            <header className={cn(
-              "shrink-0 sticky top-0 z-40 border-b transition-colors pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-2.5 lg:pt-4 lg:pb-3.5",
-              isDark ? "bg-[#000000] border-[#27272A]" : "bg-white/95 border-slate-200 backdrop-blur-xl"
-            )}>
+            <header
+              className={cn(
+                "shrink-0 fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-4 lg:sticky lg:top-0 lg:pt-4 lg:pb-3",
+                isDark
+                  ? "bg-gradient-to-b from-[#09090B] via-[#09090B]/88 to-transparent lg:from-black lg:via-black/90 lg:to-transparent"
+                  : "bg-gradient-to-b from-slate-50 via-slate-50/90 to-transparent"
+              )}
+            >
               <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[48px] flex items-center justify-between gap-3">
                 {/* Mobile Sidebar Avatar + Greeting + Compact Clock */}
-                <div className="flex lg:hidden items-center gap-3 min-w-0 flex-1">
+                <div className="pointer-events-auto flex lg:hidden items-center gap-3 min-w-0 flex-1">
                   <button 
                     type="button"
                     onClick={() => setIsMobileSidebarOpen(true)}
-                    className="inline-flex items-center justify-center p-0 rounded-full text-slate-400 hover:text-brand-primary active:scale-95 transition-all focus:outline-none touch-manipulation shrink-0"
+                    className="inline-flex items-center justify-center p-0 rounded-full text-slate-400 hover:text-white active:scale-95 transition-transform focus:outline-none touch-manipulation shrink-0"
                     aria-label="Abrir menu"
                   >
                     {userProfile?.profilePicture ? (
                       <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[2px]",
-                          isDark ? "bg-[#000000]" : "bg-white"
+                          "w-full h-full rounded-full p-[1.5px]",
+                          isDark ? "bg-[#09090B]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A]">
                             <img 
@@ -6930,8 +6936,8 @@ export default function App() {
                     ) : (
                       <div className="w-10 h-10 rounded-full p-[1.5px] nexus-metallic-ring">
                         <div className={cn(
-                          "w-full h-full rounded-full p-[2px]",
-                          isDark ? "bg-[#000000]" : "bg-white"
+                          "w-full h-full rounded-full p-[1.5px]",
+                          isDark ? "bg-[#09090B]" : "bg-white"
                         )}>
                           <div className="w-full h-full rounded-full overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
                             <NexusLogo className="w-6 h-6" />
@@ -6949,7 +6955,7 @@ export default function App() {
                     </h1>
                     <p className={cn(
                       "text-[11px] font-medium leading-tight truncate mt-0.5",
-                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
+                      isDark ? "text-[#CBD5E1]/75" : "text-slate-600"
                     )}>
                       Gerencie seus empréstimos
                     </p>
@@ -6960,7 +6966,7 @@ export default function App() {
                 </div>
 
                 {/* Desktop Greeting + Live Clock */}
-                <div className="hidden lg:flex items-center gap-5 min-w-0">
+                <div className="pointer-events-auto hidden lg:flex items-center gap-5 min-w-0">
                   <div className="flex flex-col justify-center min-w-0">
                     <h1 className={cn(
                       "text-lg font-extrabold tracking-[-0.02em] leading-tight truncate",
@@ -6970,7 +6976,7 @@ export default function App() {
                     </h1>
                     <p className={cn(
                       "text-xs font-medium leading-tight truncate mt-0.5",
-                      isDark ? "text-[#A1A1AA]" : "text-slate-600"
+                      isDark ? "text-[#CBD5E1]/75" : "text-slate-600"
                     )}>
                       Gerencie seus empréstimos
                     </p>
@@ -6978,7 +6984,7 @@ export default function App() {
                   <DesktopLiveClock isDark={isDark} />
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="pointer-events-auto flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -6998,7 +7004,7 @@ export default function App() {
                       setIsAdding(true);
                     }}
                     className={cn(
-                      "hidden lg:inline-flex items-center gap-2 px-3.5 py-2 rounded-xl font-semibold text-xs transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]",
+                      "hidden lg:inline-flex items-center gap-2 px-3.5 py-2 rounded-full font-semibold text-xs transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]",
                       isDark ? "bg-white hover:bg-[#E4E4E7] text-black" : "bg-slate-900 hover:bg-slate-800 text-white"
                     )}
                   >
@@ -7012,14 +7018,27 @@ export default function App() {
                     aria-pressed={privacyMode}
                     aria-label={privacyMode ? "Mostrar valores" : "Ocultar valores"}
                     className={cn(
-                      "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border touch-manipulation",
+                      "w-9 h-9 sm:w-10 sm:h-10 rounded-full inline-flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none touch-manipulation shrink-0",
                       privacyMode 
-                        ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
-                        : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                        ? (isDark ? "bg-white text-black border border-white shadow-[0_0_0_1px_rgba(255,255,255,0.45)]" : "bg-slate-900 text-white border border-slate-900")
+                        : isDark ? "nexus-header-action-btn text-slate-200 hover:text-white hover:border-white/40" : "bg-white/80 backdrop-blur-md border border-slate-200 text-slate-600 hover:text-slate-900 shadow-sm"
                     )}
                     title={privacyMode ? "Desativar Modo Privado" : "Ativar Modo Privado"}
                   >
-                    {privacyMode ? <EyeOff className="w-4 h-4 sm:w-[18px] sm:h-[18px]" /> : <Eye className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />}
+                    <span className="nexus-privacy-stack place-items-center">
+                      <Eye
+                        className={cn(
+                          "nexus-privacy-layer w-4 h-4 sm:w-[17px] sm:h-[17px]",
+                          privacyMode ? "nexus-privacy-layer-hidden" : "nexus-privacy-layer-visible"
+                        )}
+                      />
+                      <EyeOff
+                        className={cn(
+                          "nexus-privacy-layer w-4 h-4 sm:w-[17px] sm:h-[17px]",
+                          privacyMode ? "nexus-privacy-layer-visible" : "nexus-privacy-layer-hidden"
+                        )}
+                      />
+                    </span>
                   </button>
 
                   <div className="relative">
@@ -7028,16 +7047,16 @@ export default function App() {
                       onClick={() => changeTab('Notificações')}
                       aria-label="Notificações"
                       className={cn(
-                        "p-2 sm:p-2.5 rounded-xl transition-colors duration-200 active:scale-95 border relative group touch-manipulation",
+                        "w-9 h-9 sm:w-10 sm:h-10 rounded-full inline-flex items-center justify-center transition-all duration-200 active:scale-95 focus:outline-none relative group touch-manipulation shrink-0",
                         activeTab === 'Notificações'
-                          ? (isDark ? "bg-white text-black border-white" : "bg-slate-900 text-white border-slate-900")
-                          : isDark ? "bg-black border-[#3F3F46] text-[#A1A1AA] hover:text-white hover:border-[#71717A]" : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+                          ? (isDark ? "bg-white text-black border border-white" : "bg-slate-900 text-white border border-slate-900")
+                          : isDark ? "nexus-header-action-btn text-slate-200 hover:text-white hover:border-white/40" : "bg-white/80 backdrop-blur-md border border-slate-200 text-slate-600 hover:text-slate-900 shadow-sm"
                       )}
                       title="Notificações"
                     >
-                      <Bell className={cn("w-4 h-4 sm:w-[18px] sm:h-[18px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
+                      <Bell className={cn("w-4 h-4 sm:w-[17px] sm:h-[17px] transition-transform", activeTab === 'Notificações' && "rotate-12")} />
                       {notifications.length > 0 && (
-                        <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-black" />
+                        <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-[#09090B]" />
                       )}
                     </button>
                   </div>
@@ -7053,7 +7072,7 @@ export default function App() {
         "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.75rem+max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem)))] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
-          ? "pt-3.5 lg:pt-6"
+          ? "pt-[calc(4.75rem+max(0.875rem,calc(env(safe-area-inset-top)+0.5rem)))] lg:pt-3"
           : "pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]"
       )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
@@ -7307,7 +7326,11 @@ export default function App() {
                           "text-[28px] sm:text-[38px] font-bold tracking-[-0.025em] leading-none tabular-nums break-words",
                           isDark ? "text-white" : "text-slate-950"
                         )}>
-                          {privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalLiberado)}
+                          <PrivacyValue
+                            hidden={privacyMode}
+                            value={formatCurrency(stats.capitalLiberado)}
+                            mask="R$ ••••••••"
+                          />
                         </div>
                       )}
 
@@ -7382,7 +7405,11 @@ export default function App() {
                           Juros Projetados / Ciclo
                         </span>
                         <span className={cn("font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
-                          {privacyMode ? "R$ •••••" : formatCurrency(portfolioInsights.projectedMonthlyInterest)}
+                          <PrivacyValue
+                            hidden={privacyMode}
+                            value={formatCurrency(portfolioInsights.projectedMonthlyInterest)}
+                            mask="R$ •••••"
+                          />
                         </span>
                       </div>
                       <div className="text-right shrink-0">
@@ -7400,7 +7427,13 @@ export default function App() {
                   <div className="lg:col-span-6 xl:col-span-5 grid grid-cols-2 grid-rows-2 gap-3.5 sm:gap-4 h-full">
                     <StatCard 
                       title="Capital Recebido" 
-                      value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.capitalRecebido)} 
+                      value={
+                        <PrivacyValue
+                          hidden={privacyMode}
+                          value={formatCurrency(stats.capitalRecebido)}
+                          mask="R$ ••••••••"
+                        />
+                      }
                       icon={<Wallet className="w-5 h-5" />}
                       color="success"
                       trend="Liquidado"
@@ -7419,7 +7452,13 @@ export default function App() {
                     />
                     <StatCard 
                       title="Juros Realizados" 
-                      value={privacyMode ? "R$ ••••••••" : formatCurrency(stats.jurosRealizados)} 
+                      value={
+                        <PrivacyValue
+                          hidden={privacyMode}
+                          value={formatCurrency(stats.jurosRealizados)}
+                          mask="R$ ••••••••"
+                        />
+                      }
                       icon={<TrendingUp className="w-5 h-5" />}
                       color="primary"
                       trend="Lucro"
@@ -7438,7 +7477,13 @@ export default function App() {
                     />
                     <StatCard 
                       title="Atrasados" 
-                      value={privacyMode ? "••" : stats.atrasadosCount.toString()} 
+                      value={
+                        <PrivacyValue
+                          hidden={privacyMode}
+                          value={stats.atrasadosCount.toString()}
+                          mask="••"
+                        />
+                      }
                       icon={<AlertCircle className="w-5 h-5" />}
                       color="danger"
                       trend="Risco"
@@ -7454,7 +7499,13 @@ export default function App() {
                     />
                     <StatCard 
                       title="Vencem Hoje" 
-                      value={privacyMode ? "••" : stats.dueTodayCount.toString()} 
+                      value={
+                        <PrivacyValue
+                          hidden={privacyMode}
+                          value={stats.dueTodayCount.toString()}
+                          mask="••"
+                        />
+                      }
                       icon={<Calendar className="w-5 h-5" />}
                       color="accent"
                       trend="Alerta"
@@ -7534,13 +7585,21 @@ export default function App() {
                               <span className="tabular-nums whitespace-nowrap">
                                 <span className={cn("mr-1", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Juros:</span>
                                 <strong className={isDark ? "text-emerald-400" : "text-emerald-600"}>
-                                  {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.interestPayments)}
+                                  <PrivacyValue
+                                    hidden={privacyMode}
+                                    value={formatCurrency(activeMonth.interestPayments)}
+                                    mask="R$ ••••"
+                                  />
                                 </strong>
                               </span>
                               <span className="tabular-nums whitespace-nowrap">
                                 <span className={cn("mr-1", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>Capital:</span>
                                 <strong className={isDark ? "text-white" : "text-slate-900"}>
-                                  {privacyMode ? "R$ ••••" : formatCurrency(activeMonth.capitalPayments)}
+                                  <PrivacyValue
+                                    hidden={privacyMode}
+                                    value={formatCurrency(activeMonth.capitalPayments)}
+                                    mask="R$ ••••"
+                                  />
                                 </strong>
                               </span>
                             </div>
@@ -7644,13 +7703,22 @@ export default function App() {
 
                       <div className="mt-2">
                         <div className={cn("text-2xl sm:text-[28px] font-bold tracking-tight tabular-nums", isDark ? "text-white" : "text-slate-900")}>
-                          {privacyMode ? "R$ •••••••" : formatCurrency(portfolioInsights.next7DaysTotal)}
+                          <PrivacyValue
+                            hidden={privacyMode}
+                            value={formatCurrency(portfolioInsights.next7DaysTotal)}
+                            mask="R$ •••••••"
+                          />
                         </div>
                         <div className={cn("flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] mt-1 tabular-nums", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>
                           <span>{portfolioInsights.next7DaysCount} {portfolioInsights.next7DaysCount === 1 ? 'contrato' : 'contratos'} a vencer</span>
                           <span aria-hidden="true">·</span>
                           <span className={isDark ? "text-emerald-400 font-semibold" : "text-emerald-600 font-semibold"}>
-                            Juros previstos: {privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.next7DaysInterest)}
+                            Juros previstos:{' '}
+                            <PrivacyValue
+                              hidden={privacyMode}
+                              value={formatCurrency(portfolioInsights.next7DaysInterest)}
+                              mask="R$ ••••"
+                            />
                           </span>
                         </div>
                       </div>
@@ -7679,10 +7747,24 @@ export default function App() {
 
                       <div className={cn("flex items-center justify-between gap-2 text-[11px] tabular-nums", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                         <span>
-                          Realizado: <strong className={isDark ? "text-white" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.currentMonthInterestRealized)}</strong>
+                          Realizado:{' '}
+                          <strong className={isDark ? "text-white" : "text-slate-800"}>
+                            <PrivacyValue
+                              hidden={privacyMode}
+                              value={formatCurrency(portfolioInsights.currentMonthInterestRealized)}
+                              mask="R$ ••••"
+                            />
+                          </strong>
                         </span>
                         <span>
-                          Alvo: <strong className={isDark ? "text-white" : "text-slate-800"}>{privacyMode ? "R$ ••••" : formatCurrency(portfolioInsights.interestTarget)}</strong>
+                          Alvo:{' '}
+                          <strong className={isDark ? "text-white" : "text-slate-800"}>
+                            <PrivacyValue
+                              hidden={privacyMode}
+                              value={formatCurrency(portfolioInsights.interestTarget)}
+                              mask="R$ ••••"
+                            />
+                          </strong>
                         </span>
                       </div>
                     </div>
@@ -7730,7 +7812,14 @@ export default function App() {
                           {loading ? (
                             <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                           ) : (
-                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>{privacyMode ? "••" : stats.totalClients}</span>
+                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>
+                              <PrivacyValue
+                                hidden={privacyMode}
+                                value={stats.totalClients}
+                                mask="••"
+                                align="right"
+                              />
+                            </span>
                           )}
                         </div>
                         <div className={cn("w-full flex justify-between items-center gap-3 pb-2.5 border-b", isDark ? "border-[#27272A]" : "border-slate-100")}>
@@ -7741,7 +7830,14 @@ export default function App() {
                           {loading ? (
                             <div className="h-6 sm:h-7 w-12 bg-slate-500/15 rounded animate-pulse shrink-0" />
                           ) : (
-                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>{privacyMode ? "••" : portfolioInsights.totalActive}</span>
+                            <span className={cn("text-xl sm:text-2xl font-bold tracking-tight tabular-nums shrink-0 text-right", isDark ? "text-white" : "text-slate-900")}>
+                              <PrivacyValue
+                                hidden={privacyMode}
+                                value={portfolioInsights.totalActive}
+                                mask="••"
+                                align="right"
+                              />
+                            </span>
                           )}
                         </div>
                         <div className="w-full flex justify-between items-center gap-3 pt-0.5 pb-1">
@@ -7763,7 +7859,9 @@ export default function App() {
                       <div className={cn("pt-3 border-t space-y-2", isDark ? "border-[#27272A]" : "border-slate-100")}>
                         <div className={cn("flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                           <span>Saúde da Carteira</span>
-                          <span className="tabular-nums">{privacyMode ? "••" : portfolioInsights.totalActive} ativos</span>
+                          <span className="tabular-nums">
+                            <PrivacyValue hidden={privacyMode} value={portfolioInsights.totalActive} mask="••" align="right" /> ativos
+                          </span>
                         </div>
                         {(() => {
                           const tot = Math.max(1, portfolioInsights.totalActive);
@@ -7786,15 +7884,15 @@ export default function App() {
                               <div className={cn("flex items-center justify-between gap-2 text-[10px] tabular-nums", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
                                 <span className="inline-flex items-center gap-1">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                                  Em dia: <strong className={isDark ? "text-white" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.onTimeCount}</strong>
+                                  Em dia: <strong className={isDark ? "text-white" : "text-slate-700"}><PrivacyValue hidden={privacyMode} value={portfolioInsights.onTimeCount} mask="•" /></strong>
                                 </span>
                                 <span className="inline-flex items-center gap-1">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />
-                                  Hoje: <strong className={isDark ? "text-white" : "text-slate-700"}>{privacyMode ? '•' : portfolioInsights.dueTodayCount}</strong>
+                                  Hoje: <strong className={isDark ? "text-white" : "text-slate-700"}><PrivacyValue hidden={privacyMode} value={portfolioInsights.dueTodayCount} mask="•" /></strong>
                                 </span>
                                 <span className="inline-flex items-center gap-1">
                                   <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
-                                  Atraso: <strong className="text-red-400">{privacyMode ? '•' : portfolioInsights.overdueCount}</strong>
+                                  Atraso: <strong className="text-red-400"><PrivacyValue hidden={privacyMode} value={portfolioInsights.overdueCount} mask="•" /></strong>
                                 </span>
                               </div>
                             </>
@@ -14221,7 +14319,47 @@ export default function App() {
 
 // --- Sub-components ---
 
-function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, compact, className, loading }: { title: string, value: string, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, compact?: boolean, className?: string, loading?: boolean }) {
+function PrivacyValue({
+  hidden,
+  value,
+  mask,
+  align = 'left',
+}: {
+  hidden: boolean;
+  value: React.ReactNode;
+  mask: string;
+  align?: 'left' | 'right';
+}) {
+  return (
+    <span
+      className={cn(
+        "nexus-privacy-stack",
+        align === 'right' ? "justify-items-end text-right" : "justify-items-start text-left"
+      )}
+    >
+      <span
+        aria-hidden={hidden}
+        className={cn(
+          "nexus-privacy-layer",
+          hidden ? "nexus-privacy-layer-hidden" : "nexus-privacy-layer-visible"
+        )}
+      >
+        {value}
+      </span>
+      <span
+        aria-hidden={!hidden}
+        className={cn(
+          "nexus-privacy-layer",
+          hidden ? "nexus-privacy-layer-visible" : "nexus-privacy-layer-hidden"
+        )}
+      >
+        {mask}
+      </span>
+    </span>
+  );
+}
+
+function StatCard({ title, value, icon, color, trend, onClick, isDark, isMini, compact, className, loading }: { title: string, value: React.ReactNode, icon: React.ReactNode, color: 'primary' | 'secondary' | 'accent' | 'danger' | 'success', trend?: string, onClick?: () => void, isDark: boolean, isMini?: boolean, compact?: boolean, className?: string, loading?: boolean }) {
   const iconColors = {
     primary: isDark ? 'text-white bg-white/[0.04] border-[#3F3F46]' : 'text-slate-900 bg-slate-100 border-slate-200',
     secondary: isDark ? 'text-white bg-white/[0.04] border-[#3F3F46]' : 'text-black bg-slate-100 border-slate-200',

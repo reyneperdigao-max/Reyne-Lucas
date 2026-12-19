@@ -142,18 +142,31 @@
 
   .nexus-metallic-ring {
     background: conic-gradient(
-      from 215deg at 50% 50%,
+      from 210deg at 50% 50%,
       #FFFFFF 0deg,
-      #F8FAFC 42deg,
-      #D4D4D8 90deg,
-      #A1A1AA 118deg,
-      #E4E4E7 148deg,
-      #FFFFFF 192deg,
-      #F4F4F5 236deg,
-      #B4B8C0 278deg,
-      #E2E8F0 318deg,
+      #F8FAFC 52deg,
+      #CBD5E1 96deg,
+      #E2E8F0 132deg,
+      #FFFFFF 178deg,
+      #F8FAFC 232deg,
+      #94A3B8 272deg,
+      #E2E8F0 314deg,
       #FFFFFF 360deg
     );
+  }
+
+  .nexus-header-action-btn {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.06) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    backdrop-filter: blur(16px) saturate(145%);
+    box-shadow:
+      0 6px 18px -6px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
 
   .nexus-pill-nav-border {
@@ -190,6 +203,41 @@
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.3),
       inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  }
+
+  .nexus-privacy-stack {
+    display: inline-grid;
+    align-items: center;
+    vertical-align: baseline;
+  }
+
+  .nexus-privacy-layer {
+    grid-area: 1 / 1;
+    transition:
+      opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      filter 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, filter, transform;
+  }
+
+  .nexus-privacy-layer-visible {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+
+  .nexus-privacy-layer-hidden {
+    opacity: 0;
+    filter: blur(5px);
+    transform: scale(0.985);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nexus-privacy-layer {
+      transition-duration: 0.01ms;
+    }
   }
 }
 
