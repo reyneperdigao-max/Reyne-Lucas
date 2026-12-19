@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import {
   User,
   MapPin,
@@ -19,7 +19,13 @@ import {
   Lock,
   Calculator,
   Info,
-  Mail
+  Mail,
+  Camera,
+  Upload,
+  IdCard,
+  RotateCcw,
+  ScanFace,
+  Trash2
 } from 'lucide-react';
 import { db } from '../firebase';
 import { cn } from '../lib/utils';
@@ -37,7 +43,18 @@ import {
   formatStructuredAddress
 } from '../utils/brFormatters';
 import { AddressFieldsInput } from './AddressFieldsInput';
-import { RegistrationLink } from '../types/registration';
+import { LivenessCheck } from './LivenessCheck';
+import {
+  LivenessEvidence,
+  RegistrationLink,
+  RegistrationLinkProgress,
+  RegistrationProgressStep
+} from '../types/registration';
+import {
+  compressDocumentImage,
+  formatBytesCompact,
+  validateImageFile
+} from '../utils/imageCompression';
 
 interface PublicRegistrationPageProps {
   linkId: string;
@@ -62,7 +79,7 @@ const POPULAR_BANKS = [
 
 export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ linkId }) => {
   const [linkData, setLinkData] = useState<RegistrationLink | null>(null);
-  const [linkStatus, setLinkStatus] = useState<'loading' | 'valid' | 'invalid'>('loading');
+  const [linkStatus, setLinkStatus] = useState<'loading' | 'valid' | 'invalid' | 'already_submitted'>('loading');
 
   // Form states
   const [fullName, setFullName] = useState('');
@@ -90,6 +107,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   const [confirmTerms, setConfirmTerms] = useState(false);
   const [notes, setNotes] = useState('');
 
+  // Identity verification states (mandatory)
+  const [idDocumentType, setIdDocumentType] = useState<'RG' | 'CNH'>('RG');
+  const [idDocumentFront, setIdDocumentFront] = useState<string | null>(null);
+  const [idDocumentFileName, setIdDocumentFileName] = useState<string>('');
+  const [idDocumentApproxBytes, setIdDocumentApproxBytes] = useState<number>(0);
+  const [idDocumentUploadedAt, setIdDocumentUploadedAt] = useState<string | null>(null);
+  const [isProcessingDoc, setIsProcessingDoc] = useState(false);
+  const [docErrorMsg, setDocErrorMsg] = useState<string | null>(null);
+  const [livenessEvidence, setLivenessEvidence] = useState<LivenessEvidence | null>(null);
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedProtocol, setSubmittedProtocol] = useState<string | null>(null);
@@ -97,9 +124,17 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     name: string;
     amount: number;
     receiving: string;
+    documentType: 'RG' | 'CNH';
   } | null>(null);
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
+  const docFileInputRef = useRef<HTMLInputElement>(null);
+  const docCameraInputRef = useRef<HTMLInputElement>(null);
+  const docSectionRef = useRef<HTMLDivElement>(null);
+  const livenessSectionRef = useRef<HTMLDivElement>(null);
+  const accessedAtRef = useRef<string | null>(null);
+  const lastSyncedProgressKeyRef = useRef<string>('');
+  const hasSubmittedRef = useRef(false);
 
   useEffect(() => {
     const fetchLink = async () => {
@@ -114,12 +149,42 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           return;
         }
         const data = { id: snap.id, ...snap.data() } as RegistrationLink;
+        if (data.progress?.submittedAt) {
+          setLinkData(data);
+          setLinkStatus('already_submitted');
+          return;
+        }
         if (!data.active) {
           setLinkStatus('invalid');
           return;
         }
         setLinkData(data);
         setLinkStatus('valid');
+
+        // Record initial access milestone on this exclusive link
+        const firstAccessAt = data.progress?.accessedAt || new Date().toISOString();
+        accessedAtRef.current = firstAccessAt;
+        if (!data.progress?.accessedAt) {
+          const initialProgress: RegistrationLinkProgress = {
+            currentStep: 'accessed',
+            accessedAt: firstAccessAt,
+            basicDataDone: Boolean(data.progress?.basicDataDone),
+            pixDone: Boolean(data.progress?.pixDone),
+            documentDone: Boolean(data.progress?.documentDone),
+            livenessDone: Boolean(data.progress?.livenessDone),
+            updatedAt: new Date().toISOString()
+          };
+          lastSyncedProgressKeyRef.current = JSON.stringify({
+            currentStep: initialProgress.currentStep,
+            basicDataDone: initialProgress.basicDataDone,
+            pixDone: initialProgress.pixDone,
+            documentDone: initialProgress.documentDone,
+            livenessDone: initialProgress.livenessDone
+          });
+          updateDoc(doc(db, 'registration_links', data.linkId), {
+            progress: initialProgress
+          }).catch(() => {});
+        }
       } catch (err) {
         console.error('Erro ao validar link de cadastro:', err);
         setLinkStatus('invalid');
@@ -127,6 +192,94 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     };
     fetchLink();
   }, [linkId]);
+
+  // Live milestone sync (strictly non-PII booleans & step status)
+  const liveBasicDataDone = useMemo(() => {
+    const cleanName = fullName.trim();
+    const phoneDigits = phone.replace(/\D/g, '');
+    return (
+      cleanName.length >= 5 &&
+      cleanName.includes(' ') &&
+      isValidCPF(cpf) &&
+      phoneDigits.length >= 10
+    );
+  }, [fullName, cpf, phone]);
+
+  const livePixDone = useMemo(() => {
+    if (receivingType === 'PIX') {
+      return pixKey.trim().length >= 3;
+    }
+    return (
+      bankName.trim().length >= 2 &&
+      bankAgency.trim().length >= 2 &&
+      bankAccount.trim().length >= 3
+    );
+  }, [receivingType, pixKey, bankName, bankAgency, bankAccount]);
+
+  const liveDocumentDone = Boolean(idDocumentFront && idDocumentUploadedAt);
+  const liveLivenessDone = Boolean(livenessEvidence && livenessEvidence.status === 'verified');
+  const liveClientLabel = useMemo(() => {
+    const trimmed = fullName.trim().replace(/\s+/g, ' ');
+    if (trimmed.length < 3) return '';
+    return trimmed.slice(0, 40);
+  }, [fullName]);
+
+  useEffect(() => {
+    if (linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) return;
+
+    let currentStep: RegistrationProgressStep = 'accessed';
+    if (liveLivenessDone) {
+      currentStep = 'liveness';
+    } else if (liveDocumentDone) {
+      currentStep = 'liveness';
+    } else if (liveBasicDataDone && livePixDone) {
+      currentStep = 'document';
+    } else if (liveBasicDataDone || livePixDone || liveClientLabel) {
+      currentStep = 'basic_data';
+    }
+
+    const syncKey = JSON.stringify({
+      currentStep,
+      basicDataDone: liveBasicDataDone,
+      pixDone: livePixDone,
+      documentDone: liveDocumentDone,
+      livenessDone: liveLivenessDone,
+      clientLabel: liveClientLabel
+    });
+
+    if (syncKey === lastSyncedProgressKeyRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      if (hasSubmittedRef.current) return;
+      lastSyncedProgressKeyRef.current = syncKey;
+      const nowIso = new Date().toISOString();
+      const progressPayload: RegistrationLinkProgress = {
+        currentStep,
+        accessedAt: accessedAtRef.current || nowIso,
+        basicDataDone: liveBasicDataDone,
+        pixDone: livePixDone,
+        documentDone: liveDocumentDone,
+        livenessDone: liveLivenessDone,
+        updatedAt: nowIso
+      };
+      if (liveClientLabel) {
+        progressPayload.clientLabel = liveClientLabel;
+      }
+      updateDoc(doc(db, 'registration_links', linkData.linkId), {
+        progress: progressPayload
+      }).catch(() => {});
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    linkStatus,
+    linkData,
+    liveBasicDataDone,
+    livePixDone,
+    liveDocumentDone,
+    liveLivenessDone,
+    liveClientLabel
+  ]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -170,6 +323,47 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     () => Math.round((simulatedAmount + simulatedInterest) * 100) / 100,
     [simulatedAmount, simulatedInterest]
   );
+
+  const handleDocumentFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset input so selecting the same file again still triggers onChange
+    e.target.value = '';
+    if (!file) return;
+
+    setDocErrorMsg(null);
+    setErrorMsg(null);
+
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setDocErrorMsg(validationError);
+      return;
+    }
+
+    setIsProcessingDoc(true);
+    try {
+      const compressed = await compressDocumentImage(file, 1024, 280000);
+      setIdDocumentFront(compressed.dataUrl);
+      setIdDocumentFileName(compressed.fileName);
+      setIdDocumentApproxBytes(compressed.approxBytes);
+      setIdDocumentUploadedAt(new Date().toISOString());
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível processar a imagem do documento. Tente novamente.';
+      setDocErrorMsg(msg);
+    } finally {
+      setIsProcessingDoc(false);
+    }
+  };
+
+  const handleClearDocument = () => {
+    setIdDocumentFront(null);
+    setIdDocumentFileName('');
+    setIdDocumentApproxBytes(0);
+    setIdDocumentUploadedAt(null);
+    setDocErrorMsg(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -264,6 +458,19 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       return;
     }
 
+    if (!idDocumentFront || !idDocumentUploadedAt) {
+      setDocErrorMsg('Anexe ou fotografe a frente do seu RG ou CNH para continuar.');
+      setErrorMsg('Envie a foto da frente do seu documento de identidade (RG ou CNH) antes de finalizar.');
+      docSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    if (!livenessEvidence || livenessEvidence.status !== 'verified') {
+      setErrorMsg('Conclua a prova de vida com a câmera (movimento do rosto para os lados) antes de finalizar.');
+      livenessSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     if (!confirmTerms) {
       setErrorMsg('Marque a caixa no final do formulário confirmando que concorda com os juros de 10% ao mês e demais condições.');
       return;
@@ -286,7 +493,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         accountHolder: holder,
         receivingDetails: receivingDetails.slice(0, 500),
         status: 'pending',
-        submittedAt: new Date().toISOString()
+        submittedAt: new Date().toISOString(),
+        idDocumentType,
+        idDocumentFront,
+        idDocumentFileName: (idDocumentFileName || `${idDocumentType.toLowerCase()}_frente.jpg`).slice(0, 150),
+        idDocumentUploadedAt,
+        livenessStatus: livenessEvidence.status,
+        livenessCompletedAt: livenessEvidence.completedAt,
+        livenessMethod: livenessEvidence.method,
+        livenessSteps: livenessEvidence.steps,
+        livenessFrontSnapshot: livenessEvidence.frontSnapshot,
+        livenessLeftSnapshot: livenessEvidence.leftSnapshot,
+        livenessRightSnapshot: livenessEvidence.rightSnapshot
       };
 
       if (email.trim()) {
@@ -307,12 +525,30 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         payload.notes = notes.trim().slice(0, 500);
       }
 
+      const submittedAtIso = payload.submittedAt as string;
       await setDoc(doc(db, 'client_registrations', regId), payload);
+      hasSubmittedRef.current = true;
+
+      // Mark this exclusive link as completed in real time
+      updateDoc(doc(db, 'registration_links', linkData.linkId), {
+        progress: {
+          currentStep: 'submitted',
+          accessedAt: accessedAtRef.current || submittedAtIso,
+          basicDataDone: true,
+          pixDone: true,
+          documentDone: true,
+          livenessDone: true,
+          submittedAt: submittedAtIso,
+          updatedAt: submittedAtIso,
+          clientLabel: cleanName.slice(0, 40)
+        }
+      }).catch(() => {});
 
       setSubmittedSummary({
         name: cleanName,
         amount: requestedAmount,
-        receiving: receivingDetails
+        receiving: receivingDetails,
+        documentType: idDocumentType
       });
       setSubmittedProtocol(regId.toUpperCase().slice(0, 16));
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -332,6 +568,29 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         <p className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">
           Carregando Formulário Seguro
         </p>
+      </div>
+    );
+  }
+
+  if (linkStatus === 'already_submitted') {
+    return (
+      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-[#101218] border border-white/20 rounded-[32px] p-8 sm:p-10 text-center space-y-6 shadow-2xl">
+          <div className="flex justify-center">
+            <NexusLogo className="w-16 h-16" />
+          </div>
+          <div className="w-14 h-14 mx-auto rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white">
+            <CheckCircle2 className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-black uppercase tracking-tight text-white">
+              Cadastro Já Concluído
+            </h1>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Este link exclusivo já foi utilizado e seu cadastro foi enviado para análise. Caso precise de um novo link, solicite ao seu consultor.
+            </p>
+          </div>
+        </div>
       </div>
     );
   }
@@ -409,6 +668,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 <p className="text-xs font-semibold text-slate-200 break-words">
                   {submittedSummary.receiving}
                 </p>
+              </div>
+              <div className="pt-3 border-t border-white/5 grid grid-cols-2 gap-2.5">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-400">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Frente {submittedSummary.documentType}</span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-400">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Prova de vida</span>
+                </div>
               </div>
             </div>
 
@@ -1117,6 +1386,207 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </div>
           </div>
 
+          {/* Section 5: Documento de Identidade (Frente RG/CNH) */}
+          <div ref={docSectionRef} className="space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center shrink-0">
+                  <IdCard className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+                    5. Documento de Identidade (Frente) *
+                  </h2>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Envie uma foto nítida da frente do seu RG ou CNH
+                  </p>
+                </div>
+              </div>
+              {idDocumentFront && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-400 shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Anexado
+                </span>
+              )}
+            </div>
+
+            {/* Document type selector */}
+            <div className="grid grid-cols-2 gap-3 p-1 bg-white/[0.03] rounded-2xl border border-white/10">
+              {(['RG', 'CNH'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setIdDocumentType(type)}
+                  className={cn(
+                    'py-2.5 px-4 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2',
+                    idDocumentType === type
+                      ? 'bg-[#F5F5F7] text-black shadow-lg'
+                      : 'text-slate-400 hover:text-white'
+                  )}
+                >
+                  <IdCard className="w-3.5 h-3.5" />
+                  {type === 'RG' ? 'RG (Identidade)' : 'CNH (Motorista)'}
+                </button>
+              ))}
+            </div>
+
+            {/* Hidden inputs for gallery upload and mobile camera */}
+            <input
+              ref={docFileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleDocumentFileChange}
+              className="hidden"
+            />
+            <input
+              ref={docCameraInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              onChange={handleDocumentFileChange}
+              className="hidden"
+            />
+
+            {docErrorMsg && (
+              <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-bold flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{docErrorMsg}</span>
+              </div>
+            )}
+
+            {isProcessingDoc ? (
+              <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-8 flex flex-col items-center justify-center gap-3 text-center">
+                <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                <p className="text-xs font-semibold text-slate-300">
+                  Otimizando e validando imagem do documento...
+                </p>
+              </div>
+            ) : idDocumentFront ? (
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.05] p-4 space-y-3.5">
+                <div className="relative rounded-xl overflow-hidden border border-white/15 bg-black/70 aspect-[16/10]">
+                  <img
+                    src={idDocumentFront}
+                    alt={`Frente do ${idDocumentType}`}
+                    className="w-full h-full object-contain bg-[#090B10]"
+                  />
+                  <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/80 border border-white/25 text-[10px] font-black uppercase tracking-wider text-white">
+                    Frente · {idDocumentType}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-white truncate">
+                      {idDocumentFileName || `${idDocumentType}_frente.jpg`}
+                    </p>
+                    <p className="text-[11px] text-emerald-400 font-medium">
+                      Imagem validada · {formatBytesCompact(idDocumentApproxBytes)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => docCameraInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-[11px] font-bold text-white transition-all flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Refazer foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => docFileInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-[11px] font-bold text-slate-200 transition-all flex items-center gap-1.5"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Trocar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearDocument}
+                      aria-label="Remover foto do documento"
+                      className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 transition-all"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-white/25 bg-white/[0.02] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col items-center text-center space-y-2">
+                  <div className="w-12 h-12 rounded-2xl bg-white/[0.07] border border-white/20 flex items-center justify-center text-slate-100">
+                    <IdCard className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs sm:text-sm font-bold text-white">
+                      Envie a frente do seu {idDocumentType}
+                    </p>
+                    <p className="text-[11px] text-slate-400 leading-relaxed max-w-sm">
+                      Retire o documento do plástico, evite reflexos e certifique-se de que foto, nome e CPF estejam legíveis.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => docCameraInputRef.current?.click()}
+                    className="py-3 px-4 rounded-xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black hover:brightness-105 active:scale-[0.99] text-xs font-black uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-2"
+                  >
+                    <Camera className="w-4 h-4" />
+                    Fotografar Frente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => docFileInputRef.current?.click()}
+                    className="py-3 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/20 text-white active:scale-[0.99] text-xs font-black uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-2"
+                  >
+                    <Upload className="w-4 h-4" />
+                    Escolher Arquivo
+                  </button>
+                </div>
+
+                <p className="text-center text-[10px] text-slate-500 font-medium">
+                  Formatos aceitos: JPG, PNG ou WEBP · Tamanho máximo: 10 MB
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Section 6: Prova de Vida */}
+          <div ref={livenessSectionRef} className="space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center shrink-0">
+                  <ScanFace className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+                    6. Prova de Vida (Verificação Facial) *
+                  </h2>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Confirmação rápida movendo o rosto para os lados
+                  </p>
+                </div>
+              </div>
+              {livenessEvidence && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-400 shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Validado
+                </span>
+              )}
+            </div>
+
+            <LivenessCheck
+              evidence={livenessEvidence}
+              onComplete={(result) => {
+                setLivenessEvidence(result);
+                setErrorMsg(null);
+              }}
+              onReset={() => setLivenessEvidence(null)}
+            />
+          </div>
+
           {/* Final Terms & Simulation Agreement */}
           <label className="flex items-start gap-3 p-4 rounded-2xl bg-white/[0.05] border border-white/30 hover:border-white/55 cursor-pointer transition-all">
             <input
@@ -1131,9 +1601,28 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </span>
           </label>
 
+          {/* Compact Verification Status Checklist */}
+          {(!idDocumentFront || !livenessEvidence) && (
+            <div className="rounded-2xl bg-white/[0.03] border border-white/15 px-4 py-3 space-y-1.5">
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
+                Etapas obrigatórias para liberar o envio:
+              </p>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] font-semibold">
+                <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-emerald-400' : 'text-slate-300')}>
+                  {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400" />}
+                  Foto frente ({idDocumentType})
+                </span>
+                <span className={cn('flex items-center gap-1.5', livenessEvidence ? 'text-emerald-400' : 'text-slate-300')}>
+                  {livenessEvidence ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400" />}
+                  Prova de vida facial
+                </span>
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isProcessingDoc}
             className="w-full py-4 sm:py-5 rounded-2xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black text-xs sm:text-sm uppercase tracking-[0.2em] shadow-[0_10px_35px_rgba(255,255,255,0.22)] hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-3 disabled:opacity-60"
           >
             {isSubmitting ? (

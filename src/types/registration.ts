@@ -1,3 +1,23 @@
+export type RegistrationProgressStep =
+  | 'waiting'
+  | 'accessed'
+  | 'basic_data'
+  | 'document'
+  | 'liveness'
+  | 'submitted';
+
+export interface RegistrationLinkProgress {
+  currentStep?: RegistrationProgressStep;
+  accessedAt?: string;
+  basicDataDone?: boolean;
+  pixDone?: boolean;
+  documentDone?: boolean;
+  livenessDone?: boolean;
+  submittedAt?: string;
+  updatedAt?: string;
+  clientLabel?: string;
+}
+
 export interface RegistrationLink {
   id: string;
   linkId: string;
@@ -5,6 +25,17 @@ export interface RegistrationLink {
   lenderName: string;
   active: boolean;
   createdAt: string;
+  progress?: RegistrationLinkProgress;
+}
+
+export interface LivenessEvidence {
+  status: 'verified';
+  completedAt: string;
+  method: 'face_detector_guided' | 'motion_guided';
+  steps: ('center' | 'left' | 'right')[];
+  frontSnapshot: string;
+  leftSnapshot: string;
+  rightSnapshot: string;
 }
 
 export interface ClientRegistration {
@@ -33,4 +64,37 @@ export interface ClientRegistration {
   approvedAt?: string;
   approvedAmount?: number;
   loanId?: string;
+  // Identity verification fields (mandatory for new online submissions)
+  idDocumentType?: 'RG' | 'CNH';
+  idDocumentFront?: string;
+  idDocumentFileName?: string;
+  idDocumentUploadedAt?: string;
+  livenessStatus?: 'verified';
+  livenessCompletedAt?: string;
+  livenessMethod?: 'face_detector_guided' | 'motion_guided';
+  livenessSteps?: string[];
+  livenessFrontSnapshot?: string;
+  livenessLeftSnapshot?: string;
+  livenessRightSnapshot?: string;
+}
+
+export interface IdentityVerificationRecord {
+  id: string;
+  uid: string;
+  registrationId?: string;
+  loanId?: string;
+  clientName: string;
+  clientCpf?: string;
+  idDocumentType?: 'RG' | 'CNH';
+  idDocumentFront?: string;
+  idDocumentFileName?: string;
+  idDocumentUploadedAt?: string;
+  livenessStatus?: 'verified';
+  livenessCompletedAt?: string;
+  livenessMethod?: 'face_detector_guided' | 'motion_guided';
+  livenessSteps?: string[];
+  livenessFrontSnapshot?: string;
+  livenessLeftSnapshot?: string;
+  livenessRightSnapshot?: string;
+  savedAt?: string;
 }

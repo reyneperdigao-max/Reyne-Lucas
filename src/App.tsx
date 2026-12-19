@@ -87,6 +87,7 @@ import { NexusLogo } from './components/NexusLogo';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 import { PublicRegistrationPage } from './components/PublicRegistrationPage';
 import { OnlineRegistrationTab } from './components/OnlineRegistrationTab';
+import { IdentityEvidenceModal } from './components/IdentityEvidenceModal';
 import { AddressFieldsInput } from './components/AddressFieldsInput';
 import { ClientPortal } from './components/ClientPortal';
 import {
@@ -97,7 +98,7 @@ import {
   formatCPF,
   generatePixPayload
 } from './utils/brFormatters';
-import { RegistrationLink, ClientRegistration } from './types/registration';
+import { RegistrationLink, ClientRegistration, IdentityVerificationRecord } from './types/registration';
 import { UndoActionType, UndoEntry, UndoLoanSnapshot, UndoActionSnapshot, UndoPayload } from './types/undo';
 // @ts-expect-error - image import from assets without type declaration file
 import luxuryBg from './assets/images/luxury_login_background_1782841009798.jpg';
@@ -267,6 +268,7 @@ interface Loan {
   clientMonthlyIncome?: number;
   clientReceivingDetails?: string;
   registrationId?: string;
+  verificationId?: string;
   originalClientName?: string;
   transferredFromName?: string;
   transferredFromPhone?: string;
@@ -804,7 +806,6 @@ export default function App() {
   const [registrationLinks, setRegistrationLinks] = useState<RegistrationLink[]>([]);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [clientRegistrations, setClientRegistrations] = useState<ClientRegistration[]>([]);
-  const hasTriedAutoLinkRef = useRef(false);
   const activeRegistrationLink = useMemo(() => {
     return registrationLinks.find(l => l.active) || registrationLinks[0] || null;
   }, [registrationLinks]);
@@ -891,6 +892,9 @@ export default function App() {
     score: number
   } | null>(null);
   const [expandedDetailLoanId, setExpandedDetailLoanId] = useState<string | null>(null);
+  const [clientEvidenceRecord, setClientEvidenceRecord] = useState<IdentityVerificationRecord | null>(null);
+  const [isLoadingClientEvidence, setIsLoadingClientEvidence] = useState(false);
+  const [clientEvidenceError, setClientEvidenceError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isAdding) {
@@ -2892,46 +2896,36 @@ export default function App() {
     };
   }, [user, isAuthReady, userProfile?.role]);
 
-  const handleGenerateRegistrationLink = async () => {
-    if (!user) return;
+  const handleGenerateRegistrationLink = async (): Promise<string | null> => {
+    if (!user) return null;
     setIsGeneratingLink(true);
     try {
-      const activeOldLinks = registrationLinks.filter(l => l.active);
-      await Promise.all(
-        activeOldLinks.map(l =>
-          updateDoc(doc(db, 'registration_links', l.id), { active: false })
-        )
-      );
-
       const linkId = `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
       await setDoc(doc(db, 'registration_links', linkId), {
         linkId,
         uid: user.uid,
         lenderName: resolvedLenderName,
         active: true,
-        createdAt: new Date().toISOString()
+        createdAt: nowIso,
+        progress: {
+          currentStep: 'waiting',
+          basicDataDone: false,
+          pixDone: false,
+          documentDone: false,
+          livenessDone: false,
+          updatedAt: nowIso
+        }
       });
-      setAddSuccess('Novo link de cadastro online gerado com sucesso!');
+      setAddSuccess('Link exclusivo gerado!');
+      return linkId;
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'registration_links');
+      return null;
     } finally {
       setIsGeneratingLink(false);
     }
   };
-
-  useEffect(() => {
-    if (
-      activeTab === 'Cadastro Online' &&
-      user &&
-      isAuthReady &&
-      registrationLinks.length === 0 &&
-      !isGeneratingLink &&
-      !hasTriedAutoLinkRef.current
-    ) {
-      hasTriedAutoLinkRef.current = true;
-      handleGenerateRegistrationLink().catch(() => {});
-    }
-  }, [activeTab, user, isAuthReady, registrationLinks.length, isGeneratingLink]);
 
   useEffect(() => {
     if (
@@ -2957,6 +2951,16 @@ export default function App() {
       setAddSuccess(!link.active ? 'Link de cadastro ativado!' : 'Link de cadastro pausado.');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `registration_links/${link.id}`);
+    }
+  };
+
+  const handleDeleteRegistrationLink = async (link: RegistrationLink) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'registration_links', link.id));
+      setAddSuccess('Link removido.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `registration_links/${link.id}`);
     }
   };
 
@@ -3494,6 +3498,20 @@ export default function App() {
       const totalBrutoRounded = Math.round(capitalRounded * (1 + interestRateDec) * 100) / 100;
       const normalizedEmail = reg.email ? reg.email.trim().toLowerCase() : '';
 
+      const isValidJpegStr = (val?: string, maxLen = 320000) =>
+        typeof val === 'string' && val.startsWith('data:image/jpeg;base64,') && val.length >= 100 && val.length <= maxLen;
+
+      const hasVerificationEvidence = Boolean(
+        isValidJpegStr(reg.idDocumentFront, 320000) ||
+        reg.livenessStatus === 'verified' ||
+        isValidJpegStr(reg.livenessFrontSnapshot, 90000) ||
+        isValidJpegStr(reg.livenessLeftSnapshot, 90000) ||
+        isValidJpegStr(reg.livenessRightSnapshot, 90000)
+      );
+
+      const loanRef = doc(collection(db, 'loans'));
+      const savedAtIso = new Date().toISOString();
+
       const newLoanPayload: Record<string, unknown> = {
         clientName: reg.fullName.trim().slice(0, 120),
         clientPhone: reg.phone.trim().slice(0, 50),
@@ -3504,6 +3522,7 @@ export default function App() {
         clientMonthlyIncome: reg.monthlyIncome,
         clientReceivingDetails: reg.receivingDetails.trim().slice(0, 500),
         registrationId: reg.id,
+        ...(hasVerificationEvidence ? { verificationId: reg.id } : {}),
         date: approval.date,
         dueDate: approval.dueDate,
         capital: capitalRounded,
@@ -3516,14 +3535,48 @@ export default function App() {
         jurosPagos: 0
       };
 
-      const loanRef = await addDoc(collection(db, 'loans'), newLoanPayload);
+      const batch = writeBatch(db);
 
-      await updateDoc(doc(db, 'client_registrations', reg.id), {
+      if (hasVerificationEvidence) {
+        const trimmedCpf = (reg.cpf || '').trim().slice(0, 20);
+        const trimmedFileName = (reg.idDocumentFileName || '').trim().slice(0, 150);
+        const allowedSteps = ['center', 'left', 'right'];
+        const sanitizedSteps = Array.isArray(reg.livenessSteps)
+          ? reg.livenessSteps.filter((s): s is string => typeof s === 'string' && allowedSteps.includes(s)).slice(0, 5)
+          : [];
+
+        const verificationPayload: Record<string, unknown> = {
+          uid: user.uid,
+          registrationId: reg.id,
+          loanId: loanRef.id,
+          clientName: reg.fullName.trim().slice(0, 120),
+          ...(trimmedCpf ? { clientCpf: trimmedCpf } : {}),
+          ...(reg.idDocumentType === 'RG' || reg.idDocumentType === 'CNH' ? { idDocumentType: reg.idDocumentType } : {}),
+          ...(isValidJpegStr(reg.idDocumentFront, 320000) ? { idDocumentFront: reg.idDocumentFront } : {}),
+          ...(trimmedFileName ? { idDocumentFileName: trimmedFileName } : {}),
+          ...(reg.idDocumentUploadedAt ? { idDocumentUploadedAt: reg.idDocumentUploadedAt.slice(0, 50) } : {}),
+          ...(reg.livenessStatus === 'verified' ? { livenessStatus: 'verified' } : {}),
+          ...(reg.livenessCompletedAt ? { livenessCompletedAt: reg.livenessCompletedAt.slice(0, 50) } : {}),
+          ...(reg.livenessMethod === 'face_detector_guided' || reg.livenessMethod === 'motion_guided' ? { livenessMethod: reg.livenessMethod } : {}),
+          ...(sanitizedSteps.length > 0 ? { livenessSteps: sanitizedSteps } : {}),
+          ...(isValidJpegStr(reg.livenessFrontSnapshot, 90000) ? { livenessFrontSnapshot: reg.livenessFrontSnapshot } : {}),
+          ...(isValidJpegStr(reg.livenessLeftSnapshot, 90000) ? { livenessLeftSnapshot: reg.livenessLeftSnapshot } : {}),
+          ...(isValidJpegStr(reg.livenessRightSnapshot, 90000) ? { livenessRightSnapshot: reg.livenessRightSnapshot } : {}),
+          savedAt: savedAtIso
+        };
+
+        batch.set(doc(db, 'identity_verifications', reg.id), verificationPayload);
+      }
+
+      batch.set(loanRef, newLoanPayload);
+      batch.update(doc(db, 'client_registrations', reg.id), {
         status: 'approved',
-        approvedAt: new Date().toISOString(),
+        approvedAt: savedAtIso,
         approvedAmount: capitalRounded,
         loanId: loanRef.id
       });
+
+      await batch.commit();
 
       const isScheduled = approval.status === 'Agendado';
 
@@ -3558,6 +3611,80 @@ export default function App() {
       setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'client_registrations');
+    }
+  };
+
+  const handleOpenClientEvidence = async (
+    clientName: string,
+    clientCpf: string | undefined,
+    clientLoansList: Loan[]
+  ) => {
+    setClientEvidenceError(null);
+    setClientEvidenceRecord(null);
+    setIsLoadingClientEvidence(true);
+
+    const normalizedCpf = (clientCpf || '').replace(/\D/g, '');
+    const verificationId = clientLoansList.find(l => l.verificationId)?.verificationId;
+    const registrationId = clientLoansList.find(l => l.registrationId)?.registrationId;
+    const matchedReg = clientRegistrations.find(r =>
+      (verificationId && r.id === verificationId) ||
+      (registrationId && r.id === registrationId) ||
+      clientLoansList.some(l => r.loanId === l.id) ||
+      (normalizedCpf.length >= 11 && r.cpf.replace(/\D/g, '') === normalizedCpf)
+    );
+
+    const buildFallbackRecord = (reg: ClientRegistration): IdentityVerificationRecord => ({
+      id: reg.id,
+      uid: reg.uid,
+      registrationId: reg.id,
+      loanId: reg.loanId,
+      clientName: reg.fullName || clientName,
+      clientCpf: reg.cpf || clientCpf,
+      idDocumentType: reg.idDocumentType,
+      idDocumentFront: reg.idDocumentFront,
+      idDocumentFileName: reg.idDocumentFileName,
+      idDocumentUploadedAt: reg.idDocumentUploadedAt,
+      livenessStatus: reg.livenessStatus,
+      livenessCompletedAt: reg.livenessCompletedAt,
+      livenessMethod: reg.livenessMethod,
+      livenessSteps: reg.livenessSteps,
+      livenessFrontSnapshot: reg.livenessFrontSnapshot,
+      livenessLeftSnapshot: reg.livenessLeftSnapshot,
+      livenessRightSnapshot: reg.livenessRightSnapshot,
+      savedAt: reg.approvedAt || reg.submittedAt
+    });
+
+    try {
+      const candidateIds = Array.from(
+        new Set([verificationId, registrationId, matchedReg?.id].filter((id): id is string => Boolean(id)))
+      );
+
+      for (const id of candidateIds) {
+        try {
+          const snap = await getDoc(doc(db, 'identity_verifications', id));
+          if (snap.exists()) {
+            const data = snap.data() as Omit<IdentityVerificationRecord, 'id'>;
+            setClientEvidenceRecord({ id: snap.id, ...data });
+            return;
+          }
+        } catch {
+          // Try next candidate or fallback to in-memory registration record
+        }
+      }
+
+      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.livenessStatus === 'verified')) {
+        setClientEvidenceRecord(buildFallbackRecord(matchedReg));
+      } else {
+        setClientEvidenceError('Nenhuma evidência de verificação encontrada para este cliente.');
+      }
+    } catch {
+      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.livenessStatus === 'verified')) {
+        setClientEvidenceRecord(buildFallbackRecord(matchedReg));
+      } else {
+        setClientEvidenceError('Não foi possível carregar as evidências agora. Tente novamente.');
+      }
+    } finally {
+      setIsLoadingClientEvidence(false);
     }
   };
 
@@ -10178,10 +10305,11 @@ export default function App() {
                   <OnlineRegistrationTab
                     isDark={isDark}
                     lenderName={resolvedLenderName}
-                    activeLink={activeRegistrationLink}
+                    links={registrationLinks}
                     isGeneratingLink={isGeneratingLink}
                     onGenerateNewLink={handleGenerateRegistrationLink}
                     onToggleLinkActive={handleToggleLinkActive}
+                    onDeleteLink={handleDeleteRegistrationLink}
                     registrations={clientRegistrations}
                     defaultInterestRate={systemSettings.defaultInterestRate}
                     onApproveRegistration={handleApproveRegistration}
@@ -13028,6 +13156,19 @@ export default function App() {
         const whatsappUrl = cleanPhoneDigits.length >= 10
           ? `https://wa.me/${cleanPhoneDigits.startsWith('55') ? cleanPhoneDigits : `55${cleanPhoneDigits}`}`
           : null;
+        const clientCpfDigits = (viewingClientDetail.cpf || '').replace(/\D/g, '');
+        const linkedLoanVerificationId = clientLoans.find(l => l.verificationId)?.verificationId;
+        const linkedRegistrationId = clientLoans.find(l => l.registrationId)?.registrationId;
+        const matchedEvidenceReg = clientRegistrations.find(r =>
+          (linkedLoanVerificationId && r.id === linkedLoanVerificationId) ||
+          (linkedRegistrationId && r.id === linkedRegistrationId) ||
+          clientLoans.some(l => r.loanId === l.id) ||
+          (clientCpfDigits.length >= 11 && r.cpf.replace(/\D/g, '') === clientCpfDigits)
+        );
+        const hasLinkedEvidence = Boolean(
+          linkedLoanVerificationId ||
+          (matchedEvidenceReg && (matchedEvidenceReg.idDocumentFront || matchedEvidenceReg.livenessStatus === 'verified'))
+        );
 
         return (
           <div
@@ -13379,6 +13520,42 @@ export default function App() {
                         </span>
                       </div>
                     )}
+
+                    {hasLinkedEvidence && (
+                      <div className="px-4 py-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={cn(
+                            "w-8 h-8 rounded-full flex items-center justify-center shrink-0 border",
+                            isDark
+                              ? "bg-white/[0.06] border-white/[0.18] text-zinc-100"
+                              : "bg-slate-100 border-slate-300 text-slate-800"
+                          )}>
+                            <ShieldCheck className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className={cn("text-xs font-semibold truncate", isDark ? "text-zinc-100" : "text-slate-900")}>
+                              Evidências de Verificação
+                            </p>
+                            <p className="text-[11px] text-zinc-400 truncate">
+                              {matchedEvidenceReg?.idDocumentType ? `Frente ${matchedEvidenceReg.idDocumentType}` : 'Documento'} · Prova de vida
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenClientEvidence(viewingClientDetail.name, viewingClientDetail.cpf, clientLoans)}
+                          className={cn(
+                            "px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors inline-flex items-center gap-1.5 shrink-0 border",
+                            isDark
+                              ? "bg-white/[0.08] border-white/[0.22] text-white hover:bg-white/[0.16]"
+                              : "bg-slate-900 border-slate-900 text-white hover:bg-slate-800"
+                          )}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Conferir</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {isEditingDetail && (
@@ -13640,6 +13817,17 @@ export default function App() {
           </div>
         );
       })()}
+
+      <IdentityEvidenceModal
+        record={clientEvidenceRecord}
+        loading={isLoadingClientEvidence}
+        error={clientEvidenceError}
+        onClose={() => {
+          setClientEvidenceRecord(null);
+          setClientEvidenceError(null);
+          setIsLoadingClientEvidence(false);
+        }}
+      />
 
       {viewingReceipt && (() => {
         const isTransferReceipt = viewingReceipt.type === 'loan_transferred';

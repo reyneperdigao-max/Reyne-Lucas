@@ -51,6 +51,11 @@
           "maxLength": 128,
           "description": "Optional reference to the online registration document."
         },
+        "verificationId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional reference to the durable identity_verifications document."
+        },
         "originalClientName": {
           "type": "string",
           "maxLength": 120,
@@ -214,14 +219,18 @@
     },
     "registration_link": {
       "title": "Registration Link",
-      "description": "Shareable public link metadata for online client credit registration.",
+      "description": "Shareable exclusive public link metadata and non-PII live progress for online client credit registration.",
       "type": "object",
       "properties": {
         "linkId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "uid": { "type": "string", "maxLength": 128 },
         "lenderName": { "type": "string", "maxLength": 100 },
         "active": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "maxLength": 50 }
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "progress": {
+          "type": "object",
+          "description": "Real-time step completion milestones and short clientLabel (currentStep, accessedAt, basicDataDone, pixDone, documentDone, livenessDone, submittedAt, updatedAt, clientLabel)."
+        }
       },
       "required": ["linkId", "uid", "lenderName", "active", "createdAt"]
     },
@@ -253,7 +262,18 @@
         "submittedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
         "approvedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
         "approvedAmount": { "type": "number" },
-        "loanId": { "type": "string", "maxLength": 128 }
+        "loanId": { "type": "string", "maxLength": 128 },
+        "idDocumentType": { "type": "string", "enum": ["RG", "CNH"] },
+        "idDocumentFront": { "type": "string", "maxLength": 320000, "description": "Compressed JPEG data URL of the front of RG or CNH." },
+        "idDocumentFileName": { "type": "string", "maxLength": 150 },
+        "idDocumentUploadedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessStatus": { "type": "string", "enum": ["verified"] },
+        "livenessCompletedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessMethod": { "type": "string", "enum": ["face_detector_guided", "motion_guided"] },
+        "livenessSteps": { "type": "array", "description": "Bounded list of completed guided liveness directions (center, left, right)." },
+        "livenessFrontSnapshot": { "type": "string", "maxLength": 90000, "description": "Compressed JPEG snapshot captured facing center." },
+        "livenessLeftSnapshot": { "type": "string", "maxLength": 90000, "description": "Compressed JPEG snapshot captured turning left." },
+        "livenessRightSnapshot": { "type": "string", "maxLength": 90000, "description": "Compressed JPEG snapshot captured turning right." }
       },
       "required": [
         "uid", "linkId", "fullName", "cpf", "phone", "address", "profession",
@@ -297,6 +317,31 @@
         "payload": { "type": "object" }
       },
       "required": ["uid", "actionType", "title", "description", "clientName", "createdAt", "createdAtIso", "reverted", "payload"]
+    },
+    "identity_verification": {
+      "title": "Identity Verification",
+      "description": "Durable identity document front photo and liveness capture evidence linked to an approved client and loan.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "registrationId": { "type": "string", "maxLength": 128 },
+        "loanId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientCpf": { "type": "string", "maxLength": 20 },
+        "idDocumentType": { "type": "string", "enum": ["RG", "CNH"] },
+        "idDocumentFront": { "type": "string", "maxLength": 320000 },
+        "idDocumentFileName": { "type": "string", "maxLength": 150 },
+        "idDocumentUploadedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessStatus": { "type": "string", "enum": ["verified"] },
+        "livenessCompletedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessMethod": { "type": "string", "enum": ["face_detector_guided", "motion_guided"] },
+        "livenessSteps": { "type": "array" },
+        "livenessFrontSnapshot": { "type": "string", "maxLength": 90000 },
+        "livenessLeftSnapshot": { "type": "string", "maxLength": 90000 },
+        "livenessRightSnapshot": { "type": "string", "maxLength": 90000 },
+        "savedAt": { "type": "string", "format": "date-time", "maxLength": 50 }
+      },
+      "required": ["uid", "clientName", "savedAt"]
     }
   },
   "firestore": {
@@ -331,6 +376,10 @@
     "/client_registrations/{registrationId}": {
       "schema": "client_registration",
       "description": "Client credit registration requests submitted online."
+    },
+    "/identity_verifications/{verificationId}": {
+      "schema": "identity_verification",
+      "description": "Durable identity verification evidence owned by the lender."
     }
   }
 }

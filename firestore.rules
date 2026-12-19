@@ -93,6 +93,7 @@ service cloud.firestore {
              (!('clientMonthlyIncome' in data) || (data.clientMonthlyIncome is number && data.clientMonthlyIncome >= 0)) &&
              (!('clientReceivingDetails' in data) || (data.clientReceivingDetails is string && data.clientReceivingDetails.size() <= 500)) &&
              (!('registrationId' in data) || (data.registrationId is string && data.registrationId.size() <= 128)) &&
+             (!('verificationId' in data) || (data.verificationId is string && data.verificationId.size() <= 128)) &&
              (!('originalClientName' in data) || (data.originalClientName == null || (data.originalClientName is string && data.originalClientName.size() <= 120))) &&
              (!('transferredFromName' in data) || (data.transferredFromName == null || (data.transferredFromName is string && data.transferredFromName.size() <= 120))) &&
              (!('transferredFromPhone' in data) || (data.transferredFromPhone == null || (data.transferredFromPhone is string && data.transferredFromPhone.size() <= 50))) &&
@@ -222,15 +223,59 @@ service cloud.firestore {
              data.accentColor in ['yellow', 'green', 'blue', 'violet', 'red'];
     }
 
-    function isValidRegistrationLink(data) {
+    function isValidLinkProgress(p) {
+      let allowedKeys = [
+        'currentStep', 'accessedAt', 'basicDataDone', 'pixDone',
+        'documentDone', 'livenessDone', 'submittedAt', 'updatedAt',
+        'clientLabel'
+      ];
+      return p is map &&
+             p.keys().hasOnly(allowedKeys) &&
+             (!('currentStep' in p) || p.currentStep in ['waiting', 'accessed', 'basic_data', 'document', 'liveness', 'submitted']) &&
+             (!('accessedAt' in p) || (p.accessedAt is string && p.accessedAt.size() <= 50)) &&
+             (!('basicDataDone' in p) || p.basicDataDone is bool) &&
+             (!('pixDone' in p) || p.pixDone is bool) &&
+             (!('documentDone' in p) || p.documentDone is bool) &&
+             (!('livenessDone' in p) || p.livenessDone is bool) &&
+             (!('submittedAt' in p) || (p.submittedAt is string && p.submittedAt.size() <= 50)) &&
+             (!('updatedAt' in p) || (p.updatedAt is string && p.updatedAt.size() <= 50)) &&
+             (!('clientLabel' in p) || (p.clientLabel is string && p.clientLabel.size() <= 60));
+    }
+
+    function isValidRegistrationLinkShape(data) {
       let requiredFields = ['linkId', 'uid', 'lenderName', 'active', 'createdAt'];
+      let allowedFields = ['linkId', 'uid', 'lenderName', 'active', 'createdAt', 'progress'];
       return data.keys().hasAll(requiredFields) &&
-             data.keys().hasOnly(requiredFields) &&
+             data.keys().hasOnly(allowedFields) &&
              isValidId(data.linkId) &&
-             data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
              data.lenderName is string && data.lenderName.size() > 0 && data.lenderName.size() <= 100 &&
              data.active is bool &&
-             data.createdAt is string && data.createdAt.size() <= 50;
+             data.createdAt is string && data.createdAt.size() <= 50 &&
+             (!('progress' in data) || isValidLinkProgress(data.progress));
+    }
+
+    function isValidRegistrationLink(data) {
+      return isValidRegistrationLinkShape(data) &&
+             data.uid == request.auth.uid;
+    }
+
+    function isValidJpegDataUrl(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen &&
+             val.split(',')[0] == 'data:image/jpeg;base64';
+    }
+
+    function hasRequiredIdentityVerification(data) {
+      return data.keys().hasAll([
+               'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+               'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
+               'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot'
+             ]) &&
+             data.livenessStatus == 'verified' &&
+             data.livenessSteps.size() == 3 &&
+             data.livenessSteps.hasAll(['center', 'left', 'right']);
     }
 
     function isValidClientRegistration(data) {
@@ -244,7 +289,10 @@ service cloud.firestore {
         'monthlyIncome', 'requestedAmount', 'receivingType', 'pixKeyType',
         'pixKey', 'bankName', 'bankAgency', 'bankAccount', 'accountHolder',
         'receivingDetails', 'notes', 'status', 'submittedAt', 'approvedAt',
-        'approvedAmount', 'loanId'
+        'approvedAmount', 'loanId',
+        'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+        'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
+        'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot'
       ];
       return data.keys().hasAll(requiredFields) &&
              data.keys().hasOnly(allowedFields) &&
@@ -271,7 +319,48 @@ service cloud.firestore {
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 50)) &&
              (!('approvedAmount' in data) || (data.approvedAmount is number && data.approvedAmount >= 0)) &&
-             (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128));
+             (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128)) &&
+             (!('idDocumentType' in data) || data.idDocumentType in ['RG', 'CNH']) &&
+             (!('idDocumentFront' in data) || isValidJpegDataUrl(data.idDocumentFront, 100, 320000)) &&
+             (!('idDocumentFileName' in data) || (data.idDocumentFileName is string && data.idDocumentFileName.size() > 0 && data.idDocumentFileName.size() <= 150)) &&
+             (!('idDocumentUploadedAt' in data) || (data.idDocumentUploadedAt is string && data.idDocumentUploadedAt.size() <= 50)) &&
+             (!('livenessStatus' in data) || data.livenessStatus in ['verified']) &&
+             (!('livenessCompletedAt' in data) || (data.livenessCompletedAt is string && data.livenessCompletedAt.size() <= 50)) &&
+             (!('livenessMethod' in data) || data.livenessMethod in ['face_detector_guided', 'motion_guided']) &&
+             (!('livenessSteps' in data) || (data.livenessSteps is list && data.livenessSteps.size() >= 1 && data.livenessSteps.size() <= 5 && data.livenessSteps[0] is string && data.livenessSteps.hasOnly(['center', 'left', 'right']))) &&
+             (!('livenessFrontSnapshot' in data) || isValidJpegDataUrl(data.livenessFrontSnapshot, 100, 90000)) &&
+             (!('livenessLeftSnapshot' in data) || isValidJpegDataUrl(data.livenessLeftSnapshot, 100, 90000)) &&
+             (!('livenessRightSnapshot' in data) || isValidJpegDataUrl(data.livenessRightSnapshot, 100, 90000));
+    }
+
+    function isValidIdentityVerification(data) {
+      let requiredFields = ['uid', 'clientName', 'savedAt'];
+      let allowedFields = [
+        'uid', 'registrationId', 'loanId', 'clientName', 'clientCpf',
+        'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+        'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
+        'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot',
+        'savedAt'
+      ];
+      return data.keys().hasAll(requiredFields) &&
+             data.keys().hasOnly(allowedFields) &&
+             data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+             data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 120 &&
+             data.savedAt is string && data.savedAt.size() <= 50 &&
+             (!('registrationId' in data) || (data.registrationId is string && data.registrationId.size() <= 128)) &&
+             (!('loanId' in data) || (data.loanId is string && data.loanId.size() <= 128)) &&
+             (!('clientCpf' in data) || (data.clientCpf is string && data.clientCpf.size() <= 20)) &&
+             (!('idDocumentType' in data) || data.idDocumentType in ['RG', 'CNH']) &&
+             (!('idDocumentFront' in data) || isValidJpegDataUrl(data.idDocumentFront, 100, 320000)) &&
+             (!('idDocumentFileName' in data) || (data.idDocumentFileName is string && data.idDocumentFileName.size() > 0 && data.idDocumentFileName.size() <= 150)) &&
+             (!('idDocumentUploadedAt' in data) || (data.idDocumentUploadedAt is string && data.idDocumentUploadedAt.size() <= 50)) &&
+             (!('livenessStatus' in data) || data.livenessStatus in ['verified']) &&
+             (!('livenessCompletedAt' in data) || (data.livenessCompletedAt is string && data.livenessCompletedAt.size() <= 50)) &&
+             (!('livenessMethod' in data) || data.livenessMethod in ['face_detector_guided', 'motion_guided']) &&
+             (!('livenessSteps' in data) || (data.livenessSteps is list && data.livenessSteps.size() >= 1 && data.livenessSteps.size() <= 5 && data.livenessSteps[0] is string && data.livenessSteps.hasOnly(['center', 'left', 'right']))) &&
+             (!('livenessFrontSnapshot' in data) || isValidJpegDataUrl(data.livenessFrontSnapshot, 100, 90000)) &&
+             (!('livenessLeftSnapshot' in data) || isValidJpegDataUrl(data.livenessLeftSnapshot, 100, 90000)) &&
+             (!('livenessRightSnapshot' in data) || isValidJpegDataUrl(data.livenessRightSnapshot, 100, 90000));
     }
 
     function isValidUndoEntry(data) {
@@ -368,10 +457,29 @@ service cloud.firestore {
       allow get: if isValidId(linkId);
       allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
       allow create: if isVerifiedUser() && isValidRegistrationLink(incoming()) && isValidId(linkId);
-      allow update: if isVerifiedUser() && isValidId(linkId) && (isAdmin() || (isDocOwner() && isValidRegistrationLink(incoming()) &&
-                    incoming().uid == existing().uid &&
-                    incoming().linkId == existing().linkId &&
-                    incoming().diff(existing()).affectedKeys().hasOnly(['active', 'lenderName'])));
+      allow update: if isValidId(linkId) && (
+        (isVerifiedUser() && isAdmin()) ||
+        (
+          isVerifiedUser() &&
+          isDocOwner() &&
+          isValidRegistrationLink(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().linkId == existing().linkId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'lenderName', 'progress'])
+        ) ||
+        (
+          // Non-PII live step tracking written by the client opening this active exclusive link
+          existing().active == true &&
+          (!('progress' in existing()) || !('submittedAt' in existing().progress)) &&
+          isValidRegistrationLinkShape(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().linkId == existing().linkId &&
+          incoming().lenderName == existing().lenderName &&
+          incoming().active == existing().active &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['progress'])
+        )
+      );
       allow delete: if isVerifiedUser() && isDocOwner() && isValidId(linkId);
     }
 
@@ -383,9 +491,14 @@ service cloud.firestore {
                       (isVerifiedUser() && incoming().uid == request.auth.uid) ||
                       (
                         incoming().status == 'pending' &&
+                        hasRequiredIdentityVerification(incoming()) &&
                         exists(/databases/$(database)/documents/registration_links/$(incoming().linkId)) &&
                         get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.active == true &&
-                        get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.uid == incoming().uid
+                        get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.uid == incoming().uid &&
+                        (
+                          !('progress' in get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data) ||
+                          !('submittedAt' in get(/databases/$(database)/documents/registration_links/$(incoming().linkId)).data.progress)
+                        )
                       )
                     );
       allow update: if isVerifiedUser() && isValidId(registrationId) && (isAdmin() || (isDocOwner() && isValidClientRegistration(incoming()) &&
@@ -393,6 +506,14 @@ service cloud.firestore {
                     incoming().linkId == existing().linkId &&
                     incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedAt', 'approvedAmount', 'loanId'])));
       allow delete: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(registrationId);
+    }
+
+    match /identity_verifications/{verificationId} {
+      allow get: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(verificationId);
+      allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(verificationId) && isValidIdentityVerification(incoming());
+      allow update: if isVerifiedUser() && isValidId(verificationId) && (isAdmin() || (isDocOwner() && isValidIdentityVerification(incoming()) && incoming().uid == existing().uid));
+      allow delete: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(verificationId);
     }
   }
 }
