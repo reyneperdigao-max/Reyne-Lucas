@@ -217,7 +217,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   }, [receivingType, pixKey, bankName, bankAgency, bankAccount]);
 
   const liveDocumentDone = Boolean(idDocumentFront && idDocumentUploadedAt);
-  const liveLivenessDone = Boolean(livenessEvidence && livenessEvidence.status === 'verified');
+  const liveLivenessDone = Boolean(
+    livenessEvidence &&
+      livenessEvidence.status === 'verified' &&
+      livenessEvidence.steps?.includes('center') &&
+      livenessEvidence.steps?.includes('left') &&
+      livenessEvidence.steps?.includes('right') &&
+      livenessEvidence.frontSnapshot?.startsWith('data:image/jpeg;base64,') &&
+      livenessEvidence.leftSnapshot?.startsWith('data:image/jpeg;base64,') &&
+      livenessEvidence.rightSnapshot?.startsWith('data:image/jpeg;base64,')
+  );
   const liveClientLabel = useMemo(() => {
     const trimmed = fullName.trim().replace(/\s+/g, ' ');
     if (trimmed.length < 3) return '';
@@ -465,8 +474,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       return;
     }
 
-    if (!livenessEvidence || livenessEvidence.status !== 'verified') {
-      setErrorMsg('Conclua a prova de vida com a câmera (movimento do rosto para os lados) antes de finalizar.');
+    if (!liveLivenessDone || !livenessEvidence) {
+      setErrorMsg('Conclua a prova de vida validando os 3 ângulos (frente, esquerda e direita) antes de finalizar.');
       livenessSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -562,11 +571,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'loading') {
     return (
-      <div className="min-h-dvh w-full bg-[#07080B] text-white flex flex-col items-center justify-center p-6 gap-5">
-        <NexusLogo className="w-16 h-16" />
-        <div className="w-10 h-10 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-        <p className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">
-          Carregando Formulário Seguro
+      <div className="min-h-dvh w-full bg-[#06070A] text-white flex flex-col items-center justify-center p-6 gap-4">
+        <NexusLogo className="w-12 h-12" />
+        <div className="w-7 h-7 border-2 border-white/15 border-t-white rounded-full animate-spin" />
+        <p className="text-xs font-medium tracking-[0.04em] text-zinc-400">
+          Carregando cadastro seguro...
         </p>
       </div>
     );
@@ -574,19 +583,19 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'already_submitted') {
     return (
-      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#101218] border border-white/20 rounded-[32px] p-8 sm:p-10 text-center space-y-6 shadow-2xl">
+      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-[#0D0F14] border border-white/[0.14] rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-2xl">
           <div className="flex justify-center">
-            <NexusLogo className="w-16 h-16" />
+            <NexusLogo className="w-12 h-12" />
           </div>
-          <div className="w-14 h-14 mx-auto rounded-full bg-white/10 border border-white/25 flex items-center justify-center text-white">
-            <CheckCircle2 className="w-7 h-7" />
+          <div className="w-12 h-12 mx-auto rounded-full bg-white/[0.08] border border-white/[0.2] flex items-center justify-center text-white">
+            <CheckCircle2 className="w-6 h-6" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-black uppercase tracking-tight text-white">
-              Cadastro Já Concluído
+            <h1 className="text-lg font-bold tracking-tight text-white">
+              Cadastro já concluído
             </h1>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-400 leading-relaxed">
               Este link exclusivo já foi utilizado e seu cadastro foi enviado para análise. Caso precise de um novo link, solicite ao seu consultor.
             </p>
           </div>
@@ -597,19 +606,19 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'invalid') {
     return (
-      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#111319] border border-white/10 rounded-[32px] p-8 sm:p-10 text-center space-y-6 shadow-2xl">
+      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-[#0D0F14] border border-white/[0.12] rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-2xl">
           <div className="flex justify-center">
-            <NexusLogo className="w-16 h-16" />
+            <NexusLogo className="w-12 h-12" />
           </div>
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
-            <AlertCircle className="w-7 h-7" />
+          <div className="w-12 h-12 mx-auto rounded-full bg-white/[0.06] border border-white/[0.18] flex items-center justify-center text-zinc-200">
+            <AlertCircle className="w-6 h-6" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-black uppercase tracking-tight text-white">
-              Link Indisponível
+            <h1 className="text-lg font-bold tracking-tight text-white">
+              Link indisponível
             </h1>
-            <p className="text-xs text-slate-400 leading-relaxed">
+            <p className="text-xs text-zinc-400 leading-relaxed">
               Este link de cadastro online está pausado, expirado ou não foi encontrado. Entre em contato com seu consultor para receber um novo link.
             </p>
           </div>
@@ -620,70 +629,71 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (submittedProtocol && submittedSummary) {
     return (
-      <div className="min-h-dvh w-full bg-[#07080B] text-white flex items-center justify-center p-4 sm:p-8">
-        <div className="max-w-lg w-full bg-[#101218] border border-white/25 rounded-[36px] p-8 sm:p-10 text-center space-y-6 shadow-[0_25px_70px_rgba(0,0,0,0.85)] relative overflow-hidden">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_rgba(255,255,255,0.12)_0%,_transparent_65%)] pointer-events-none" />
+      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-4 sm:p-8">
+        <div className="max-w-lg w-full bg-[#0D0F14] border border-white/[0.16] rounded-2xl p-6 sm:p-8 text-center space-y-6 shadow-2xl relative overflow-hidden">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_rgba(255,255,255,0.08)_0%,_transparent_60%)] pointer-events-none" />
 
-          <div className="relative z-10 flex flex-col items-center space-y-5">
-            <NexusLogo className="w-14 h-14" />
-            <div className="space-y-0.5">
-              <p className="text-sm font-black uppercase tracking-[0.22em] text-white">
-                Nexus <span className="text-[#E5E5E5]">Private</span>
-              </p>
-              {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private' && (
-                <p className="text-[11px] font-bold text-slate-300">
-                  Credor: <span className="text-white">{linkData.lenderName}</span>
+          <div className="relative z-10 flex flex-col items-center space-y-4">
+            <div className="flex items-center gap-3">
+              <NexusLogo className="w-10 h-10" />
+              <div className="text-left">
+                <p className="text-sm font-bold tracking-[0.06em] uppercase text-white leading-tight">
+                  Nexus Private
                 </p>
-              )}
-            </div>
-            <div className="w-20 h-20 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-[0_0_30px_rgba(16,185,129,0.2)]">
-              <CheckCircle2 className="w-10 h-10" />
+                {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private' && (
+                  <p className="text-[11px] text-zinc-400 leading-tight">
+                    Credor: <span className="text-zinc-200 font-medium">{linkData.lenderName}</span>
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-[#F5F5F7]">
+            <div className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.2)]">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-medium tracking-[0.08em] uppercase text-zinc-400 tabular-nums">
                 Protocolo {submittedProtocol}
-              </span>
-              <h1 className="text-2xl font-black tracking-tight text-white">
-                Solicitação Enviada!
+              </p>
+              <h1 className="text-xl font-bold tracking-tight text-white">
+                Solicitação enviada
               </h1>
-              <p className="text-xs text-slate-400 leading-relaxed max-w-sm mx-auto">
-                Recebemos seu cadastro com sucesso, <span className="text-white font-bold">{submittedSummary.name}</span>. Seus dados já estão em análise de crédito.
+              <p className="text-xs text-zinc-400 leading-relaxed max-w-sm mx-auto">
+                Recebemos seu cadastro com sucesso, <span className="text-white font-semibold">{submittedSummary.name}</span>. Seus dados já estão em análise.
               </p>
             </div>
 
-            <div className="w-full bg-white/[0.03] border border-white/10 rounded-2xl p-5 text-left space-y-3">
-              <div className="flex items-center justify-between border-b border-white/5 pb-3">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
-                  Valor Solicitado
-                </span>
-                <span className="text-lg font-black text-white font-mono">
+            <div className="w-full bg-white/[0.03] border border-white/[0.1] rounded-xl p-4 text-left space-y-3">
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <span className="text-xs text-zinc-400">Valor solicitado</span>
+                <span className="text-base font-bold text-white font-mono tabular-nums">
                   {formatBRL(submittedSummary.amount)}
                 </span>
               </div>
               <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 block mb-1">
-                  Dados para Recebimento
+                <span className="text-[11px] text-zinc-400 block mb-0.5">
+                  Dados para recebimento
                 </span>
-                <p className="text-xs font-semibold text-slate-200 break-words">
+                <p className="text-xs font-medium text-zinc-200 break-words">
                   {submittedSummary.receiving}
                 </p>
               </div>
-              <div className="pt-3 border-t border-white/5 grid grid-cols-2 gap-2.5">
-                <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <div className="pt-3 border-t border-white/[0.08] grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                   <span>Frente {submittedSummary.documentType}</span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold text-emerald-400">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                   <span>Prova de vida</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-4 py-2.5 rounded-xl">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>Em breve retornaremos com a aprovação</span>
+            <div className="flex items-center gap-2 text-xs text-zinc-300">
+              <ShieldCheck className="w-4 h-4 text-white shrink-0" />
+              <span>Em breve retornaremos com a aprovação.</span>
             </div>
           </div>
         </div>
@@ -692,74 +702,72 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   }
 
   return (
-    <div className="min-h-dvh w-full bg-[#07080B] text-white py-6 px-3 sm:py-12 sm:px-6 relative overflow-x-clip">
-      {/* Background luxury ambient glow */}
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_20%_0%,_rgba(255,255,255,0.08)_0%,_transparent_50%),radial-gradient(circle_at_80%_100%,_rgba(16,185,129,0.06)_0%,_transparent_50%)]" />
+    <div className="min-h-dvh w-full bg-[#06070A] text-white py-3.5 px-3 sm:py-8 sm:px-6 relative overflow-x-clip">
+      {/* Subtle monochrome silver ambient light */}
+      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_15%_0%,_rgba(255,255,255,0.06)_0%,_transparent_45%),radial-gradient(circle_at_85%_100%,_rgba(255,255,255,0.03)_0%,_transparent_45%)]" />
 
-      <div className="max-w-2xl mx-auto relative z-10 space-y-6">
-        {/* Header Card */}
-        <div className="bg-[#101218]/95 backdrop-blur-xl border border-white/20 rounded-[32px] p-6 sm:p-8 shadow-2xl">
-          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-            <NexusLogo className="w-16 h-16 shrink-0" />
-            <div className="flex-1 space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/25 text-[#F5F5F7] text-[9px] font-black uppercase tracking-[0.25em]">
-                <Lock className="w-3 h-3" />
-                Cadastro Seguro de Crédito
-              </div>
-              <div className="space-y-0.5">
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white uppercase">
-                  Nexus <span className="text-[#E5E5E5]">Private</span>
+      <div className="max-w-2xl mx-auto relative z-10 space-y-3.5 sm:space-y-4">
+        {/* Compact Executive Header */}
+        <header className="bg-[#0D0F14]/95 border border-white/[0.13] rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 shadow-xl">
+          <div className="flex items-center gap-3.5">
+            <NexusLogo className="w-10 h-10 sm:w-11 sm:h-11 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                <h1 className="text-base sm:text-lg font-bold tracking-[0.04em] uppercase text-white leading-tight whitespace-nowrap">
+                  Nexus <span className="text-zinc-300 font-semibold">Private</span>
                 </h1>
-                <p className="text-xs sm:text-sm font-bold text-slate-200 flex items-center justify-center sm:justify-start gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-[#F5F5F7]">
-                    Credor:
-                  </span>
-                  <span>
-                    {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private'
-                      ? linkData.lenderName
-                      : 'Credor Autorizado'}
-                  </span>
-                </p>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap">
+                  <Lock className="w-3 h-3 text-zinc-300 shrink-0" />
+                  Cadastro seguro
+                </span>
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed pt-0.5">
-                Preencha seus dados abaixo para análise e liberação de crédito. Todas as informações são confidenciais.
+              <p className="text-xs text-zinc-300 leading-snug truncate">
+                <span className="text-zinc-500">Credor:</span>{' '}
+                <span className="font-medium text-zinc-100">
+                  {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private'
+                    ? linkData.lenderName
+                    : 'Credor Autorizado'}
+                </span>
               </p>
             </div>
           </div>
-        </div>
+          <p className="mt-2.5 pt-2.5 border-t border-white/[0.07] text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
+            Preencha os dados abaixo para análise de crédito. Todas as informações são confidenciais.
+          </p>
+        </header>
 
         {/* Registration Form */}
         <form
           onSubmit={handleSubmit}
-          className="bg-[#101218]/95 backdrop-blur-xl border border-white/10 rounded-[32px] p-5 sm:p-8 shadow-2xl space-y-8"
+          className="bg-[#0D0F14]/95 border border-white/[0.1] rounded-2xl p-4 sm:p-7 shadow-xl space-y-7"
         >
           {errorMsg && (
-            <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-bold flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
+            <div className="p-3.5 rounded-xl bg-red-500/[0.08] border border-red-400/30 text-red-300 text-xs font-medium flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <span className="leading-relaxed">{errorMsg}</span>
             </div>
           )}
 
           {/* Section 1: Dados Pessoais */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-white/5">
-              <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
+              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <User className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
                   1. Dados Pessoais
                 </h2>
-                <p className="text-[10px] text-slate-500 font-medium">
+                <p className="text-[11px] text-zinc-400">
                   Identificação e contato do solicitante
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                  Nome Completo *
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  Nome completo *
                 </label>
                 <input
                   type="text"
@@ -767,16 +775,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Ex: João da Silva Santos"
-                  className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-white px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                  className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   CPF *
                 </label>
                 <div className="relative">
-                  <FileText className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
+                  <FileText className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     inputMode="numeric"
@@ -786,26 +794,26 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     placeholder="000.000.000-00"
                     maxLength={14}
                     className={cn(
-                      "w-full rounded-2xl bg-white/[0.04] border pl-11 pr-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all font-mono",
+                      "w-full rounded-xl bg-white/[0.035] border pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums",
                       cpf.replace(/\D/g, '').length === 11
                         ? isValidCPF(cpf)
-                          ? "border-emerald-500/50"
-                          : "border-red-500/60"
-                        : "border-white/10 focus:border-white"
+                          ? "border-white/45 focus:border-white/70"
+                          : "border-red-400/60"
+                        : "border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05]"
                     )}
                   />
                 </div>
                 {cpf.replace(/\D/g, '').length === 11 && !isValidCPF(cpf) && (
-                  <p className="text-[10px] text-red-400 font-bold ml-1">CPF inválido</p>
+                  <p className="text-[11px] text-red-400 font-medium">CPF inválido</p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   Telefone / WhatsApp *
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
+                  <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="tel"
                     inputMode="tel"
@@ -814,33 +822,36 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     onChange={(e) => setPhone(formatBrPhone(e.target.value))}
                     placeholder="(00) 00000-0000"
                     maxLength={15}
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-white pl-11 pr-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all font-mono"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                  E-mail (Para acesso ao Portal do Cliente e Cobranças) *
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  E-mail *
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seuemail@exemplo.com"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-white pl-11 pr-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                   />
                 </div>
+                <p className="text-[11px] text-zinc-500 leading-snug">
+                  Para acesso ao Portal do Cliente e envio de cobranças.
+                </p>
               </div>
 
-              <div className="sm:col-span-2 pt-2">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#F5F5F7]">
-                    <MapPin className="w-3.5 h-3.5" />
-                    <span>Endereço Residencial *</span>
+              <div className="sm:col-span-2 pt-1.5">
+                <div className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
+                    <MapPin className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                    <span>Endereço residencial *</span>
                   </div>
                   <AddressFieldsInput
                     value={structuredAddress}
@@ -855,64 +866,66 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 2: Profissão e Renda */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-white/5">
-              <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
+              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <Briefcase className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
                   2. Profissão e Renda
                 </h2>
-                <p className="text-[10px] text-slate-500 font-medium">
+                <p className="text-[11px] text-zinc-400">
                   Atividade profissional e ganho mensal
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               {/* Searchable Profession Picker */}
               <div className="space-y-1.5 relative" ref={professionDropdownRef}>
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   Profissão *
                 </label>
                 <button
                   type="button"
                   onClick={() => setIsProfessionDropdownOpen((o) => !o)}
                   className={cn(
-                    "w-full rounded-2xl bg-white/[0.04] border px-4 py-3.5 text-sm text-left flex items-center justify-between gap-2 transition-all",
-                    isProfessionDropdownOpen ? "border-white" : "border-white/10 hover:border-white/20"
+                    "w-full rounded-xl bg-white/[0.035] border px-3.5 py-3 text-base sm:text-sm text-left flex items-center justify-between gap-2 transition-colors",
+                    isProfessionDropdownOpen
+                      ? "border-white/55 bg-white/[0.05]"
+                      : "border-white/[0.12] hover:border-white/25"
                   )}
                 >
-                  <span className={profession ? "text-white font-semibold truncate" : "text-slate-500"}>
-                    {profession || 'Selecione sua profissão...'}
+                  <span className={profession ? "text-white font-medium truncate" : "text-zinc-500 truncate"}>
+                    {profession || 'Selecione sua profissão'}
                   </span>
                   <ChevronDown
                     className={cn(
-                      "w-4 h-4 text-slate-400 shrink-0 transition-transform",
+                      "w-4 h-4 text-zinc-400 shrink-0 transition-transform",
                       isProfessionDropdownOpen && "rotate-180 text-white"
                     )}
                   />
                 </button>
 
                 {isProfessionDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#151821] border border-white/25 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] overflow-hidden">
-                    <div className="p-2.5 border-b border-white/10 bg-black/40">
+                  <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#12151C] border border-white/20 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] overflow-hidden">
+                    <div className="p-2.5 border-b border-white/[0.08] bg-black/40">
                       <div className="relative">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={professionSearch}
                           onChange={(e) => setProfessionSearch(e.target.value)}
-                          placeholder="Buscar profissão (ex: Motorista, Vendedor)..."
+                          placeholder="Buscar profissão..."
                           autoFocus
-                          className="w-full rounded-xl bg-white/5 border border-white/10 focus:border-white pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none"
+                          className="w-full rounded-lg bg-white/[0.04] border border-white/[0.12] focus:border-white/50 pl-9 pr-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 outline-none"
                         />
                       </div>
                     </div>
                     <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
                       {Object.keys(groupedProfessions).length === 0 ? (
                         <div className="p-4 text-center space-y-2">
-                          <p className="text-xs text-slate-400">Profissão não encontrada na lista.</p>
+                          <p className="text-xs text-zinc-400">Profissão não encontrada na lista.</p>
                           <button
                             type="button"
                             onClick={() => {
@@ -920,15 +933,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                               setCustomProfession(professionSearch);
                               setIsProfessionDropdownOpen(false);
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-[#F5F5F7] text-black text-[10px] font-black uppercase tracking-wider"
+                            className="px-3 py-1.5 rounded-lg bg-white text-black text-[11px] font-semibold"
                           >
-                            Usar "{professionSearch}"
+                            Usar &quot;{professionSearch}&quot;
                           </button>
                         </div>
                       ) : (
                         (Object.entries(groupedProfessions) as [string, string[]][]).map(([category, items]) => (
                           <div key={category}>
-                            <div className="px-3 py-1 text-[9px] font-black uppercase tracking-widest text-white/75">
+                            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
                               {category}
                             </div>
                             {items.map((item) => (
@@ -940,10 +953,10 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                                   setIsProfessionDropdownOpen(false);
                                 }}
                                 className={cn(
-                                  "w-full text-left px-3 py-2 rounded-xl text-xs transition-colors flex items-center justify-between",
+                                  "w-full text-left px-3 py-2 rounded-lg text-xs transition-colors flex items-center justify-between",
                                   profession === item
-                                    ? "bg-[#F5F5F7] text-black font-bold"
-                                    : "text-slate-200 hover:bg-white/10"
+                                    ? "bg-white text-black font-semibold"
+                                    : "text-zinc-200 hover:bg-white/[0.08]"
                                 )}
                               >
                                 <span>{item}</span>
@@ -964,17 +977,17 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={customProfession}
                     onChange={(e) => setCustomProfession(e.target.value)}
                     placeholder="Digite sua profissão..."
-                    className="mt-2 w-full rounded-2xl bg-white/[0.04] border border-white/30 px-4 py-3 text-sm text-white placeholder:text-slate-500 outline-none"
+                    className="mt-2 w-full rounded-xl bg-white/[0.035] border border-white/25 px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-white/55"
                   />
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                  Renda Mensal (R$) *
+                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  Renda mensal *
                 </label>
                 <div className="relative">
-                  <span className="text-xs font-black text-[#F5F5F7] absolute left-4 top-1/2 -translate-y-1/2">
+                  <span className="text-xs font-semibold text-zinc-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">
                     R$
                   </span>
                   <input
@@ -984,7 +997,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={monthlyIncomeStr}
                     onChange={(e) => setMonthlyIncomeStr(formatCurrencyInputBRL(e.target.value))}
                     placeholder="0,00"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-white pl-11 pr-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all font-mono font-bold"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono font-semibold tabular-nums"
                   />
                 </div>
               </div>
@@ -993,15 +1006,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 3: Valor do Empréstimo */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-white/5">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
+              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <DollarSign className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
                   3. Valor do Empréstimo
                 </h2>
-                <p className="text-[10px] text-slate-500 font-medium">
+                <p className="text-[11px] text-zinc-400">
                   Quanto você precisa solicitar?
                 </p>
               </div>
@@ -1009,7 +1022,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
             <div className="space-y-3">
               <div className="relative">
-                <span className="text-base font-black text-emerald-400 absolute left-4 top-1/2 -translate-y-1/2">
+                <span className="text-sm font-semibold text-zinc-300 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">
                   R$
                 </span>
                 <input
@@ -1019,7 +1032,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   value={requestedAmountStr}
                   onChange={(e) => setRequestedAmountStr(formatCurrencyInputBRL(e.target.value))}
                   placeholder="0,00"
-                  className="w-full rounded-2xl bg-emerald-500/[0.04] border border-emerald-500/30 focus:border-emerald-400 pl-12 pr-4 py-4 text-xl text-white placeholder:text-slate-600 outline-none transition-all font-mono font-black"
+                  className="w-full rounded-xl bg-white/[0.045] border border-white/[0.2] focus:border-white/65 pl-11 pr-4 py-3.5 text-lg sm:text-xl text-white placeholder:text-zinc-500 outline-none transition-colors font-mono font-bold tabular-nums"
                 />
               </div>
 
@@ -1036,7 +1049,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                         })
                       )
                     }
-                    className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 hover:border-white/40 text-[11px] font-bold text-slate-300 hover:text-white transition-all font-mono"
+                    className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] hover:border-white/35 text-xs font-medium text-zinc-300 hover:text-white transition-colors font-mono tabular-nums"
                   >
                     R$ {val.toLocaleString('pt-BR')}
                   </button>
@@ -1045,65 +1058,65 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
               {/* Simulação de Juros (10% ao mês) */}
               {simulatedAmount > 0 ? (
-                <div className="rounded-2xl bg-gradient-to-br from-white/[0.08] via-emerald-500/[0.04] to-transparent border border-white/25 p-4 sm:p-5 space-y-4">
+                <div className="rounded-xl bg-white/[0.03] border border-white/[0.15] p-4 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Calculator className="w-4 h-4 text-[#F5F5F7]" />
-                      <span className="text-[11px] font-black uppercase tracking-wider text-white">
-                        Simulação do Empréstimo
+                      <Calculator className="w-4 h-4 text-zinc-200 shrink-0" />
+                      <span className="text-xs font-semibold text-white">
+                        Simulação do empréstimo
                       </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/25 text-[10px] font-black uppercase tracking-widest text-[#F5F5F7]">
+                    <span className="text-[11px] font-medium text-zinc-300">
                       Juros: 10% ao mês
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-xl bg-black/40 border border-white/10 p-3">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block">
-                        Valor Solicitado
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-lg bg-black/35 border border-white/[0.09] p-3">
+                      <span className="text-[11px] text-zinc-400 block">
+                        Valor solicitado
                       </span>
-                      <span className="text-sm sm:text-base font-black text-white font-mono mt-0.5 block">
+                      <span className="text-sm sm:text-base font-bold text-white font-mono tabular-nums mt-0.5 block">
                         {formatBRL(simulatedAmount)}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/40 border border-white/25 p-3">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-[#E5E5E5] block">
+                    <div className="rounded-lg bg-black/35 border border-white/[0.09] p-3">
+                      <span className="text-[11px] text-zinc-400 block">
                         Juros (10% ao mês)
                       </span>
-                      <span className="text-sm sm:text-base font-black text-white font-mono mt-0.5 block">
+                      <span className="text-sm sm:text-base font-bold text-zinc-100 font-mono tabular-nums mt-0.5 block">
                         {formatBRL(simulatedInterest)}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-black/40 border border-emerald-500/25 p-3">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400 block">
+                    <div className="rounded-lg bg-white/[0.06] border border-white/[0.28] p-3">
+                      <span className="text-[11px] text-zinc-200 block">
                         Total em 30 dias
                       </span>
-                      <span className="text-sm sm:text-base font-black text-emerald-400 font-mono mt-0.5 block">
+                      <span className="text-sm sm:text-base font-bold text-white font-mono tabular-nums mt-0.5 block">
                         {formatBRL(simulatedTotal)}
                       </span>
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-1.5 text-xs text-slate-300 leading-relaxed">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-200">
-                      Como funciona o pagamento após 30 dias:
+                  <div className="pt-2 border-t border-white/[0.07] space-y-1 text-xs text-zinc-300 leading-relaxed">
+                    <p className="text-[11px] font-semibold text-zinc-200">
+                      Como funciona após 30 dias:
                     </p>
                     <p>
-                      • <strong className="text-white">Quitação total:</strong> Pague{' '}
-                      <strong className="text-emerald-400 font-mono">{formatBRL(simulatedTotal)}</strong> (valor emprestado + 10% de juros) e encerre o empréstimo.
+                      · <strong className="text-white">Quitação total:</strong> Pague{' '}
+                      <strong className="text-white font-mono tabular-nums">{formatBRL(simulatedTotal)}</strong> (valor emprestado + 10% de juros) e encerre o contrato.
                     </p>
                     <p>
-                      • <strong className="text-white">Renovação mensal:</strong> Caso precise de mais prazo, você pode pagar apenas os juros de{' '}
-                      <strong className="text-white font-mono">{formatBRL(simulatedInterest)}</strong> para renovar por mais 30 dias.
+                      · <strong className="text-white">Renovação mensal:</strong> Pague apenas os juros de{' '}
+                      <strong className="text-white font-mono tabular-nums">{formatBRL(simulatedInterest)}</strong> para renovar por mais 30 dias.
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl bg-white/[0.02] border border-white/10 px-4 py-3 flex items-center gap-2.5 text-xs text-slate-400">
-                  <Calculator className="w-4 h-4 text-[#F5F5F7] shrink-0" />
+                <div className="rounded-xl bg-white/[0.02] border border-white/[0.09] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-zinc-400">
+                  <Calculator className="w-4 h-4 text-zinc-300 shrink-0" />
                   <span>
-                    Taxa da Nexus Private: <strong className="text-white">10% ao mês</strong>. Digite ou selecione um valor acima para visualizar sua simulação.
+                    Taxa da Nexus Private: <strong className="text-zinc-100">10% ao mês</strong>. Informe um valor acima para ver a simulação.
                   </span>
                 </div>
               )}
@@ -1112,79 +1125,79 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 4: Dados para Recebimento */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-white/5">
-              <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center">
+            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
+              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <Landmark className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
                   4. Dados para Recebimento
                 </h2>
-                <p className="text-[10px] text-slate-500 font-medium">
-                  Conta ou Chave PIX obrigatoriamente em nome e CPF de quem solicita o empréstimo
+                <p className="text-[11px] text-zinc-400">
+                  Conta ou chave PIX em nome e CPF do solicitante
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-white/[0.06] border border-white/25 flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-[#F5F5F7] shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <p className="text-[11px] font-black uppercase tracking-wider text-white">
-                  Titularidade Obrigatória do Solicitante
+            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.14] flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-zinc-100 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-semibold text-white">
+                  Titularidade obrigatória do solicitante
                 </p>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  A conta bancária ou Chave PIX informada <strong className="text-white">deve estar obrigatoriamente na titularidade de quem quer o empréstimo</strong> (mesmo nome e CPF deste cadastro). Não realizamos transferências para contas de terceiros.
+                <p className="text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
+                  A conta bancária ou chave PIX informada <strong className="text-zinc-200">deve estar no mesmo nome e CPF deste cadastro</strong>. Não transferimos para terceiros.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 p-1 bg-white/[0.03] rounded-2xl border border-white/10">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white/[0.03] rounded-xl border border-white/[0.1]">
               <button
                 type="button"
                 onClick={() => setReceivingType('PIX')}
                 className={cn(
-                  "py-3 px-4 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2",
+                  "py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                   receivingType === 'PIX'
-                    ? "bg-[#F5F5F7] text-black shadow-lg"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-white text-black shadow-sm"
+                    : "text-zinc-400 hover:text-white"
                 )}
               >
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 Chave PIX
               </button>
               <button
                 type="button"
                 onClick={() => setReceivingType('CONTA_BANCARIA')}
                 className={cn(
-                  "py-3 px-4 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2",
+                  "py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                   receivingType === 'CONTA_BANCARIA'
-                    ? "bg-[#F5F5F7] text-black shadow-lg"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-white text-black shadow-sm"
+                    : "text-zinc-400 hover:text-white"
                 )}
               >
-                <CreditCard className="w-4 h-4" />
+                <CreditCard className="w-3.5 h-3.5 shrink-0" />
                 Conta Bancária
               </button>
             </div>
 
-            <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-4 py-3 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
-              <Info className="w-4 h-4 text-[#F5F5F7] shrink-0 mt-0.5" />
+            <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] px-3.5 py-2.5 flex items-start gap-2 text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
+              <Info className="w-3.5 h-3.5 text-zinc-300 shrink-0 mt-0.5" />
               {receivingType === 'PIX' ? (
                 <span>
-                  <strong className="text-white">Recebimento via PIX:</strong> Após a aprovação, o valor será transferido na hora via PIX para a chave informada abaixo (CPF, celular, e-mail ou chave aleatória vinculada ao seu CPF).
+                  <strong className="text-zinc-200">Via PIX:</strong> após a aprovação, o valor será transferido para a chave vinculada ao seu CPF.
                 </span>
               ) : (
                 <span>
-                  <strong className="text-white">Recebimento via Conta Bancária (TED/Transferência):</strong> Após a aprovação, o depósito será enviado para a conta corrente ou poupança informada abaixo, em seu nome e CPF.
+                  <strong className="text-zinc-200">Via Conta Bancária:</strong> após a aprovação, o depósito será feito na conta corrente ou poupança em seu nome e CPF.
                 </span>
               )}
             </div>
 
             {receivingType === 'PIX' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                    Tipo de Chave PIX *
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                    Tipo de chave PIX *
                   </label>
                   <select
                     value={pixKeyType}
@@ -1193,7 +1206,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                         e.target.value as 'CPF' | 'Celular' | 'E-mail' | 'Aleatória'
                       )
                     }
-                    className="w-full rounded-2xl bg-[#161922] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white outline-none transition-all"
+                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
                   >
                     <option value="CPF">CPF</option>
                     <option value="Celular">Celular / WhatsApp</option>
@@ -1203,8 +1216,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between ml-1">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
                       Chave PIX *
                     </label>
                     {(cpf || phone) && (
@@ -1218,9 +1231,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                             setPixKey(cpf);
                           }
                         }}
-                        className="text-[9px] font-black uppercase tracking-wider text-[#F5F5F7] hover:underline"
+                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
                       >
-                        Preencher automático
+                        Preencher
                       </button>
                     )}
                   </div>
@@ -1230,18 +1243,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={pixKey}
                     onChange={(e) => setPixKey(e.target.value)}
                     placeholder="Informe sua chave PIX"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                     Banco / Instituição
                   </label>
                   <select
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
-                    className="w-full rounded-2xl bg-[#161922] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white outline-none transition-all"
+                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
                   >
                     <option value="">Selecione o banco (opcional)</option>
                     {POPULAR_BANKS.map((bank) => (
@@ -1253,15 +1266,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between ml-1 gap-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                      Titular da Conta (Solicitante)
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
+                      Titular da conta
                     </label>
                     {fullName.trim() && accountHolder !== fullName && (
                       <button
                         type="button"
                         onClick={() => setAccountHolder(fullName)}
-                        className="text-[9px] font-black uppercase tracking-wider text-[#F5F5F7] hover:underline shrink-0"
+                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
                       >
                         Usar meu nome
                       </button>
@@ -1271,15 +1284,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     type="text"
                     value={accountHolder}
                     onChange={(e) => setAccountHolder(e.target.value)}
-                    placeholder={fullName ? `${fullName} (mesma titularidade)` : 'Mesmo nome do solicitante'}
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                    placeholder={fullName || 'Nome do solicitante'}
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                   />
+                  <p className="text-[11px] text-zinc-500 leading-snug">
+                    Mesma titularidade e CPF do solicitante.
+                  </p>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                     Banco *
                   </label>
                   <input
@@ -1288,18 +1304,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
                     placeholder="Ex: Nubank, Itaú, Bradesco"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                    Tipo de Conta *
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                    Tipo de conta *
                   </label>
                   <select
                     value={accountType}
                     onChange={(e) => setAccountType(e.target.value as 'Corrente' | 'Poupança')}
-                    className="w-full rounded-2xl bg-[#161922] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white outline-none transition-all"
+                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
                   >
                     <option value="Corrente">Conta Corrente</option>
                     <option value="Poupança">Conta Poupança</option>
@@ -1307,7 +1323,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                     Agência *
                   </label>
                   <input
@@ -1316,13 +1332,13 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankAgency}
                     onChange={(e) => setBankAgency(e.target.value)}
                     placeholder="0001"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all font-mono"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                    Conta com Dígito *
+                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                    Conta com dígito *
                   </label>
                   <input
                     type="text"
@@ -1330,20 +1346,20 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankAccount}
                     onChange={(e) => setBankAccount(e.target.value)}
                     placeholder="123456-7"
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all font-mono"
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="sm:col-span-2 space-y-1.5">
-                  <div className="flex items-center justify-between ml-1 gap-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                      Nome do Titular da Conta (Deve ser o solicitante)
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
+                      Nome do titular
                     </label>
                     {fullName.trim() && accountHolder !== fullName && (
                       <button
                         type="button"
                         onClick={() => setAccountHolder(fullName)}
-                        className="text-[9px] font-black uppercase tracking-wider text-[#F5F5F7] hover:underline shrink-0"
+                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
                       >
                         Usar meu nome
                       </button>
@@ -1353,57 +1369,63 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     type="text"
                     value={accountHolder}
                     onChange={(e) => setAccountHolder(e.target.value)}
-                    placeholder={fullName ? `${fullName} (mesma titularidade)` : 'Mesmo nome completo do solicitante'}
-                    className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3.5 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                    placeholder={fullName || 'Nome completo do solicitante'}
+                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
                   />
+                  <p className="text-[11px] text-zinc-500 leading-snug">
+                    A conta deve estar obrigatoriamente no nome e CPF do solicitante.
+                  </p>
                 </div>
               </div>
             )}
 
-            <label className="flex items-start gap-3 p-3.5 sm:p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-white/40 cursor-pointer transition-all">
+            <label className="flex items-start gap-3 p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.1] hover:border-white/30 cursor-pointer transition-colors">
               <input
                 type="checkbox"
                 checked={confirmSameHolder}
                 onChange={(e) => setConfirmSameHolder(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded accent-[#F5F5F7] shrink-0 cursor-pointer"
+                className="mt-0.5 w-4 h-4 rounded accent-white shrink-0 cursor-pointer"
               />
-              <span className="text-xs text-slate-300 leading-relaxed">
-                Declaro que a conta bancária ou Chave PIX informada acima é de <strong className="text-white">minha própria titularidade</strong> (mesmo nome e CPF de quem está solicitando o empréstimo).
+              <span className="text-xs text-zinc-300 leading-relaxed">
+                Declaro que a conta bancária ou chave PIX informada acima é de <strong className="text-white">minha própria titularidade</strong> (mesmo nome e CPF deste cadastro).
               </span>
             </label>
 
-            <div className="space-y-1.5 pt-2">
-              <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                Observações (Opcional)
+            <div className="space-y-1.5 pt-1">
+              <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                Observações
               </label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Alguma observação adicional sobre sua solicitação (opcional)..."
-                className="w-full rounded-2xl bg-white/[0.04] border border-white/10 focus:border-[#F5F5F7] px-4 py-3 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
+                placeholder="Alguma informação adicional..."
+                className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
               />
+              <p className="text-[11px] text-zinc-500 leading-snug">
+                Campo opcional.
+              </p>
             </div>
           </div>
 
           {/* Section 5: Documento de Identidade (Frente RG/CNH) */}
           <div ref={docSectionRef} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                   <IdCard className="w-4 h-4" />
                 </div>
-                <div>
-                  <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
-                    5. Documento de Identidade (Frente) *
+                <div className="min-w-0">
+                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                    5. Documento de Identidade *
                   </h2>
-                  <p className="text-[10px] text-slate-500 font-medium">
-                    Envie uma foto nítida da frente do seu RG ou CNH
+                  <p className="text-[11px] text-zinc-400">
+                    Foto nítida da frente do seu RG ou CNH
                   </p>
                 </div>
               </div>
               {idDocumentFront && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-400 shrink-0">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Anexado
                 </span>
@@ -1411,20 +1433,20 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </div>
 
             {/* Document type selector */}
-            <div className="grid grid-cols-2 gap-3 p-1 bg-white/[0.03] rounded-2xl border border-white/10">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white/[0.03] rounded-xl border border-white/[0.1]">
               {(['RG', 'CNH'] as const).map((type) => (
                 <button
                   key={type}
                   type="button"
                   onClick={() => setIdDocumentType(type)}
                   className={cn(
-                    'py-2.5 px-4 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2',
+                    'py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap',
                     idDocumentType === type
-                      ? 'bg-[#F5F5F7] text-black shadow-lg'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white text-black shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
                   )}
                 >
-                  <IdCard className="w-3.5 h-3.5" />
+                  <IdCard className="w-3.5 h-3.5 shrink-0" />
                   {type === 'RG' ? 'RG (Identidade)' : 'CNH (Motorista)'}
                 </button>
               ))}
@@ -1448,54 +1470,54 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             />
 
             {docErrorMsg && (
-              <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-bold flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-xl bg-red-500/[0.08] border border-red-400/30 text-red-300 text-xs font-medium flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
                 <span>{docErrorMsg}</span>
               </div>
             )}
 
             {isProcessingDoc ? (
-              <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-8 flex flex-col items-center justify-center gap-3 text-center">
-                <div className="w-8 h-8 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                <p className="text-xs font-semibold text-slate-300">
+              <div className="rounded-xl border border-white/[0.12] bg-white/[0.025] p-7 flex flex-col items-center justify-center gap-3 text-center">
+                <div className="w-7 h-7 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                <p className="text-xs font-medium text-zinc-300">
                   Otimizando e validando imagem do documento...
                 </p>
               </div>
             ) : idDocumentFront ? (
-              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.05] p-4 space-y-3.5">
-                <div className="relative rounded-xl overflow-hidden border border-white/15 bg-black/70 aspect-[16/10]">
+              <div className="rounded-xl border border-white/[0.22] bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+                <div className="relative rounded-lg overflow-hidden border border-white/[0.12] bg-black/70 aspect-[16/10]">
                   <img
                     src={idDocumentFront}
                     alt={`Frente do ${idDocumentType}`}
                     className="w-full h-full object-contain bg-[#090B10]"
                   />
-                  <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/80 border border-white/25 text-[10px] font-black uppercase tracking-wider text-white">
+                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-[10px] font-semibold text-white">
                     Frente · {idDocumentType}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-white truncate">
+                    <p className="text-xs font-semibold text-white truncate">
                       {idDocumentFileName || `${idDocumentType}_frente.jpg`}
                     </p>
-                    <p className="text-[11px] text-emerald-400 font-medium">
-                      Imagem validada · {formatBytesCompact(idDocumentApproxBytes)}
+                    <p className="text-[11px] text-zinc-400">
+                      Validado · {formatBytesCompact(idDocumentApproxBytes)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => docCameraInputRef.current?.click()}
-                      className="px-3 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-[11px] font-bold text-white transition-all flex items-center gap-1.5"
+                      className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.16] text-xs font-medium text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Refazer foto
+                      Refazer
                     </button>
                     <button
                       type="button"
                       onClick={() => docFileInputRef.current?.click()}
-                      className="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 text-[11px] font-bold text-slate-200 transition-all flex items-center gap-1.5"
+                      className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-xs font-medium text-zinc-200 transition-colors flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Trocar
@@ -1504,7 +1526,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                       type="button"
                       onClick={handleClearDocument}
                       aria-label="Remover foto do documento"
-                      className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 transition-all"
+                      className="p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/15 border border-white/[0.12] hover:border-red-400/35 text-zinc-300 hover:text-red-300 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1512,42 +1534,40 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </div>
               </div>
             ) : (
-              <div className="rounded-2xl border border-dashed border-white/25 bg-white/[0.02] p-5 sm:p-6 space-y-4">
-                <div className="flex flex-col items-center text-center space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-white/[0.07] border border-white/20 flex items-center justify-center text-slate-100">
-                    <IdCard className="w-6 h-6" />
+              <div className="rounded-xl border border-dashed border-white/[0.2] bg-white/[0.02] p-5 space-y-4">
+                <div className="flex flex-col items-center text-center space-y-1.5">
+                  <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.16] flex items-center justify-center text-zinc-100">
+                    <IdCard className="w-5 h-5" />
                   </div>
-                  <div className="space-y-1">
-                    <p className="text-xs sm:text-sm font-bold text-white">
-                      Envie a frente do seu {idDocumentType}
-                    </p>
-                    <p className="text-[11px] text-slate-400 leading-relaxed max-w-sm">
-                      Retire o documento do plástico, evite reflexos e certifique-se de que foto, nome e CPF estejam legíveis.
-                    </p>
-                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-white">
+                    Envie a frente do seu {idDocumentType}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-zinc-400 leading-relaxed max-w-sm">
+                    Retire do plástico, evite reflexos e deixe foto, nome e CPF legíveis.
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => docCameraInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black hover:brightness-105 active:scale-[0.99] text-xs font-black uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-2"
+                    className="py-3 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
                   >
-                    <Camera className="w-4 h-4" />
+                    <Camera className="w-4 h-4 shrink-0" />
                     Fotografar Frente
                   </button>
                   <button
                     type="button"
                     onClick={() => docFileInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/20 text-white active:scale-[0.99] text-xs font-black uppercase tracking-[0.14em] transition-all flex items-center justify-center gap-2"
+                    className="py-3 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.16] text-white active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
                   >
-                    <Upload className="w-4 h-4" />
+                    <Upload className="w-4 h-4 shrink-0" />
                     Escolher Arquivo
                   </button>
                 </div>
 
-                <p className="text-center text-[10px] text-slate-500 font-medium">
-                  Formatos aceitos: JPG, PNG ou WEBP · Tamanho máximo: 10 MB
+                <p className="text-center text-[11px] text-zinc-500">
+                  JPG, PNG ou WEBP · Máximo 10 MB
                 </p>
               </div>
             )}
@@ -1555,22 +1575,22 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 6: Prova de Vida */}
           <div ref={livenessSectionRef} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F5F5F7] flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                   <ScanFace className="w-4 h-4" />
                 </div>
-                <div>
-                  <h2 className="text-xs font-black uppercase tracking-[0.2em] text-white">
+                <div className="min-w-0">
+                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
                     6. Prova de Vida (Verificação Facial) *
                   </h2>
-                  <p className="text-[10px] text-slate-500 font-medium">
-                    Confirmação rápida movendo o rosto para os lados
+                  <p className="text-[11px] text-zinc-400">
+                    Confirmação rápida em 3 ângulos do rosto
                   </p>
                 </div>
               </div>
-              {livenessEvidence && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-400 shrink-0">
+              {liveLivenessDone && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Validado
                 </span>
@@ -1588,32 +1608,32 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </div>
 
           {/* Final Terms & Simulation Agreement */}
-          <label className="flex items-start gap-3 p-4 rounded-2xl bg-white/[0.05] border border-white/30 hover:border-white/55 cursor-pointer transition-all">
+          <label className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors">
             <input
               type="checkbox"
               checked={confirmTerms}
               onChange={(e) => setConfirmTerms(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded accent-[#F5F5F7] shrink-0 cursor-pointer"
+              className="mt-0.5 w-4 h-4 rounded accent-white shrink-0 cursor-pointer"
             />
-            <span className="text-xs text-slate-200 leading-relaxed">
+            <span className="text-xs text-zinc-200 leading-relaxed">
               Li e <strong className="text-white">concordo com os termos da simulação da Nexus Private</strong> (juros de <strong className="text-white">10% ao mês</strong>
               {simulatedAmount > 0 ? `, equivalente a ${formatBRL(simulatedInterest)} de juros mensais e ${formatBRL(simulatedTotal)} para quitação em 30 dias` : ''}, formas de recebimento e regras de pagamento), confirmando que todas as informações enviadas são verdadeiras.
             </span>
           </label>
 
           {/* Compact Verification Status Checklist */}
-          {(!idDocumentFront || !livenessEvidence) && (
-            <div className="rounded-2xl bg-white/[0.03] border border-white/15 px-4 py-3 space-y-1.5">
-              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
+          {(!idDocumentFront || !liveLivenessDone) && (
+            <div className="rounded-xl bg-white/[0.025] border border-white/[0.1] px-4 py-3 space-y-1.5">
+              <p className="text-[11px] font-semibold text-zinc-400">
                 Etapas obrigatórias para liberar o envio:
               </p>
-              <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] font-semibold">
-                <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-emerald-400' : 'text-slate-300')}>
-                  {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400" />}
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
+                <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-white' : 'text-zinc-400')}>
+                  {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
                   Foto frente ({idDocumentType})
                 </span>
-                <span className={cn('flex items-center gap-1.5', livenessEvidence ? 'text-emerald-400' : 'text-slate-300')}>
-                  {livenessEvidence ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400" />}
+                <span className={cn('flex items-center gap-1.5', liveLivenessDone ? 'text-white' : 'text-zinc-400')}>
+                  {liveLivenessDone ? <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
                   Prova de vida facial
                 </span>
               </div>
@@ -1623,7 +1643,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           <button
             type="submit"
             disabled={isSubmitting || isProcessingDoc}
-            className="w-full py-4 sm:py-5 rounded-2xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black text-xs sm:text-sm uppercase tracking-[0.2em] shadow-[0_10px_35px_rgba(255,255,255,0.22)] hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-3 disabled:opacity-60"
+            className="w-full py-4 rounded-xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black text-xs sm:text-sm uppercase tracking-[0.18em] shadow-[0_10px_30px_rgba(255,255,255,0.16)] hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
           >
             {isSubmitting ? (
               <>
@@ -1639,8 +1659,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </button>
         </form>
 
-        <p className="text-center text-[10px] font-bold uppercase tracking-[0.25em] text-slate-600 pb-6">
-          Nexus Private • Ambiente Criptografado
+        <p className="text-center text-[11px] font-medium tracking-[0.04em] text-zinc-500 pb-6">
+          Nexus Private · Ambiente seguro e confidencial
         </p>
       </div>
     </div>

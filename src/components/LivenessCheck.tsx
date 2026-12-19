@@ -9,31 +9,30 @@ import {
   AlertCircle,
   ShieldCheck,
   X,
-  Video
+  Lock,
+  Loader2
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { LivenessEvidence } from '../types/registration';
 import { captureVideoFrameAsJpeg } from '../utils/imageCompression';
+import {
+  GuidedStep,
+  FacePoseMeasurement,
+  loadFaceLandmarker,
+  analyzeMirroredFacePose
+} from '../utils/headPose';
 
 type LivenessStage = 'idle' | 'starting' | 'active' | 'verified' | 'error';
-type GuidedStep = 'center' | 'left' | 'right';
 
-interface DetectedFaceLike {
-  boundingBox: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  };
+interface CapturedSlot {
+  src: string;
+  yawDeg: number;
+  noseYawRatio: number;
+  sharpness: number;
+  capturedAt: string;
 }
 
-interface FaceDetectorLike {
-  detect: (source: HTMLVideoElement | HTMLCanvasElement) => Promise<DetectedFaceLike[]>;
-}
-
-interface WindowWithFaceDetector extends Window {
-  FaceDetector?: new (options?: { fastMode?: boolean; maxDetectedFaces?: number }) => FaceDetectorLike;
-}
+type CapturedMap = Partial<Record<GuidedStep, CapturedSlot>>;
 
 interface LivenessCheckProps {
   evidence: LivenessEvidence | null;
@@ -42,135 +41,316 @@ interface LivenessCheckProps {
 }
 
 const STEP_ORDER: GuidedStep[] = ['center', 'left', 'right'];
-const STEP_TIMEOUT_MS = 22000;
-const TRACK_W = 96;
-const TRACK_H = 72;
+const STEP_TIMEOUT_MS = 28000;
+const ANALYSIS_MAX_WIDTH = 320;
+const SAMPLE_INTERVAL_MS = 85;
+// MediaPipe's cached VIDEO FaceLandmarker requires strictly increasing timestamps across sessions
+let lastLandmarkerTimestampMs = 0;
+
+// Real head-pose validation thresholds (mirrored screen space: left < 0, right > 0)
+const CENTER_MAX_YAW_DEG = 10;
+const CENTER_MAX_NOSE_RATIO = 0.14;
+const CENTER_MAX_PITCH_DEG = 16;
+const CENTER_MAX_ROLL_DEG = 16;
+
+const TURN_MIN_YAW_DEG = 18;
+const TURN_MIN_DELTA_YAW_DEG = 16;
+const TURN_MIN_NOSE_RATIO = 0.22;
+const TURN_MIN_DELTA_NOSE_RATIO = 0.17;
+const OPPOSITE_MIN_SEPARATION_DEG = 30;
+const TURN_MAX_PITCH_DEG = 24;
+const TURN_MAX_ROLL_DEG = 24;
+
+const MIN_LIGHT_BRIGHTNESS = 36;
+const MAX_LIGHT_BRIGHTNESS = 242;
+const MIN_CAPTURE_SHARPNESS = 14;
+
+const HOLD_REQUIRED_MS: Record<GuidedStep, number> = {
+  center: 480,
+  left: 380,
+  right: 380
+};
 
 const STEP_META: Record<
   GuidedStep,
   {
+    stepNumber: string;
     shortLabel: string;
     title: string;
     subtitle: string;
+    targetBadge: string;
   }
 > = {
   center: {
-    shortLabel: 'Centro',
-    title: 'Centralize seu rosto',
-    subtitle: 'Posicione o rosto dentro da moldura e mantenha por 1 segundo.'
+    stepNumber: '1',
+    shortLabel: 'Frente',
+    title: 'Olhe de frente para a câmera',
+    subtitle: 'Centralize o rosto na moldura e aguarde a captura nítida.',
+    targetBadge: 'Centro (0°)'
   },
   left: {
+    stepNumber: '2',
     shortLabel: 'Esquerda',
-    title: 'Olhe para a esquerda',
-    subtitle: 'Vire o rosto suavemente para o lado esquerdo da tela.'
+    title: 'Vire o rosto para a esquerda',
+    subtitle: 'Gire a cabeça em direção à seta esquerda (←) e segure um instante.',
+    targetBadge: 'Esquerda (←)'
   },
   right: {
+    stepNumber: '3',
     shortLabel: 'Direita',
-    title: 'Olhe para a direita',
-    subtitle: 'Agora vire o rosto suavemente para o lado direito da tela.'
+    title: 'Vire o rosto para a direita',
+    subtitle: 'Gire a cabeça em direção à seta direita (→) e segure um instante.',
+    targetBadge: 'Direita (→)'
   }
 };
 
-function computeGrayscaleFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElement): Uint8Array {
-  // Mirror horizontally to match preview orientation
-  ctx.save();
-  ctx.translate(TRACK_W, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(video, 0, 0, TRACK_W, TRACK_H);
-  ctx.restore();
-
-  const img = ctx.getImageData(0, 0, TRACK_W, TRACK_H).data;
-  const gray = new Uint8Array(TRACK_W * TRACK_H);
-  for (let i = 0, p = 0; i < img.length; i += 4, p++) {
-    gray[p] = (img[i] * 77 + img[i + 1] * 150 + img[i + 2] * 29) >> 8;
-  }
-  return gray;
+function isValidJpegDataUrl(src: unknown): src is string {
+  return (
+    typeof src === 'string' &&
+    src.startsWith('data:image/jpeg;base64,') &&
+    src.length > 200
+  );
 }
 
-function measureBrightness(gray: Uint8Array): number {
-  let sum = 0;
-  let count = 0;
-  const minX = Math.floor(TRACK_W * 0.25);
-  const maxX = Math.floor(TRACK_W * 0.75);
-  const minY = Math.floor(TRACK_H * 0.15);
-  const maxY = Math.floor(TRACK_H * 0.85);
-
-  for (let y = minY; y < maxY; y++) {
-    const row = y * TRACK_W;
-    for (let x = minX; x < maxX; x++) {
-      sum += gray[row + x];
-      count++;
-    }
+function getNextMissingStep(slots: CapturedMap, preferred?: GuidedStep): GuidedStep | null {
+  if (preferred && !slots[preferred]) return preferred;
+  for (const step of STEP_ORDER) {
+    if (!slots[step]) return step;
   }
-  return count > 0 ? sum / count : 0;
+  return null;
 }
 
-function computeFrameDiffMetrics(current: Uint8Array, reference: Uint8Array) {
-  let totalDiff = 0;
-  let leftDiff = 0;
-  let rightDiff = 0;
-  let leftPixels = 0;
-  let rightPixels = 0;
+function formatAngleBadge(yawDeg: number, step: GuidedStep): string {
+  if (step === 'center') return `${Math.abs(Math.round(yawDeg))}°`;
+  const rounded = Math.round(yawDeg);
+  return `${rounded > 0 ? '+' : ''}${rounded}°`;
+}
 
-  let weightedX = 0;
-  let totalWeight = 0;
-
-  let prevSumL = 0;
-  let prevSumR = 0;
-  let currSumL = 0;
-  let currSumR = 0;
-
-  const minY = Math.floor(TRACK_H * 0.14);
-  const maxY = Math.floor(TRACK_H * 0.86);
-  const minX = Math.floor(TRACK_W * 0.12);
-  const maxX = Math.floor(TRACK_W * 0.88);
-  const midX = TRACK_W / 2;
-
-  for (let y = minY; y < maxY; y++) {
-    const row = y * TRACK_W;
-    for (let x = minX; x < maxX; x++) {
-      const idx = row + x;
-      const diff = Math.abs(current[idx] - reference[idx]);
-      totalDiff += diff;
-
-      if (diff > 14) {
-        weightedX += (x - midX) / midX * diff;
-        totalWeight += diff;
-      }
-
-      if (x < midX) {
-        leftDiff += diff;
-        leftPixels++;
-        prevSumL += reference[idx];
-        currSumL += current[idx];
-      } else {
-        rightDiff += diff;
-        rightPixels++;
-        prevSumR += reference[idx];
-        currSumR += current[idx];
-      }
-    }
+function evaluateStepPose(
+  step: GuidedStep,
+  pose: FacePoseMeasurement,
+  slots: CapturedMap
+): {
+  valid: boolean;
+  message: string;
+  hintKind: 'ok' | 'adjust' | 'wrong_dir' | 'error';
+} {
+  if (pose.faceCount === 0 || !pose.hasValidFace) {
+    return {
+      valid: false,
+      message: 'Nenhum rosto detectado. Posicione seu rosto dentro da moldura.',
+      hintKind: 'adjust'
+    };
   }
 
-  const totalPixels = leftPixels + rightPixels;
-  const meanDiff = totalPixels > 0 ? totalDiff / totalPixels : 0;
-  const leftMeanDiff = leftPixels > 0 ? leftDiff / leftPixels : 0;
-  const rightMeanDiff = rightPixels > 0 ? rightDiff / rightPixels : 0;
-  const diffBias = rightMeanDiff - leftMeanDiff; // positive = more change on right, negative = more on left
-  const luminanceShift =
-    leftPixels > 0 && rightPixels > 0
-      ? (currSumL / leftPixels - prevSumL / leftPixels) -
-        (currSumR / rightPixels - prevSumR / rightPixels)
-      : 0;
-  const centroidOffset = totalWeight > 0 ? weightedX / totalWeight : 0;
+  if (pose.faceCount > 1) {
+    return {
+      valid: false,
+      message: 'Mais de um rosto na câmera. Faça a captura sozinho(a).',
+      hintKind: 'error'
+    };
+  }
+
+  if (pose.brightness < MIN_LIGHT_BRIGHTNESS) {
+    return {
+      valid: false,
+      message: 'Ambiente muito escuro. Procure um local mais iluminado.',
+      hintKind: 'error'
+    };
+  }
+
+  if (pose.brightness > MAX_LIGHT_BRIGHTNESS) {
+    return {
+      valid: false,
+      message: 'Luz muito forte na câmera. Ajuste o ângulo para evitar reflexo.',
+      hintKind: 'adjust'
+    };
+  }
+
+  const minWidth = step === 'center' ? 0.22 : 0.16;
+  if (pose.box.width < minWidth) {
+    return {
+      valid: false,
+      message: 'Aproxime um pouco mais o rosto da câmera.',
+      hintKind: 'adjust'
+    };
+  }
+  if (pose.box.width > 0.84) {
+    return {
+      valid: false,
+      message: 'Afaste um pouco o rosto para caber inteiro na moldura.',
+      hintKind: 'adjust'
+    };
+  }
+
+  if (pose.box.noseX < 0.1 || pose.box.noseX > 0.9 || pose.box.noseY < 0.1 || pose.box.noseY > 0.9) {
+    return {
+      valid: false,
+      message: 'Mantenha o rosto centralizado dentro da moldura.',
+      hintKind: 'adjust'
+    };
+  }
+
+  const centerSlot = slots.center;
+  const baselineYaw = centerSlot ? centerSlot.yawDeg : 0;
+  const baselineRatio = centerSlot ? centerSlot.noseYawRatio : 0;
+
+  if (step === 'center') {
+    if (pose.box.centerX < 0.26 || pose.box.centerX > 0.74 || pose.box.centerY < 0.2 || pose.box.centerY > 0.8) {
+      return {
+        valid: false,
+        message: 'Centralize o rosto no meio da moldura.',
+        hintKind: 'adjust'
+      };
+    }
+    if (Math.abs(pose.yawDeg) > CENTER_MAX_YAW_DEG || Math.abs(pose.noseYawRatio) > CENTER_MAX_NOSE_RATIO) {
+      return {
+        valid: false,
+        message: 'Olhe reto para a câmera (sem virar para os lados).',
+        hintKind: 'adjust'
+      };
+    }
+    if (Math.abs(pose.pitchDeg) > CENTER_MAX_PITCH_DEG) {
+      return {
+        valid: false,
+        message: pose.pitchDeg > 0 ? 'Levante um pouco o queixo.' : 'Abaixe um pouco o queixo.',
+        hintKind: 'adjust'
+      };
+    }
+    if (Math.abs(pose.rollDeg) > CENTER_MAX_ROLL_DEG) {
+      return {
+        valid: false,
+        message: 'Mantenha a cabeça reta (sem inclinar para o ombro).',
+        hintKind: 'adjust'
+      };
+    }
+    if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
+      return {
+        valid: false,
+        message: 'Fique imóvel por um instante para focar a imagem.',
+        hintKind: 'adjust'
+      };
+    }
+    return {
+      valid: true,
+      message: 'Rosto alinhado! Segure firme...',
+      hintKind: 'ok'
+    };
+  }
+
+  if (step === 'left') {
+    if (pose.yawDeg > 10 || pose.noseYawRatio > 0.12) {
+      return {
+        valid: false,
+        message: 'Você virou para a direita. Vire para a ESQUERDA (←).',
+        hintKind: 'wrong_dir'
+      };
+    }
+
+    const deltaYaw = pose.yawDeg - baselineYaw;
+    const deltaRatio = pose.noseYawRatio - baselineRatio;
+    const rightSlot = slots.right;
+    const hasRightSep = !rightSlot || rightSlot.yawDeg - pose.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG;
+
+    if (
+      pose.yawDeg > -TURN_MIN_YAW_DEG ||
+      deltaYaw > -TURN_MIN_DELTA_YAW_DEG ||
+      pose.noseYawRatio > -TURN_MIN_NOSE_RATIO ||
+      deltaRatio > -TURN_MIN_DELTA_NOSE_RATIO ||
+      !hasRightSep
+    ) {
+      if (pose.yawDeg <= -10) {
+        return {
+          valid: false,
+          message: 'Quase lá! Vire um pouco mais para a esquerda (←).',
+          hintKind: 'adjust'
+        };
+      }
+      return {
+        valid: false,
+        message: 'Vire o rosto para a esquerda seguindo a seta (←).',
+        hintKind: 'adjust'
+      };
+    }
+
+    if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
+      return {
+        valid: false,
+        message: 'Mantenha o rosto na altura dos olhos ao virar para a esquerda.',
+        hintKind: 'adjust'
+      };
+    }
+
+    if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
+      return {
+        valid: false,
+        message: 'Segure parado na esquerda para capturar com nitidez...',
+        hintKind: 'adjust'
+      };
+    }
+
+    return {
+      valid: true,
+      message: 'Esquerda validada! Segure um instante...',
+      hintKind: 'ok'
+    };
+  }
+
+  // step === 'right'
+  if (pose.yawDeg < -10 || pose.noseYawRatio < -0.12) {
+    return {
+      valid: false,
+      message: 'Você virou para a esquerda. Vire para a DIREITA (→).',
+      hintKind: 'wrong_dir'
+    };
+  }
+
+  const deltaYaw = pose.yawDeg - baselineYaw;
+  const deltaRatio = pose.noseYawRatio - baselineRatio;
+  const leftSlot = slots.left;
+  const hasLeftSep = !leftSlot || pose.yawDeg - leftSlot.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG;
+
+  if (
+    pose.yawDeg < TURN_MIN_YAW_DEG ||
+    deltaYaw < TURN_MIN_DELTA_YAW_DEG ||
+    pose.noseYawRatio < TURN_MIN_NOSE_RATIO ||
+    deltaRatio < TURN_MIN_DELTA_NOSE_RATIO ||
+    !hasLeftSep
+  ) {
+    if (pose.yawDeg >= 10) {
+      return {
+        valid: false,
+        message: 'Quase lá! Vire um pouco mais para a direita (→).',
+        hintKind: 'adjust'
+      };
+    }
+    return {
+      valid: false,
+      message: 'Vire o rosto para a direita seguindo a seta (→).',
+      hintKind: 'adjust'
+    };
+  }
+
+  if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
+    return {
+      valid: false,
+      message: 'Mantenha o rosto na altura dos olhos ao virar para a direita.',
+      hintKind: 'adjust'
+    };
+  }
+
+  if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
+    return {
+      valid: false,
+      message: 'Segure parado na direita para capturar com nitidez...',
+      hintKind: 'adjust'
+    };
+  }
 
   return {
-    meanDiff,
-    leftMeanDiff,
-    rightMeanDiff,
-    diffBias,
-    luminanceShift,
-    centroidOffset
+    valid: true,
+    message: 'Direita validada! Segure um instante...',
+    hintKind: 'ok'
   };
 }
 
@@ -180,38 +360,80 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   onReset
 }) => {
   const [stage, setStage] = useState<LivenessStage>(evidence ? 'verified' : 'idle');
+  const [captured, setCaptured] = useState<CapturedMap>(() =>
+    evidence
+      ? {
+          center: evidence.frontSnapshot
+            ? {
+                src: evidence.frontSnapshot,
+                yawDeg: 0,
+                noseYawRatio: 0,
+                sharpness: 50,
+                capturedAt: evidence.completedAt
+              }
+            : undefined,
+          left: evidence.leftSnapshot
+            ? {
+                src: evidence.leftSnapshot,
+                yawDeg: -24,
+                noseYawRatio: -0.32,
+                sharpness: 50,
+                capturedAt: evidence.completedAt
+              }
+            : undefined,
+          right: evidence.rightSnapshot
+            ? {
+                src: evidence.rightSnapshot,
+                yawDeg: 24,
+                noseYawRatio: 0.32,
+                sharpness: 50,
+                capturedAt: evidence.completedAt
+              }
+            : undefined
+        }
+      : {}
+  );
   const [currentStep, setCurrentStep] = useState<GuidedStep>('center');
-  const [stepProgress, setStepProgress] = useState(0); // 0 to 1 for active step
-  const [completedSteps, setCompletedSteps] = useState<GuidedStep[]>([]);
+  const [stepProgress, setStepProgress] = useState(0); // 0..1 hold fill for current step
+  const [liveYawDeg, setLiveYawDeg] = useState(0);
+  const [hasLiveFace, setHasLiveFace] = useState(false);
+  const [hintText, setHintText] = useState<string>('Prepare-se em um ambiente bem iluminado.');
+  const [hintKind, setHintKind] = useState<'ok' | 'adjust' | 'wrong_dir' | 'error'>('adjust');
+  const [startingText, setStartingText] = useState<string>('Preparando verificação facial...');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [errorKind, setErrorKind] = useState<'permission' | 'device' | 'timeout' | 'lighting' | 'unsupported' | null>(null);
-  const [hintText, setHintText] = useState<string>('Mantenha o rosto bem iluminado.');
+  const [errorKind, setErrorKind] = useState<'permission' | 'device' | 'timeout' | 'model' | null>(null);
+  const [justCapturedStep, setJustCapturedStep] = useState<GuidedStep | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [justCaptured, setJustCaptured] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const trackCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
-
+  const capturedRef = useRef<CapturedMap>(captured);
+  const requestedInitialStepRef = useRef<GuidedStep>('center');
   const prevEvidenceRef = useRef<LivenessEvidence | null>(evidence);
 
-  // Sync external reset/clear
+  useEffect(() => {
+    capturedRef.current = captured;
+  }, [captured]);
+
+  // Sync external reset/update without overwriting live angle metadata
   useEffect(() => {
     const hadEvidence = prevEvidenceRef.current !== null;
     prevEvidenceRef.current = evidence;
 
-    if (evidence) {
+    if (evidence && stage !== 'active' && stage !== 'starting') {
       setStage('verified');
-    } else if (hadEvidence) {
-      setCompletedSteps([]);
+    } else if (!evidence && hadEvidence && stage === 'verified') {
+      setCaptured({});
+      capturedRef.current = {};
       setCurrentStep('center');
       setStepProgress(0);
       setStage('idle');
     }
-  }, [evidence]);
+  }, [evidence, stage]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -245,51 +467,68 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     };
   }, [stopCamera]);
 
-  const handleCancel = useCallback(() => {
-    stopCamera();
-    setStage(evidence ? 'verified' : 'idle');
-    setCurrentStep('center');
-    setCompletedSteps([]);
-    setStepProgress(0);
-    setElapsedSeconds(0);
-    setErrorMessage(null);
-    setErrorKind(null);
-  }, [evidence, stopCamera]);
+  const startCaptureSession = useCallback(
+    async (baseSlots: CapturedMap, targetStep?: GuidedStep) => {
+      const nextStep = getNextMissingStep(baseSlots, targetStep) || 'center';
+      requestedInitialStepRef.current = nextStep;
+      setCurrentStep(nextStep);
+      setStepProgress(0);
+      setLiveYawDeg(0);
+      setHasLiveFace(false);
+      setElapsedSeconds(0);
+      setErrorMessage(null);
+      setErrorKind(null);
+      setHintKind('adjust');
+      setHintText(STEP_META[nextStep].subtitle);
 
-  const startLiveness = useCallback(async () => {
-    setErrorMessage(null);
-    setErrorKind(null);
-    setCompletedSteps([]);
-    setCurrentStep('center');
-    setStepProgress(0);
-    setElapsedSeconds(0);
-    setHintText('Aguarde enquanto abrimos a câmera frontal...');
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        setErrorKind('device');
+        setErrorMessage(
+          'Seu navegador não permite acesso à câmera aqui. Abra este link no Safari (iPhone) ou Chrome (Android) em conexão segura.'
+        );
+        setStage('error');
+        return;
+      }
 
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getUserMedia !== 'function'
-    ) {
-      setErrorKind('unsupported');
-      setErrorMessage(
-        'Seu navegador não permite acesso à câmera aqui. Abra este link no Safari (iPhone) ou Chrome (Android) em conexão segura.'
-      );
-      setStage('error');
-      return;
-    }
+      stopCamera();
+      setStage('starting');
+      setStartingText('Abrindo câmera frontal...');
 
-    stopCamera();
-    setStage('starting');
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'user' },
-          width: { ideal: 640 },
-          height: { ideal: 480 }
-        },
-        audio: false
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'user' },
+            width: { ideal: 640 },
+            height: { ideal: 480 }
+          },
+          audio: false
+        });
+      } catch (err: unknown) {
+        if (unmountedRef.current) return;
+        const name = (err as { name?: string })?.name || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setErrorKind('permission');
+          setErrorMessage(
+            'Permissão da câmera negada. Libere o acesso à câmera nas configurações do navegador e toque em tentar novamente.'
+          );
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setErrorKind('device');
+          setErrorMessage('Nenhuma câmera frontal foi encontrada neste dispositivo.');
+        } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+          setErrorKind('device');
+          setErrorMessage('A câmera está sendo usada por outro aplicativo. Feche-o e tente novamente.');
+        } else {
+          setErrorKind('device');
+          setErrorMessage('Não foi possível abrir a câmera. Verifique as permissões e tente novamente.');
+        }
+        setStage('error');
+        return;
+      }
 
       if (unmountedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
@@ -297,30 +536,73 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       }
 
       streamRef.current = stream;
-      setStage('active');
-    } catch (err: unknown) {
-      const errorObj = err as { name?: string };
-      const name = errorObj?.name || '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setErrorKind('permission');
-        setErrorMessage(
-          'Permissão da câmera negada. Libere o acesso à câmera nas configurações do navegador e toque em tentar novamente.'
-        );
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        setErrorKind('device');
-        setErrorMessage('Nenhuma câmera frontal foi encontrada neste dispositivo.');
-      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-        setErrorKind('device');
-        setErrorMessage('A câmera está sendo usada por outro aplicativo. Feche-o e tente novamente.');
-      } else {
-        setErrorKind('device');
-        setErrorMessage('Não foi possível iniciar a câmera. Verifique as permissões e tente novamente.');
-      }
-      setStage('error');
-    }
-  }, [stopCamera]);
+      setStartingText('Carregando validação facial de precisão...');
 
-  // Attach stream & run guided tracking loop whenever stage becomes 'active'
+      try {
+        await loadFaceLandmarker();
+      } catch {
+        if (unmountedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stopCamera();
+        setErrorKind('model');
+        setErrorMessage(
+          'Não foi possível carregar o validador facial 3D agora. Verifique sua conexão com a internet e toque em Tentar Novamente.'
+        );
+        setStage('error');
+        return;
+      }
+
+      if (unmountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      setStage('active');
+    },
+    [stopCamera]
+  );
+
+  const handleStartFresh = useCallback(() => {
+    onReset();
+    const empty: CapturedMap = {};
+    setCaptured(empty);
+    capturedRef.current = empty;
+    startCaptureSession(empty, 'center');
+  }, [onReset, startCaptureSession]);
+
+  const handleRetakeSingleStep = useCallback(
+    (step: GuidedStep) => {
+      // Immediately clear parent verified evidence so form submit cannot proceed with incomplete angles
+      onReset();
+      const updated: CapturedMap = { ...capturedRef.current };
+      delete updated[step];
+      setCaptured(updated);
+      capturedRef.current = updated;
+      startCaptureSession(updated, step);
+    },
+    [onReset, startCaptureSession]
+  );
+
+  const handleCancel = useCallback(() => {
+    stopCamera();
+    const hasAll = Boolean(
+      capturedRef.current.center &&
+        capturedRef.current.left &&
+        capturedRef.current.right &&
+        evidence
+    );
+    setStage(hasAll ? 'verified' : 'idle');
+    setStepProgress(0);
+    setLiveYawDeg(0);
+    setHasLiveFace(false);
+    setElapsedSeconds(0);
+    setErrorMessage(null);
+    setErrorKind(null);
+  }, [evidence, stopCamera]);
+
+  // Attach video stream and run real 3D head-pose validation loop
   useEffect(() => {
     if (stage !== 'active') return;
     const video = videoRef.current;
@@ -332,123 +614,214 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       // Autoplay fallback handled by playsInline + muted
     });
 
-    if (!trackCanvasRef.current) {
-      const canvas = document.createElement('canvas');
-      canvas.width = TRACK_W;
-      canvas.height = TRACK_H;
-      trackCanvasRef.current = canvas;
+    if (!analysisCanvasRef.current) {
+      analysisCanvasRef.current = document.createElement('canvas');
     }
-
-    const trackCtx = trackCanvasRef.current.getContext('2d', { willReadFrequently: true });
-    if (!trackCtx) return;
-
-    // Initialize optional native FaceDetector
-    let faceDetector: FaceDetectorLike | null = null;
-    try {
-      const win = window as WindowWithFaceDetector;
-      if (win.FaceDetector) {
-        faceDetector = new win.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
-      }
-    } catch {
-      faceDetector = null;
-    }
+    const analysisCanvas = analysisCanvasRef.current;
+    const analysisCtx = analysisCanvas.getContext('2d', { willReadFrequently: true });
+    if (!analysisCtx) return;
 
     let cancelled = false;
-    let activeStepIndex = 0;
+    let activeStep: GuidedStep =
+      getNextMissingStep(capturedRef.current, requestedInitialStepRef.current) || 'center';
     let stepStartedAt = performance.now();
-    let holdScore = 0;
+    let holdAccumMs = 0;
     let lastSampleAt = 0;
-    let baselineFrame: Uint8Array | null = null;
-    let baselineFaceCenterX: number | null = null;
-    let detectorWorked = false;
-    let detectorBusy = false;
-    let stepCooldownUntil = 0;
-    let lastHintUpdateAt = 0;
-    const snapshots: Partial<Record<GuidedStep, string>> = {};
-    const doneSteps: GuidedStep[] = [];
+    let stepCooldownUntil = performance.now() + 300;
+    let lastHintAt = 0;
+    let lastUiUpdateAt = 0;
+    let smoothedYaw = 0;
+    let bestCandidate: CapturedSlot | null = null;
+    let landmarkerRef: Awaited<ReturnType<typeof loadFaceLandmarker>> | null = null;
 
-    const setHintThrottled = (text: string) => {
-      const now = performance.now();
-      if (now - lastHintUpdateAt > 350) {
-        lastHintUpdateAt = now;
-        setHintText(text);
-      }
-    };
+    setCurrentStep(activeStep);
+    setStepProgress(0);
+    setHintKind('adjust');
+    setHintText(STEP_META[activeStep].subtitle);
 
-    const flashCapture = () => {
-      setJustCaptured(true);
-      window.setTimeout(() => {
-        if (!cancelled) setJustCaptured(false);
-      }, 220);
-    };
+    loadFaceLandmarker()
+      .then((lm) => {
+        if (!cancelled) landmarkerRef = lm;
+      })
+      .catch(() => {
+        if (!cancelled) {
+          stopCamera();
+          setErrorKind('model');
+          setErrorMessage('Falha ao inicializar o detector facial. Tente novamente.');
+          setStage('error');
+        }
+      });
 
     timerRef.current = window.setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
 
-    const advanceStep = (step: GuidedStep, latestGray: Uint8Array) => {
-      snapshots[step] = captureVideoFrameAsJpeg(video, 360, 0.62, true, 75000);
-      doneSteps.push(step);
-      setCompletedSteps([...doneSteps]);
-      flashCapture();
-
-      if (step === 'center') {
-        baselineFrame = new Uint8Array(latestGray);
+    const updateHint = (
+      msg: string,
+      kind: 'ok' | 'adjust' | 'wrong_dir' | 'error',
+      force = false
+    ) => {
+      const now = performance.now();
+      if (force || now - lastHintAt > 240) {
+        lastHintAt = now;
+        setHintText(msg);
+        setHintKind(kind);
       }
+    };
 
-      if (activeStepIndex >= STEP_ORDER.length - 1) {
-        const result: LivenessEvidence = {
-          status: 'verified',
-          completedAt: new Date().toISOString(),
-          method: detectorWorked ? 'face_detector_guided' : 'motion_guided',
-          steps: ['center', 'left', 'right'],
-          frontSnapshot: snapshots.center || '',
-          leftSnapshot: snapshots.left || '',
-          rightSnapshot: snapshots.right || ''
-        };
-        cancelled = true;
-        stopCamera();
-        setStepProgress(1);
-        setStage('verified');
-        onComplete(result);
+    const flashCapture = (step: GuidedStep) => {
+      setJustCapturedStep(step);
+      window.setTimeout(() => {
+        if (!cancelled) setJustCapturedStep(null);
+      }, 280);
+    };
+
+    const lockCurrentStep = (step: GuidedStep, slot: CapturedSlot) => {
+      const nextSlots: CapturedMap = {
+        ...capturedRef.current,
+        [step]: slot
+      };
+      capturedRef.current = nextSlots;
+      setCaptured(nextSlots);
+      flashCapture(step);
+      bestCandidate = null;
+      holdAccumMs = 0;
+
+      const remaining = getNextMissingStep(nextSlots);
+      if (!remaining) {
+        const front = nextSlots.center;
+        const left = nextSlots.left;
+        const right = nextSlots.right;
+
+        // Final safety check: all 3 valid JPEG frames & distinct angles required
+        if (
+          front &&
+          left &&
+          right &&
+          isValidJpegDataUrl(front.src) &&
+          isValidJpegDataUrl(left.src) &&
+          isValidJpegDataUrl(right.src) &&
+          left.yawDeg <= -TURN_MIN_YAW_DEG &&
+          right.yawDeg >= TURN_MIN_YAW_DEG &&
+          right.yawDeg - left.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG
+        ) {
+          const result: LivenessEvidence = {
+            status: 'verified',
+            completedAt: new Date().toISOString(),
+            method: 'face_detector_guided',
+            steps: ['center', 'left', 'right'],
+            frontSnapshot: front.src,
+            leftSnapshot: left.src,
+            rightSnapshot: right.src
+          };
+          cancelled = true;
+          stopCamera();
+          setStepProgress(1);
+          setStage('verified');
+          onComplete(result);
+          return;
+        }
+
+        // If any angle unexpectedly failed final guard, restart from the invalid step
+        const fallbackStep: GuidedStep =
+          !front || !isValidJpegDataUrl(front.src)
+            ? 'center'
+            : !left || !isValidJpegDataUrl(left.src) || left.yawDeg > -TURN_MIN_YAW_DEG
+            ? 'left'
+            : 'right';
+        const cleaned = { ...nextSlots };
+        delete cleaned[fallbackStep];
+        capturedRef.current = cleaned;
+        setCaptured(cleaned);
+        activeStep = fallbackStep;
+        setCurrentStep(activeStep);
+        setStepProgress(0);
+        stepStartedAt = performance.now();
+        stepCooldownUntil = performance.now() + 450;
+        updateHint(STEP_META[activeStep].subtitle, 'adjust', true);
         return;
       }
 
-      activeStepIndex += 1;
-      const nextStep = STEP_ORDER[activeStepIndex];
-      setCurrentStep(nextStep);
+      activeStep = remaining;
+      setCurrentStep(activeStep);
       setStepProgress(0);
-      holdScore = 0;
       stepStartedAt = performance.now();
-      stepCooldownUntil = performance.now() + 550;
-      setHintText(
-        nextStep === 'left'
-          ? 'Agora vire o rosto devagar para a esquerda.'
-          : 'Ótimo! Agora vire o rosto devagar para a direita.'
+      stepCooldownUntil = performance.now() + 650;
+      updateHint(
+        remaining === 'left'
+          ? 'Frente capturada! Agora vire para a ESQUERDA (←).'
+          : remaining === 'right'
+          ? 'Agora vire para a DIREITA (→).'
+          : 'Olhe de frente para a câmera.',
+        'adjust',
+        true
       );
     };
 
     const tick = (now: number) => {
       if (cancelled || unmountedRef.current) return;
 
-      if (video.readyState >= 2 && video.videoWidth > 0 && now - lastSampleAt >= 85) {
+      if (
+        landmarkerRef &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0 &&
+        now - lastSampleAt >= SAMPLE_INTERVAL_MS
+      ) {
+        const dt = lastSampleAt === 0 ? SAMPLE_INTERVAL_MS : Math.min(180, now - lastSampleAt);
         lastSampleAt = now;
-
-        const gray = computeGrayscaleFrame(trackCtx, video);
-        const brightness = measureBrightness(gray);
-        const step = STEP_ORDER[activeStepIndex];
 
         if (now - stepStartedAt > STEP_TIMEOUT_MS) {
           cancelled = true;
           stopCamera();
           setErrorKind('timeout');
           setErrorMessage(
-            brightness < 38
-              ? 'Ambiente muito escuro para validar o movimento do rosto. Vá para um local mais iluminado e tente novamente.'
-              : 'Não conseguimos confirmar o movimento do rosto a tempo. Mantenha o rosto na moldura e vire suavemente para os lados.'
+            activeStep === 'center'
+              ? 'Não conseguimos confirmar seu rosto de frente a tempo. Posicione-o no centro em local iluminado e tente novamente.'
+              : activeStep === 'left'
+              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto de forma visível para o lado esquerdo (←) e tente novamente.'
+              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto de forma visível para o lado direito (→) e tente novamente.'
           );
           setStage('error');
           return;
+        }
+
+        // Draw mirrored frame into lightweight analysis canvas so landmarks match preview & saved JPEG 1:1
+        const aspect = video.videoHeight / video.videoWidth;
+        const targetW = ANALYSIS_MAX_WIDTH;
+        const targetH = Math.max(180, Math.round(targetW * aspect));
+        if (analysisCanvas.width !== targetW || analysisCanvas.height !== targetH) {
+          analysisCanvas.width = targetW;
+          analysisCanvas.height = targetH;
+        }
+
+        analysisCtx.save();
+        analysisCtx.translate(targetW, 0);
+        analysisCtx.scale(-1, 1);
+        analysisCtx.drawImage(video, 0, 0, targetW, targetH);
+        analysisCtx.restore();
+
+        let pose: FacePoseMeasurement;
+        try {
+          const ts = Math.max(Math.floor(now), lastLandmarkerTimestampMs + 1);
+          lastLandmarkerTimestampMs = ts;
+          const result = landmarkerRef.detectForVideo(analysisCanvas, ts);
+          pose = analyzeMirroredFacePose(result, analysisCtx, targetW, targetH);
+        } catch {
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+
+        if (pose.hasValidFace) {
+          smoothedYaw = smoothedYaw * 0.45 + pose.yawDeg * 0.55;
+        } else {
+          smoothedYaw = smoothedYaw * 0.7;
+        }
+
+        if (now - lastUiUpdateAt > 65) {
+          lastUiUpdateAt = now;
+          setLiveYawDeg(smoothedYaw);
+          setHasLiveFace(pose.hasValidFace);
         }
 
         if (now < stepCooldownUntil) {
@@ -456,133 +829,47 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           return;
         }
 
-        // Low light warning
-        if (brightness < 30) {
-          setHintThrottled('Ambiente muito escuro. Aproxime-se de uma luz.');
-          holdScore = Math.max(0, holdScore - 0.12);
-          setStepProgress(holdScore);
-          rafRef.current = requestAnimationFrame(tick);
-          return;
-        }
+        const evalRes = evaluateStepPose(activeStep, pose, capturedRef.current);
+        const requiredHold = HOLD_REQUIRED_MS[activeStep];
 
-        if (brightness > 240) {
-          setHintThrottled('Muita luz direta na câmera. Ajuste o ângulo.');
-          holdScore = Math.max(0, holdScore - 0.1);
-          setStepProgress(holdScore);
-          rafRef.current = requestAnimationFrame(tick);
-          return;
-        }
+        if (evalRes.valid) {
+          holdAccumMs = Math.min(requiredHold, holdAccumMs + dt);
+          updateHint(evalRes.message, evalRes.hintKind);
 
-        // Trigger async native FaceDetector check when available
-        if (faceDetector && !detectorBusy) {
-          detectorBusy = true;
-          faceDetector
-            .detect(video)
-            .then((faces) => {
-              if (cancelled || !faces.length) return;
-              const box = faces[0].boundingBox;
-              const vw = video.videoWidth || 1;
-              // Mirror X because preview is mirrored horizontally
-              const mirroredCenterX = 1 - (box.x + box.width / 2) / vw;
-              const faceRatio = box.width / vw;
-              detectorWorked = true;
-
-              if (step === 'center') {
-                if (faceRatio >= 0.18 && mirroredCenterX > 0.3 && mirroredCenterX < 0.7) {
-                  baselineFaceCenterX = mirroredCenterX;
-                  holdScore = Math.min(1, holdScore + 0.28);
-                  setHintThrottled('Perfeito! Segure um instante...');
-                } else {
-                  setHintThrottled('Centralize seu rosto dentro da moldura.');
-                  holdScore = Math.max(0, holdScore - 0.08);
-                }
-              } else if (step === 'left' && baselineFaceCenterX !== null) {
-                const shift = mirroredCenterX - baselineFaceCenterX;
-                if (shift < -0.055) {
-                  holdScore = Math.min(1, holdScore + 0.36);
-                  setHintThrottled('Movimento detectado! Segure...');
-                }
-              } else if (step === 'right' && baselineFaceCenterX !== null) {
-                const shift = mirroredCenterX - baselineFaceCenterX;
-                if (shift > 0.055) {
-                  holdScore = Math.min(1, holdScore + 0.36);
-                  setHintThrottled('Movimento detectado! Segure...');
-                }
-              }
-            })
-            .catch(() => {
-              faceDetector = null;
-            })
-            .finally(() => {
-              detectorBusy = false;
-            });
-        }
-
-        // Canvas-based optical & directional shift verification (works seamlessly on iOS Safari & Android Chrome)
-        if (step === 'center') {
-          if (!faceDetector) {
-            if (brightness >= 38 && brightness <= 232) {
-              holdScore = Math.min(1, holdScore + 0.11);
-              if (holdScore > 0.35) {
-                setHintThrottled('Ótimo! Mantenha o rosto parado na moldura...');
-              } else {
-                setHintThrottled('Posicione seu rosto de frente para a câmera.');
-              }
-            }
-          } else if (!detectorWorked) {
-            // If FaceDetector returns empty on this frame/platform, still progress smoothly when well-lit
-            if (brightness >= 42 && brightness <= 232) {
-              holdScore = Math.min(1, holdScore + 0.09);
-              setHintThrottled('Posicione seu rosto no centro da moldura.');
+          // Keep the sharpest valid frame captured during the steady hold window
+          if (
+            !bestCandidate ||
+            pose.sharpness > bestCandidate.sharpness ||
+            (activeStep === 'left' && pose.yawDeg < bestCandidate.yawDeg - 4) ||
+            (activeStep === 'right' && pose.yawDeg > bestCandidate.yawDeg + 4)
+          ) {
+            const jpeg = captureVideoFrameAsJpeg(video, 360, 0.64, true, 75000);
+            if (isValidJpegDataUrl(jpeg)) {
+              bestCandidate = {
+                src: jpeg,
+                yawDeg: pose.yawDeg,
+                noseYawRatio: pose.noseYawRatio,
+                sharpness: pose.sharpness,
+                capturedAt: new Date().toISOString()
+              };
             }
           }
 
-          setStepProgress(Math.min(1, holdScore));
-          if (holdScore >= 1) {
-            advanceStep('center', gray);
-          }
-        } else if (baselineFrame) {
-          const metrics = computeFrameDiffMetrics(gray, baselineFrame);
+          const progress = Math.min(1, holdAccumMs / requiredHold);
+          setStepProgress(progress);
 
-          // Real head turn creates measurable motion inside the oval
-          const hasMeaningfulMotion = metrics.meanDiff >= 6.8;
-          const directionalLeftSignal =
-            metrics.diffBias < -0.9 ||
-            metrics.centroidOffset < -0.06 ||
-            metrics.luminanceShift < -1.8;
-          const directionalRightSignal =
-            metrics.diffBias > 0.9 ||
-            metrics.centroidOffset > 0.06 ||
-            metrics.luminanceShift > 1.8;
-
-          if (step === 'left') {
-            if (hasMeaningfulMotion && (directionalLeftSignal || metrics.meanDiff >= 11.5)) {
-              holdScore = Math.min(1, holdScore + 0.24);
-              setHintThrottled('Ótimo movimento para a esquerda!');
-            } else if (metrics.meanDiff >= 4.2) {
-              holdScore = Math.min(1, holdScore + 0.08);
-              setHintThrottled('Vire um pouco mais o rosto para a esquerda.');
-            } else {
-              holdScore = Math.max(0, holdScore - 0.05);
-              setHintThrottled('Vire suavemente o rosto para a esquerda.');
-            }
-          } else if (step === 'right') {
-            if (hasMeaningfulMotion && (directionalRightSignal || metrics.meanDiff >= 11.5)) {
-              holdScore = Math.min(1, holdScore + 0.24);
-              setHintThrottled('Ótimo movimento para a direita!');
-            } else if (metrics.meanDiff >= 4.2) {
-              holdScore = Math.min(1, holdScore + 0.08);
-              setHintThrottled('Vire um pouco mais o rosto para a direita.');
-            } else {
-              holdScore = Math.max(0, holdScore - 0.05);
-              setHintThrottled('Agora vire suavemente para a direita.');
-            }
+          if (holdAccumMs >= requiredHold && bestCandidate) {
+            lockCurrentStep(activeStep, bestCandidate);
           }
-
-          setStepProgress(Math.min(1, holdScore));
-          if (holdScore >= 1) {
-            advanceStep(step, gray);
+        } else {
+          // Decay slowly on minor wobble, faster on wrong direction or missing face
+          const decay = evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error' ? dt * 1.4 : dt * 0.65;
+          holdAccumMs = Math.max(0, holdAccumMs - decay);
+          if (holdAccumMs === 0) {
+            bestCandidate = null;
           }
+          setStepProgress(holdAccumMs / requiredHold);
+          updateHint(evalRes.message, evalRes.hintKind);
         }
       }
 
@@ -604,14 +891,18 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     };
   }, [stage, onComplete, stopCamera]);
 
+  const completedCount = STEP_ORDER.filter((s) => Boolean(captured[s])).length;
   const totalProgressPercent = Math.round(
-    ((completedSteps.length + stepProgress) / STEP_ORDER.length) * 100
+    ((completedCount + (stage === 'active' ? stepProgress : 0)) / STEP_ORDER.length) * 100
   );
 
-  // SVG oval progress circumference approximation (rx=44, ry=46 inside 100x100)
+  // Silver SVG progress ring
   const ringRadius = 47;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - Math.min(1, totalProgressPercent / 100));
+
+  // Yaw gauge position mapped from [-40°, +40°] to [4%, 96%]
+  const gaugeDotPercent = Math.max(4, Math.min(96, 50 + (liveYawDeg / 40) * 46));
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -619,99 +910,141 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  if (stage === 'verified' && evidence) {
+  const renderCaptureSlots = (allowRetake: boolean) => (
+    <div className="grid grid-cols-3 gap-2.5">
+      {STEP_ORDER.map((stepKey, idx) => {
+        const slot = captured[stepKey];
+        const isCurrent = stage === 'active' && currentStep === stepKey && !slot;
+
+        return (
+          <div
+            key={stepKey}
+            className={cn(
+              'rounded-xl overflow-hidden border transition-all bg-[#07080C]',
+              slot
+                ? 'border-white/35 shadow-[0_4px_18px_rgba(255,255,255,0.08)]'
+                : isCurrent
+                ? 'border-white/60 ring-1 ring-white/25'
+                : 'border-white/10'
+            )}
+          >
+            <div className="relative aspect-[4/3] w-full overflow-hidden bg-black flex items-center justify-center">
+              {slot ? (
+                <>
+                  <img
+                    src={slot.src}
+                    alt={`Captura ${STEP_META[stepKey].shortLabel}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-white text-black flex items-center justify-center shadow">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/20 text-[9px] font-bold text-zinc-100 tabular-nums">
+                    {formatAngleBadge(slot.yawDeg, stepKey)}
+                  </span>
+                </>
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-1 text-zinc-500 p-1">
+                  {stepKey === 'center' && <ScanFace className={cn('w-5 h-5', isCurrent && 'text-white')} />}
+                  {stepKey === 'left' && <ArrowLeft className={cn('w-5 h-5', isCurrent && 'text-white')} />}
+                  {stepKey === 'right' && <ArrowRight className={cn('w-5 h-5', isCurrent && 'text-white')} />}
+                  <span className={cn('text-[9px] font-semibold uppercase tracking-wider', isCurrent ? 'text-zinc-200' : 'text-zinc-600')}>
+                    {isCurrent ? 'Aguardando' : 'Pendente'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-2 py-1.5 flex items-center justify-between gap-1 border-t border-white/[0.08]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-200 truncate">
+                {idx + 1}. {STEP_META[stepKey].shortLabel}
+              </span>
+              {slot && allowRetake && (
+                <button
+                  type="button"
+                  onClick={() => handleRetakeSingleStep(stepKey)}
+                  title={`Refazer ${STEP_META[stepKey].shortLabel}`}
+                  className="text-[9px] font-bold uppercase tracking-wide text-zinc-400 hover:text-white transition-colors flex items-center gap-0.5 shrink-0"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  Refazer
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  // Verified state (silver-and-white)
+  if (stage === 'verified' && evidence && captured.center && captured.left && captured.right) {
     return (
-      <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.06] p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl border border-white/30 bg-white/[0.04] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
+            <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.22)]">
               <CheckCircle2 className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-400">
-                Prova de Vida Concluída
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-white">
+                Prova de Vida Validada
               </p>
-              <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                Movimento facial validado com sucesso (centro, esquerda e direita).
+              <p className="text-xs text-zinc-300 mt-0.5 leading-relaxed">
+                Os três ângulos reais (frente, esquerda e direita) foram conferidos e travados. Toque em Refazer se desejar repetir alguma foto.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              onReset();
-              setStage('idle');
-            }}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-bold text-slate-200 hover:text-white transition-all flex items-center gap-1.5 shrink-0"
+            onClick={handleStartFresh}
+            className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/20 text-[11px] font-bold text-zinc-100 hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Refazer
+            Refazer tudo
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          {[
-            { label: 'Frente', src: evidence.frontSnapshot },
-            { label: 'Esquerda', src: evidence.leftSnapshot },
-            { label: 'Direita', src: evidence.rightSnapshot }
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl overflow-hidden border border-white/15 bg-black/50 space-y-1"
-            >
-              <div className="aspect-[4/3] w-full overflow-hidden bg-black">
-                {item.src ? (
-                  <img
-                    src={item.src}
-                    alt={`Captura ${item.label}`}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-600 text-[10px]">
-                    —
-                  </div>
-                )}
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-center text-slate-300 pb-1.5">
-                {item.label}
-              </p>
-            </div>
-          ))}
-        </div>
+        {renderCaptureSlots(true)}
 
-        <div className="flex items-center gap-2 text-[11px] text-emerald-300/90">
-          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-          <span>Evidência vinculada com segurança ao seu cadastro.</span>
+        <div className="flex items-center gap-2 text-[11px] text-zinc-300">
+          <ShieldCheck className="w-3.5 h-3.5 text-white shrink-0" />
+          <span>Três ângulos validados com detecção facial e prontos para envio.</span>
         </div>
       </div>
     );
   }
 
+  // Active / Starting camera state
   if (stage === 'active' || stage === 'starting') {
     const activeMeta = STEP_META[currentStep];
     return (
-      <div className="rounded-2xl border border-white/25 bg-[#090B10] p-4 sm:p-5 space-y-4 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+      <div className="rounded-2xl border border-white/25 bg-[#090B0F] p-4 sm:p-5 space-y-4 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
         {/* Top live status row */}
         <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-white">
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            <span>{stage === 'starting' ? 'Abrindo Câmera' : `Capturando · ${formatTimer(elapsedSeconds)}`}</span>
+          <div className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-white">
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+            <span>
+              {stage === 'starting'
+                ? 'Iniciando'
+                : `Etapa ${activeMeta.stepNumber}/3 · ${formatTimer(elapsedSeconds)}`}
+            </span>
           </div>
           <button
             type="button"
             onClick={handleCancel}
-            className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-white flex items-center gap-1 transition-colors"
+            className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-[10px] font-bold uppercase tracking-wider text-zinc-300 hover:text-white flex items-center gap-1 transition-colors"
           >
             <X className="w-3 h-3" />
             Cancelar
           </button>
         </div>
 
-        {/* Stepper progress bar */}
+        {/* Stepper progress bars */}
         <div className="grid grid-cols-3 gap-2">
-          {STEP_ORDER.map((stepKey, index) => {
-            const isDone = completedSteps.includes(stepKey);
+          {STEP_ORDER.map((stepKey) => {
+            const isDone = Boolean(captured[stepKey]);
             const isCurrent = stage === 'active' && currentStep === stepKey && !isDone;
             const fillPercent = isDone ? 100 : isCurrent ? Math.round(stepProgress * 100) : 0;
 
@@ -721,24 +1054,20 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                   <div
                     className={cn(
                       'h-full rounded-full transition-all duration-150 ease-out',
-                      isDone ? 'bg-emerald-400' : 'bg-white'
+                      isDone ? 'bg-white' : 'bg-zinc-200'
                     )}
                     style={{ width: `${fillPercent}%` }}
                   />
                 </div>
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider">
                   {isDone ? (
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <Lock className="w-3 h-3 text-white shrink-0" />
                   ) : (
-                    <span className={cn(isCurrent ? 'text-white' : 'text-slate-500')}>
-                      {index + 1}.
+                    <span className={cn(isCurrent ? 'text-white' : 'text-zinc-500')}>
+                      {STEP_META[stepKey].stepNumber}.
                     </span>
                   )}
-                  <span
-                    className={cn(
-                      isDone ? 'text-emerald-400' : isCurrent ? 'text-white' : 'text-slate-500'
-                    )}
-                  >
+                  <span className={cn(isDone || isCurrent ? 'text-white' : 'text-zinc-500')}>
                     {STEP_META[stepKey].shortLabel}
                   </span>
                 </div>
@@ -747,8 +1076,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           })}
         </div>
 
-        {/* Camera Viewport with Metallic Ring Progress */}
-        <div className="relative mx-auto w-full max-w-[300px] aspect-[3/4] sm:aspect-square rounded-[28px] overflow-hidden bg-black border border-white/15">
+        {/* Camera Viewport with Silver Ring Progress */}
+        <div className="relative mx-auto w-full max-w-[300px] aspect-[3/4] sm:aspect-square rounded-[28px] overflow-hidden bg-black border border-white/20">
           <video
             ref={videoRef}
             playsInline
@@ -757,13 +1086,13 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             className="w-full h-full object-cover -scale-x-100"
           />
 
-          {/* Capture flash feedback */}
-          {justCaptured && (
-            <div className="absolute inset-0 bg-emerald-400/25 pointer-events-none transition-opacity" />
+          {/* Capture flash feedback (silver-white) */}
+          {justCapturedStep && (
+            <div className="absolute inset-0 bg-white/30 pointer-events-none transition-opacity" />
           )}
 
-          {/* Subtle dark vignette with centered oval cutout feel */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_58%_68%_at_50%_46%,transparent_58%,rgba(7,8,11,0.82)_100%)] pointer-events-none" />
+          {/* Subtle dark vignette with centered oval cutout */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_56%_68%_at_50%_47%,transparent_58%,rgba(7,8,11,0.82)_100%)] pointer-events-none" />
 
           {/* Animated SVG progress frame */}
           <svg
@@ -775,7 +1104,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               cy="50"
               r={ringRadius}
               fill="none"
-              stroke="rgba(255,255,255,0.22)"
+              stroke="rgba(255,255,255,0.2)"
               strokeWidth="1.6"
               strokeDasharray="3 3"
             />
@@ -784,7 +1113,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               cy="50"
               r={ringRadius}
               fill="none"
-              stroke={completedSteps.length === 3 ? '#34d399' : '#f8fafc'}
+              stroke="#FFFFFF"
               strokeWidth="2.4"
               strokeLinecap="round"
               strokeDasharray={ringCircumference}
@@ -794,79 +1123,143 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             />
           </svg>
 
+          {/* Current Direction Badge */}
+          {stage === 'active' && (
+            <div className="absolute top-3.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/75 border border-white/25 text-white flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider pointer-events-none whitespace-nowrap">
+              {currentStep === 'left' && <ArrowLeft className="w-3.5 h-3.5" />}
+              {currentStep === 'center' && <ScanFace className="w-3.5 h-3.5" />}
+              <span>{activeMeta.targetBadge}</span>
+              {currentStep === 'right' && <ArrowRight className="w-3.5 h-3.5" />}
+            </div>
+          )}
+
           {/* Directional Guide Arrows */}
           {stage === 'active' && currentStep === 'left' && (
-            <div className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_25px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
+            <div className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
               <ArrowLeft className="w-5 h-5" />
             </div>
           )}
           {stage === 'active' && currentStep === 'right' && (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_25px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
               <ArrowRight className="w-5 h-5" />
-            </div>
-          )}
-          {stage === 'active' && currentStep === 'center' && (
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 border border-white/25 text-white flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider pointer-events-none">
-              <ScanFace className="w-3.5 h-3.5" />
-              <span>Olhe para frente</span>
             </div>
           )}
 
           {stage === 'starting' && (
-            <div className="absolute inset-0 bg-[#07080B]/90 flex flex-col items-center justify-center gap-3 p-4 text-center">
-              <div className="w-9 h-9 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-              <p className="text-xs font-semibold text-slate-200">
-                Solicitando acesso à câmera...
-              </p>
+            <div className="absolute inset-0 bg-[#07080B]/92 flex flex-col items-center justify-center gap-3 p-5 text-center">
+              <Loader2 className="w-8 h-8 text-white animate-spin" />
+              <p className="text-xs font-semibold text-zinc-200">{startingText}</p>
             </div>
           )}
         </div>
 
+        {/* Live Head Yaw Angle Gauge */}
+        {stage === 'active' && (
+          <div className="space-y-1.5 px-1">
+            <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-400">
+              <span className={cn(currentStep === 'left' && 'text-white font-bold')}>← Esquerda</span>
+              <span className="tabular-nums text-zinc-200">
+                {hasLiveFace ? `Ângulo: ${liveYawDeg > 0 ? '+' : ''}${Math.round(liveYawDeg)}°` : 'Sem rosto'}
+              </span>
+              <span className={cn(currentStep === 'right' && 'text-white font-bold')}>Direita →</span>
+            </div>
+            <div className="relative h-2 rounded-full bg-white/[0.08] border border-white/[0.12] overflow-hidden">
+              {/* Target Zone highlight */}
+              {currentStep === 'center' && (
+                <div className="absolute top-0 bottom-0 left-[38%] right-[38%] bg-white/25 rounded-full" />
+              )}
+              {currentStep === 'left' && (
+                <div className="absolute top-0 bottom-0 left-0 w-[30%] bg-white/25 rounded-full" />
+              )}
+              {currentStep === 'right' && (
+                <div className="absolute top-0 bottom-0 right-0 w-[30%] bg-white/25 rounded-full" />
+              )}
+              {/* Center reference notch */}
+              <div className="absolute top-0 bottom-0 left-1/2 w-px bg-white/40 -translate-x-1/2" />
+              {/* Live position dot */}
+              {hasLiveFace && (
+                <div
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-[left] duration-75"
+                  style={{ left: `${gaugeDotPercent}%` }}
+                />
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Instruction Box */}
-        <div className="rounded-xl bg-white/[0.04] border border-white/15 px-4 py-3 text-center space-y-1">
+        <div
+          className={cn(
+            'rounded-xl border px-4 py-3 text-center space-y-1 transition-colors',
+            hintKind === 'ok'
+              ? 'bg-white/[0.09] border-white/40'
+              : hintKind === 'wrong_dir' || hintKind === 'error'
+              ? 'bg-white/[0.04] border-zinc-400/50'
+              : 'bg-white/[0.03] border-white/15'
+          )}
+        >
           <div className="flex items-center justify-center gap-2 text-sm font-black tracking-tight text-white">
             {currentStep === 'left' && <ArrowLeft className="w-4 h-4 text-white" />}
             <span>{activeMeta.title}</span>
             {currentStep === 'right' && <ArrowRight className="w-4 h-4 text-white" />}
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">{hintText || activeMeta.subtitle}</p>
+          <p className="text-xs text-zinc-300 leading-relaxed">{hintText}</p>
         </div>
+
+        {/* Live 3-Angle Capture Slots */}
+        {renderCaptureSlots(false)}
       </div>
     );
   }
 
+  // Error state
   if (stage === 'error') {
     return (
-      <div className="rounded-2xl border border-red-500/35 bg-red-500/[0.06] p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400 shrink-0">
+          <div className="w-10 h-10 rounded-full bg-white/[0.08] border border-white/25 flex items-center justify-center text-white shrink-0">
             <AlertCircle className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-red-400">
+            <p className="text-xs font-black uppercase tracking-[0.14em] text-white">
               {errorKind === 'permission'
                 ? 'Acesso à câmera bloqueado'
+                : errorKind === 'model'
+                ? 'Falha ao carregar validador facial'
                 : errorKind === 'timeout'
-                ? 'Não foi possível concluir a verificação'
+                ? 'Não foi possível validar o ângulo'
                 : 'Falha na captura de vídeo'}
             </p>
-            <p className="text-xs text-slate-300 leading-relaxed">{errorMessage}</p>
+            <p className="text-xs text-zinc-300 leading-relaxed">{errorMessage}</p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={startLiveness}
-          className="w-full py-3 rounded-xl bg-white text-black hover:bg-slate-200 text-xs font-black uppercase tracking-[0.16em] transition-all flex items-center justify-center gap-2"
-        >
-          <RotateCcw className="w-4 h-4" />
-          Tentar Novamente
-        </button>
+        {completedCount > 0 && renderCaptureSlots(true)}
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onClick={() => startCaptureSession(capturedRef.current)}
+            className="flex-1 py-3 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-black uppercase tracking-[0.16em] transition-all flex items-center justify-center gap-2"
+          >
+            <RotateCcw className="w-4 h-4" />
+            {completedCount > 0 ? 'Continuar de onde parou' : 'Tentar Novamente'}
+          </button>
+          {completedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleStartFresh}
+              className="py-3 px-4 rounded-xl bg-white/[0.06] border border-white/20 text-zinc-200 hover:bg-white/[0.12] text-xs font-bold uppercase tracking-wider transition-colors"
+            >
+              Refazer tudo
+            </button>
+          )}
+        </div>
       </div>
     );
   }
 
-  // Idle state
+  // Idle state (silver-and-white)
   return (
     <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-4 sm:p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
@@ -875,49 +1268,55 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         </div>
         <div className="space-y-1 flex-1">
           <p className="text-xs font-black uppercase tracking-[0.15em] text-white">
-            Verificação Facial em Vídeo Curto
+            Verificação Facial em 3 Ângulos
           </p>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Use a câmera frontal em um local iluminado e siga as setas para olhar para o centro, esquerda e direita.
+          <p className="text-xs text-zinc-300 leading-relaxed">
+            O sistema valida a rotação real do rosto em cada direção: 1. Frente, 2. Esquerda e 3. Direita.
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { step: '1', label: 'Centralize', icon: ScanFace },
-          { step: '2', label: 'Esquerda', icon: ArrowLeft },
-          { step: '3', label: 'Direita', icon: ArrowRight }
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <div
-              key={item.step}
-              className="rounded-xl bg-black/40 border border-white/10 p-2.5 flex flex-col items-center gap-1.5 text-center"
-            >
-              <div className="w-7 h-7 rounded-full bg-white/[0.07] border border-white/20 flex items-center justify-center text-slate-200">
-                <Icon className="w-3.5 h-3.5" />
+      {completedCount > 0 ? (
+        renderCaptureSlots(true)
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { step: '1', label: 'Frente', icon: ScanFace },
+            { step: '2', label: 'Esquerda', icon: ArrowLeft },
+            { step: '3', label: 'Direita', icon: ArrowRight }
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.step}
+                className="rounded-xl bg-black/40 border border-white/10 p-2.5 flex flex-col items-center gap-1.5 text-center"
+              >
+                <div className="w-7 h-7 rounded-full bg-white/[0.07] border border-white/20 flex items-center justify-center text-zinc-200">
+                  <Icon className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-300">
+                  {item.step}. {item.label}
+                </span>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                {item.step}. {item.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       <button
         type="button"
-        onClick={startLiveness}
+        onClick={() =>
+          completedCount > 0 ? startCaptureSession(capturedRef.current) : handleStartFresh()
+        }
         className="w-full py-3.5 rounded-xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black hover:brightness-105 active:scale-[0.99] text-xs font-black uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(255,255,255,0.14)]"
       >
         <Camera className="w-4 h-4" />
-        Iniciar Prova de Vida
+        {completedCount > 0 && completedCount < 3 ? 'Continuar Prova de Vida' : 'Iniciar Prova de Vida'}
       </button>
 
-      <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400">
-        <Video className="w-3 h-3 shrink-0" />
-        <span>Apenas 3 capturas compactadas de verificação são vinculadas ao cadastro.</span>
+      <div className="flex items-center justify-center gap-1.5 text-[10px] text-zinc-400">
+        <ShieldCheck className="w-3 h-3 shrink-0" />
+        <span>Só conclui após validar e capturar os 3 ângulos reais com nitidez.</span>
       </div>
     </div>
   );

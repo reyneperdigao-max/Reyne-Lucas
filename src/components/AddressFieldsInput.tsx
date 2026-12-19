@@ -83,28 +83,26 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
   };
 
   const inputClass = cn(
-    'w-full rounded-2xl border outline-none transition-all text-sm',
-    compact ? 'px-3.5 py-3' : 'px-4 py-3.5',
+    'w-full rounded-xl border outline-none transition-colors text-base sm:text-sm',
+    compact ? 'px-3.5 py-2.5' : 'px-3.5 py-3',
     isDark
-      ? 'bg-white/[0.04] border-white/10 focus:border-white text-white placeholder:text-slate-600'
+      ? 'bg-white/[0.035] border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] text-white placeholder:text-zinc-500'
       : 'bg-slate-50 border-slate-200 focus:border-slate-900 text-slate-900 placeholder:text-slate-400'
   );
 
   const labelClass = cn(
-    'text-[10px] font-black uppercase tracking-widest ml-1 block',
-    isDark ? 'text-slate-400' : 'text-slate-500'
+    'text-[11px] font-semibold tracking-[0.01em] block',
+    isDark ? 'text-zinc-300' : 'text-slate-600'
   );
 
   return (
     <div className="space-y-3.5">
       {/* CEP + Search button */}
       <div className="space-y-1.5">
-        <label className={labelClass}>
-          CEP (Pesquisa automática de Cidade / Endereço)
-        </label>
+        <label className={labelClass}>CEP</label>
         <div className="flex gap-2">
-          <div className="relative flex-1">
-            <MapPin className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <div className="relative flex-1 min-w-0">
+            <MapPin className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               inputMode="numeric"
@@ -120,13 +118,13 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
             disabled={isSearchingCep}
             onClick={() => handleCepSearch(value.cep)}
             className={cn(
-              'px-4 rounded-2xl border font-black text-[10px] uppercase tracking-widest flex items-center gap-2 transition-all active:scale-95 shrink-0',
+              'px-3.5 sm:px-4 rounded-xl border font-semibold text-xs flex items-center gap-1.5 transition-colors active:scale-[0.98] shrink-0 whitespace-nowrap',
               isSearchingCep
                 ? isDark
-                  ? 'opacity-70 cursor-wait bg-white/15 border-white/30 text-white'
+                  ? 'opacity-70 cursor-wait bg-white/10 border-white/25 text-white'
                   : 'opacity-70 cursor-wait bg-slate-200 border-slate-300 text-slate-800'
                 : isDark
-                ? 'bg-white/10 hover:bg-[#F5F5F7] text-[#F5F5F7] hover:text-black border-white/30'
+                ? 'bg-white/[0.07] hover:bg-white text-zinc-100 hover:text-black border-white/[0.2]'
                 : 'bg-slate-900 hover:bg-black text-white border-slate-900'
             )}
           >
@@ -144,11 +142,17 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
           </button>
         </div>
 
+        <p className={cn('text-[11px] leading-snug', isDark ? 'text-zinc-500' : 'text-slate-500')}>
+          Preenchimento automático de cidade e endereço.
+        </p>
+
         {cepFeedback && (
           <div
             className={cn(
-              'flex items-center gap-1.5 text-[11px] font-bold ml-1 pt-0.5',
-              cepFeedback.type === 'success' ? 'text-emerald-400' : 'text-rose-400'
+              'flex items-center gap-1.5 text-[11px] font-medium pt-0.5',
+              cepFeedback.type === 'success'
+                ? isDark ? 'text-zinc-200' : 'text-slate-700'
+                : 'text-red-400'
             )}
           >
             {cepFeedback.type === 'success' ? (
@@ -231,7 +235,7 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
             required={required}
             value={value.city}
             onChange={(e) => onChange({ ...value, city: e.target.value })}
-            placeholder="Ex: São Paulo (ou pesquise pelo CEP)"
+            placeholder="Ex: São Paulo"
             className={inputClass}
           />
         </div>

@@ -790,6 +790,12 @@ export default function App() {
   const [monthlyClosures, setMonthlyClosures] = useState<MonthlyClosure[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileRetryKey, setProfileRetryKey] = useState(0);
+  const [dataRetryKey, setDataRetryKey] = useState(0);
+  const lastAuthUidRef = useRef<string | null>(null);
+  const profileAutoRetriedUidRef = useRef<string | null>(null);
+  const dataAutoRetriedUidRef = useRef<string | null>(null);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(() => {
     const saved = localStorage.getItem('nexus_privacy_mode');
@@ -2151,88 +2157,161 @@ export default function App() {
 
   // --- Firebase Auth ---
   useEffect(() => {
-    let unsubProfile: (() => void) | null = null;
+    const clearSessionData = () => {
+      setUserProfile(null);
+      setProfileError(null);
+      setLoans([]);
+      setActions([]);
+      setMonthlyClosures([]);
+      setRegistrationLinks([]);
+      setClientRegistrations([]);
+      setUndoEntries([]);
+      setIsSettingsLoaded(false);
+      setError(null);
+      setLoading(false);
+    };
 
     const unsubscribe = onAuthStateChanged(auth, (u) => {
+      const nextUid = u?.uid ?? null;
+      const prevUid = lastAuthUidRef.current;
+
+      if (prevUid !== nextUid) {
+        clearSessionData();
+        profileAutoRetriedUidRef.current = null;
+        dataAutoRetriedUidRef.current = null;
+        if (nextUid) {
+          setLoading(true);
+        }
+        lastAuthUidRef.current = nextUid;
+      }
+
       setUser(u);
       setIsAuthReady(true);
-
-      if (unsubProfile) {
-        unsubProfile();
-        unsubProfile = null;
-      }
-
-      if (u) {
-        // Fetch user profile
-        const userRef = doc(db, 'users', u.uid);
-        unsubProfile = onSnapshot(userRef, (docSnap) => {
-          if (docSnap.exists()) {
-            const profile = docSnap.data() as { 
-              role?: 'admin' | 'user' | 'client',
-              cpf?: string,
-              displayName?: string, 
-              pixKey?: string, 
-              pixName?: string, 
-              pixBank?: string, 
-              profilePicture?: string,
-              lastClosureDate?: string | null 
-            };
-            if (profile.lastClosureDate) {
-              const parsed = toDate(profile.lastClosureDate);
-              if (parsed && parsed.getTime() > Date.now()) {
-                console.warn('Healing future lastClosureDate for user:', profile.lastClosureDate);
-                updateDoc(userRef, { lastClosureDate: null }).catch(() => {});
-                profile.lastClosureDate = null;
-              }
-            }
-            setUserProfile(profile);
-            const savedName = profile.displayName || u.displayName || u.email?.split('@')[0] || 'Usuário';
-            const savedPic = profile.profilePicture || null;
-            const accInfo = {
-              email: u.email || '',
-              displayName: savedName,
-              profilePicture: savedPic
-            };
-            try {
-              localStorage.setItem('nexus_saved_account_info', JSON.stringify(accInfo));
-            } catch {
-              try {
-                localStorage.setItem('nexus_saved_account_info', JSON.stringify({ ...accInfo, profilePicture: null }));
-              } catch {
-                // Ignore storage quota errors
-              }
-            }
-            setSavedAccount(accInfo);
-          } else {
-            // Create profile if doesn't exist
-            const normalizedEmail = (u.email || '').trim().toLowerCase();
-            const assignedRole: 'admin' | 'client' = normalizedEmail === 'reyneperdigao@gmail.com' ? 'admin' : 'client';
-            const newProfilePayload: Record<string, unknown> = {
-              email: normalizedEmail || u.email || '',
-              role: assignedRole,
-              uid: u.uid,
-              displayName: u.displayName || '',
-              pixKey: '',
-              pixName: '',
-              pixBank: ''
-            };
-            setDoc(userRef, newProfilePayload, { merge: true }).catch(err => {
-              handleFirestoreError(err, OperationType.WRITE, `users/${u.uid}`);
-            });
-          }
-        }, (err) => {
-          handleFirestoreError(err, OperationType.GET, `users/${u.uid}`);
-        });
-      } else {
-        setUserProfile(null);
-      }
     });
 
     return () => {
       unsubscribe();
-      if (unsubProfile) unsubProfile();
     };
   }, []);
+
+  // --- User Profile Listener (isolated with automatic one-time retry) ---
+  useEffect(() => {
+    if (cadastroLinkId || !isAuthReady || !user?.uid) {
+      return;
+    }
+
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    const currentUid = user.uid;
+    const userRef = doc(db, 'users', currentUid);
+    setProfileError(null);
+
+    const scheduleProfileRetry = (err: unknown, op: OperationType) => {
+      if (cancelled) return;
+      const code = (err as { code?: string })?.code || '';
+      const isRetryable =
+        !code ||
+        code === 'permission-denied' ||
+        code === 'unavailable' ||
+        code === 'deadline-exceeded' ||
+        code === 'internal' ||
+        code === 'aborted' ||
+        code === 'failed-precondition';
+
+      if (isRetryable && profileAutoRetriedUidRef.current !== currentUid) {
+        profileAutoRetriedUidRef.current = currentUid;
+        auth.currentUser
+          ?.getIdToken(true)
+          .catch(() => {})
+          .finally(() => {
+            if (cancelled) return;
+            retryTimer = window.setTimeout(() => {
+              if (!cancelled) setProfileRetryKey((k) => k + 1);
+            }, 900);
+          });
+        return;
+      }
+
+      handleFirestoreError(err, op, `users/${currentUid}`, false);
+      setProfileError('Não foi possível carregar seu perfil. Verifique sua conexão e tente novamente.');
+      setLoading(false);
+    };
+
+    const unsubProfile = onSnapshot(
+      userRef,
+      (docSnap) => {
+        if (cancelled) return;
+        const isFromCache = docSnap.metadata.fromCache;
+        if (docSnap.exists()) {
+          const profile = docSnap.data() as {
+            role?: 'admin' | 'user' | 'client';
+            cpf?: string;
+            displayName?: string;
+            pixKey?: string;
+            pixName?: string;
+            pixBank?: string;
+            profilePicture?: string;
+            lastClosureDate?: string | null;
+          };
+          if (profile.lastClosureDate) {
+            const parsed = toDate(profile.lastClosureDate);
+            if (parsed && parsed.getTime() > Date.now()) {
+              console.warn('Healing future lastClosureDate for user:', profile.lastClosureDate);
+              updateDoc(userRef, { lastClosureDate: null }).catch(() => {});
+              profile.lastClosureDate = null;
+            }
+          }
+          setProfileError(null);
+          setUserProfile(profile);
+          const savedName = profile.displayName || user.displayName || user.email?.split('@')[0] || 'Usuário';
+          const savedPic = profile.profilePicture || null;
+          const accInfo = {
+            email: user.email || '',
+            displayName: savedName,
+            profilePicture: savedPic
+          };
+          try {
+            localStorage.setItem('nexus_saved_account_info', JSON.stringify(accInfo));
+          } catch {
+            try {
+              localStorage.setItem('nexus_saved_account_info', JSON.stringify({ ...accInfo, profilePicture: null }));
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+          setSavedAccount(accInfo);
+        } else {
+          // Wait briefly if this is only an empty local cache snapshot
+          if (isFromCache) {
+            return;
+          }
+          const normalizedEmail = (user.email || '').trim().toLowerCase();
+          const assignedRole: 'admin' | 'client' = normalizedEmail === 'reyneperdigao@gmail.com' ? 'admin' : 'client';
+          const newProfilePayload: Record<string, unknown> = {
+            email: normalizedEmail || user.email || '',
+            role: assignedRole,
+            uid: currentUid,
+            displayName: user.displayName || '',
+            pixKey: '',
+            pixName: '',
+            pixBank: ''
+          };
+          setDoc(userRef, newProfilePayload, { merge: true }).catch((err) => {
+            scheduleProfileRetry(err, OperationType.WRITE);
+          });
+        }
+      },
+      (err) => {
+        scheduleProfileRetry(err, OperationType.GET);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      unsubProfile();
+    };
+  }, [cadastroLinkId, isAuthReady, user?.uid, profileRetryKey]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
@@ -2655,9 +2734,17 @@ export default function App() {
 
   // --- Firestore Logic ---
   useEffect(() => {
-    if (cadastroLinkId || !user || !isAuthReady) {
+    const activeUid = user?.uid;
+    const activeEmail = (user?.email || '').trim().toLowerCase();
+
+    if (cadastroLinkId || !activeUid || !isAuthReady) {
       setLoans([]);
       setActions([]);
+      setMonthlyClosures([]);
+      setRegistrationLinks([]);
+      setClientRegistrations([]);
+      setUndoEntries([]);
+      setIsSettingsLoaded(false);
       setLoading(false);
       return;
     }
@@ -2667,14 +2754,54 @@ export default function App() {
       return;
     }
 
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    let emptyCacheFallbackTimer: number | null = null;
+    let hasReceivedLoansSnapshot = false;
+
+    const scheduleDataRetry = (err: unknown, op: OperationType, path: string, isCritical: boolean) => {
+      if (cancelled) return;
+      const code = (err as { code?: string })?.code || '';
+      const isRetryable =
+        !code ||
+        code === 'permission-denied' ||
+        code === 'unavailable' ||
+        code === 'deadline-exceeded' ||
+        code === 'internal' ||
+        code === 'aborted' ||
+        code === 'failed-precondition';
+
+      if (isCritical && isRetryable && dataAutoRetriedUidRef.current !== activeUid) {
+        dataAutoRetriedUidRef.current = activeUid;
+        auth.currentUser
+          ?.getIdToken(true)
+          .catch(() => {})
+          .finally(() => {
+            if (cancelled) return;
+            retryTimer = window.setTimeout(() => {
+              if (!cancelled) setDataRetryKey((k) => k + 1);
+            }, 900);
+          });
+        return;
+      }
+
+      handleFirestoreError(err, op, path, false);
+    };
+
+    const clearEmptyCacheTimer = () => {
+      if (emptyCacheFallbackTimer !== null) {
+        window.clearTimeout(emptyCacheFallbackTimer);
+        emptyCacheFallbackTimer = null;
+      }
+    };
+
     setLoading(true);
     const isClientPortalUser =
       userProfile.role === 'client' &&
-      (user.email || '').trim().toLowerCase() !== 'reyneperdigao@gmail.com';
+      activeEmail !== 'reyneperdigao@gmail.com';
 
     if (isClientPortalUser) {
-      const normalizedEmail = (user.email || '').trim().toLowerCase();
-      if (!normalizedEmail) {
+      if (!activeEmail) {
         setLoans([]);
         setActions([]);
         setLoading(false);
@@ -2683,10 +2810,11 @@ export default function App() {
 
       const qClientLoans = query(
         collection(db, 'loans'),
-        where('clientEmail', '==', normalizedEmail)
+        where('clientEmail', '==', activeEmail)
       );
 
       const unsubscribeClientLoans = onSnapshot(qClientLoans, (snapshot) => {
+        if (cancelled) return;
         const loanData: Loan[] = [];
         snapshot.forEach((docSnap) => {
           const rawLoan = { id: docSnap.id, ...docSnap.data() } as Loan;
@@ -2698,18 +2826,35 @@ export default function App() {
           return timeB - timeA;
         });
         setLoans(loanData);
+        hasReceivedLoansSnapshot = true;
+        if (snapshot.metadata.fromCache && snapshot.empty) {
+          if (emptyCacheFallbackTimer === null) {
+            emptyCacheFallbackTimer = window.setTimeout(() => {
+              if (!cancelled) setLoading(false);
+            }, 2500);
+          }
+          return;
+        }
+        clearEmptyCacheTimer();
+        setError((prev) => (prev === "Erro de permissão ou conexão com o banco de dados." ? null : prev));
         setLoading(false);
       }, (err) => {
+        if (cancelled) return;
+        clearEmptyCacheTimer();
         console.error('Error listening to client loans:', err);
-        setLoading(false);
+        scheduleDataRetry(err, OperationType.LIST, 'loans', true);
+        if (hasReceivedLoansSnapshot || dataAutoRetriedUidRef.current === activeUid) {
+          setLoading(false);
+        }
       });
 
       const qClientActions = query(
         collection(db, 'actions'),
-        where('clientEmail', '==', normalizedEmail)
+        where('clientEmail', '==', activeEmail)
       );
 
       const unsubscribeClientActions = onSnapshot(qClientActions, (snapshot) => {
+        if (cancelled) return;
         const actionData: SystemAction[] = [];
         snapshot.forEach((docSnap) => {
           actionData.push({ id: docSnap.id, ...docSnap.data() } as SystemAction);
@@ -2721,10 +2866,14 @@ export default function App() {
         });
         setActions(actionData);
       }, (err) => {
+        if (cancelled) return;
         console.error('Error listening to client actions:', err);
       });
 
       return () => {
+        cancelled = true;
+        clearEmptyCacheTimer();
+        if (retryTimer !== null) window.clearTimeout(retryTimer);
         unsubscribeClientLoans();
         unsubscribeClientActions();
       };
@@ -2732,10 +2881,11 @@ export default function App() {
 
     const q = query(
       collection(db, 'loans'),
-      where('uid', '==', user.uid)
+      where('uid', '==', activeUid)
     );
 
     const unsubscribeLoans = onSnapshot(q, (snapshot) => {
+      if (cancelled) return;
       const loanData: Loan[] = [];
       snapshot.forEach((docSnap) => {
         const rawLoan = { id: docSnap.id, ...docSnap.data() } as Loan;
@@ -2747,19 +2897,35 @@ export default function App() {
         return timeB - timeA;
       });
       setLoans(loanData);
+      hasReceivedLoansSnapshot = true;
+      if (snapshot.metadata.fromCache && snapshot.empty) {
+        if (emptyCacheFallbackTimer === null) {
+          emptyCacheFallbackTimer = window.setTimeout(() => {
+            if (!cancelled) setLoading(false);
+          }, 2500);
+        }
+        return;
+      }
+      clearEmptyCacheTimer();
+      setError((prev) => (prev === "Erro de permissão ou conexão com o banco de dados." ? null : prev));
       setLoading(false);
     }, (err) => {
+      if (cancelled) return;
+      clearEmptyCacheTimer();
       console.error('Error listening to loans:', err);
-      handleFirestoreError(err, OperationType.LIST, 'loans');
-      setLoading(false);
+      scheduleDataRetry(err, OperationType.LIST, 'loans', true);
+      if (hasReceivedLoansSnapshot || dataAutoRetriedUidRef.current === activeUid) {
+        setLoading(false);
+      }
     });
 
     const qActions = query(
       collection(db, 'actions'),
-      where('uid', '==', user.uid)
+      where('uid', '==', activeUid)
     );
 
     const unsubscribeActions = onSnapshot(qActions, (snapshot) => {
+      if (cancelled) return;
       const actionData: SystemAction[] = [];
       snapshot.forEach((doc) => {
         actionData.push({ id: doc.id, ...doc.data() } as SystemAction);
@@ -2771,22 +2937,26 @@ export default function App() {
       });
       setActions(actionData);
     }, (err) => {
+      if (cancelled) return;
       console.error('Error listening to actions:', err);
-      handleFirestoreError(err, OperationType.LIST, 'actions');
+      scheduleDataRetry(err, OperationType.LIST, 'actions', false);
     });
 
-    const qClosures = query(collection(db, 'monthly_closures'), where('userId', '==', user.uid));
+    const qClosures = query(collection(db, 'monthly_closures'), where('userId', '==', activeUid));
     const unsubscribeClosures = onSnapshot(qClosures, (snapshot) => {
+      if (cancelled) return;
       const closuresData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as MonthlyClosure));
       closuresData.sort((a, b) => (b.year * 100 + b.month) - (a.year * 100 + a.month));
       setMonthlyClosures(closuresData);
     }, (err) => {
+      if (cancelled) return;
       console.error('Error listening to monthly_closures:', err);
-      handleFirestoreError(err, OperationType.GET, 'monthly_closures');
+      scheduleDataRetry(err, OperationType.GET, 'monthly_closures', false);
     });
 
-    const settingsRef = doc(db, 'users', user.uid, 'settings', 'system');
+    const settingsRef = doc(db, 'users', activeUid, 'settings', 'system');
     const unsubscribeSettings = onSnapshot(settingsRef, (docSnap) => {
+      if (cancelled) return;
       if (docSnap.exists()) {
         const data = docSnap.data();
         let loadedTemplate = data.whatsappTemplate || DEFAULT_SETTINGS.whatsappTemplate;
@@ -2831,15 +3001,17 @@ export default function App() {
       }
       setIsSettingsLoaded(true);
     }, (err) => {
-      handleFirestoreError(err, OperationType.GET, `users/${user.uid}/settings/system`);
+      if (cancelled) return;
+      scheduleDataRetry(err, OperationType.GET, `users/${activeUid}/settings/system`, false);
       setIsSettingsLoaded(true); // Allow continuing with defaults if fetch fails
     });
 
     const qRegLinks = query(
       collection(db, 'registration_links'),
-      where('uid', '==', user.uid)
+      where('uid', '==', activeUid)
     );
     const unsubscribeRegLinks = onSnapshot(qRegLinks, (snapshot) => {
+      if (cancelled) return;
       const linksData = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data()
@@ -2847,15 +3019,17 @@ export default function App() {
       linksData.sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
       setRegistrationLinks(linksData);
     }, (err) => {
+      if (cancelled) return;
       console.error('Error listening to registration_links:', err);
-      handleFirestoreError(err, OperationType.LIST, 'registration_links');
+      scheduleDataRetry(err, OperationType.LIST, 'registration_links', false);
     });
 
     const qRegistrations = query(
       collection(db, 'client_registrations'),
-      where('uid', '==', user.uid)
+      where('uid', '==', activeUid)
     );
     const unsubscribeRegistrations = onSnapshot(qRegistrations, (snapshot) => {
+      if (cancelled) return;
       const regsData = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data()
@@ -2863,16 +3037,18 @@ export default function App() {
       regsData.sort((a, b) => (toDate(b.submittedAt)?.getTime() || 0) - (toDate(a.submittedAt)?.getTime() || 0));
       setClientRegistrations(regsData);
     }, (err) => {
+      if (cancelled) return;
       console.error('Error listening to client_registrations:', err);
-      handleFirestoreError(err, OperationType.LIST, 'client_registrations');
+      scheduleDataRetry(err, OperationType.LIST, 'client_registrations', false);
     });
 
     const qUndoHistory = query(
-      collection(db, 'users', user.uid, 'undo_history'),
+      collection(db, 'users', activeUid, 'undo_history'),
       orderBy('createdAtIso', 'desc'),
       limit(100)
     );
     const unsubscribeUndoHistory = onSnapshot(qUndoHistory, (snapshot) => {
+      if (cancelled) return;
       const entries = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...docSnap.data()
@@ -2880,10 +3056,14 @@ export default function App() {
       entries.sort((a, b) => getUndoEntryCreatedAtMs(b) - getUndoEntryCreatedAtMs(a));
       setUndoEntries(entries);
     }, (err) => {
+      if (cancelled) return;
       console.error('Error listening to undo_history:', err);
     });
 
     return () => {
+      cancelled = true;
+      clearEmptyCacheTimer();
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       hasCleanedOlderUndoRef.current = false;
       cleanedExpiredUndoIdsRef.current.clear();
       unsubscribeLoans();
@@ -2894,7 +3074,7 @@ export default function App() {
       unsubscribeRegistrations();
       unsubscribeUndoHistory();
     };
-  }, [user, isAuthReady, userProfile?.role]);
+  }, [cadastroLinkId, user?.uid, user?.email, isAuthReady, userProfile?.role, dataRetryKey]);
 
   const handleGenerateRegistrationLink = async (): Promise<string | null> => {
     if (!user) return null;
@@ -3821,7 +4001,7 @@ export default function App() {
     }
   };
 
-  const handleFirestoreError = (err: unknown, type: OperationType, path: string | null) => {
+  const handleFirestoreError = (err: unknown, type: OperationType, path: string | null, shouldThrow = true) => {
     const errInfo: FirestoreErrorInfo = {
       error: err instanceof Error ? err.message : String(err),
       operationType: type,
@@ -3840,7 +4020,9 @@ export default function App() {
     };
     console.error('Firestore Error:', JSON.stringify(errInfo));
     setError("Erro de permissão ou conexão com o banco de dados.");
-    throw new Error(JSON.stringify(errInfo));
+    if (shouldThrow) {
+      throw new Error(JSON.stringify(errInfo));
+    }
   };
 
   const addLoan = async (e: React.FormEvent) => {
@@ -6660,11 +6842,40 @@ export default function App() {
   if (user && !userProfile) {
     return (
       <div className={cn(
-        "flex flex-col items-center justify-center min-h-dvh gap-6 transition-colors duration-500",
+        "flex flex-col items-center justify-center min-h-dvh gap-6 px-6 text-center transition-colors duration-500",
         theme === 'light' ? "bg-slate-50 text-slate-900" : "bg-black text-white"
       )}>
-        <div className="w-12 h-12 border-[1px] border-brand-primary/30 border-t-brand-primary rounded-full animate-spin shadow-[0_0_30px_rgba(255,255,255,0.2)]" />
-        <span className="text-slate-500 font-black uppercase tracking-[0.4em] text-[9px]">Carregando Perfil</span>
+        {profileError ? (
+          <div className="max-w-sm w-full rounded-2xl border border-white/15 bg-white/[0.03] p-6 flex flex-col items-center gap-4">
+            <AlertCircle className="w-8 h-8 text-zinc-200" />
+            <p className="text-sm font-medium text-zinc-200">{profileError}</p>
+            <div className="flex items-center gap-3 w-full pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  profileAutoRetriedUidRef.current = null;
+                  setProfileError(null);
+                  setProfileRetryKey((k) => k + 1);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-zinc-200 transition-colors"
+              >
+                Tentar novamente
+              </button>
+              <button
+                type="button"
+                onClick={() => auth.signOut()}
+                className="px-4 py-2.5 rounded-xl border border-white/20 text-zinc-200 text-xs font-bold uppercase tracking-wider hover:bg-white/10 transition-colors"
+              >
+                Sair
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="w-12 h-12 border-[1px] border-brand-primary/30 border-t-brand-primary rounded-full animate-spin shadow-[0_0_30px_rgba(255,255,255,0.2)]" />
+            <span className="text-slate-500 font-black uppercase tracking-[0.4em] text-[9px]">Carregando Perfil</span>
+          </>
+        )}
       </div>
     );
   }
@@ -7043,7 +7254,7 @@ export default function App() {
           return (
             <header
               className={cn(
-                "shrink-0 fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(0.875rem,calc(env(safe-area-inset-top)+0.5rem))] pb-3 lg:sticky lg:top-0 lg:pt-4 lg:pb-3",
+                "shrink-0 fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(1.5rem,calc(env(safe-area-inset-top)+1rem))] pb-3 lg:sticky lg:top-0 lg:pt-4 lg:pb-3",
                 isDark
                   ? "bg-gradient-to-b from-[#09090B] via-[#09090B]/90 to-transparent lg:from-black lg:via-black/92 lg:to-transparent"
                   : "bg-gradient-to-b from-slate-50 via-slate-50/92 to-transparent"
@@ -7197,20 +7408,33 @@ export default function App() {
         "w-full max-w-full flex-1 lg:min-h-0 lg:overflow-y-auto overflow-x-clip custom-scrollbar px-4 sm:px-6 lg:px-8 pb-[calc(5.75rem+max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem)))] lg:py-8 relative z-10",
         isDark ? "bg-[#09090B] lg:bg-black" : "bg-slate-50",
         activeTab === 'Principal'
-          ? "pt-[calc(4.1rem+max(0.875rem,calc(env(safe-area-inset-top)+0.5rem)))] lg:pt-3"
-          : "pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]"
+          ? "pt-[calc(4.1rem+max(1.5rem,calc(env(safe-area-inset-top)+1rem)))] lg:pt-3"
+          : "pt-[max(1.75rem,calc(env(safe-area-inset-top)+1.15rem))]"
       )}>
         <div className="w-full max-w-[1680px] mx-auto space-y-3 sm:space-y-6">
         {/* Error Alert */}
         {error && (
-          <div className="bg-brand-danger/10 border border-brand-danger/25 text-brand-danger p-4 sm:p-5 rounded-2xl flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <AlertCircle className="w-5 h-5" />
-              <span className="font-bold tracking-tight">{error}</span>
+          <div className="bg-brand-danger/10 border border-brand-danger/25 text-brand-danger p-4 sm:p-5 rounded-2xl flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span className="font-bold tracking-tight text-sm">{error}</span>
             </div>
-            <button onClick={() => setError(null)} className="p-2 hover:bg-white/5 rounded-xl transition-colors">
-              <ChevronRight className="w-5 h-5 rotate-90" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  dataAutoRetriedUidRef.current = null;
+                  setError(null);
+                  setDataRetryKey((k) => k + 1);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                Recarregar
+              </button>
+              <button type="button" onClick={() => setError(null)} className="p-2 hover:bg-white/5 rounded-xl transition-colors" aria-label="Fechar aviso">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
