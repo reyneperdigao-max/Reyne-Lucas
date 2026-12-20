@@ -6893,18 +6893,46 @@ export default function App() {
     );
   }
 
-  const menuItems = [
-    { id: 'Principal', label: 'Principal', icon: BarChart3 },
-    { id: 'Empréstimos', label: 'Empréstimos', icon: DollarSign },
-    { id: 'Clientes', label: 'Clientes', icon: Users },
-    { id: 'Cadastro Online', label: 'Cadastro Online', icon: UserPlus },
-    { id: 'Transações', label: 'Transações', icon: Wallet },
-    { id: 'Agendados', label: 'Agendamentos', icon: Calendar },
-    { id: 'Notificações', label: 'Alertas', icon: Bell },
-    { id: 'Relatórios', label: 'Relatórios', icon: FileText },
-    { id: 'Reverter Ações', label: 'Reverter Ações', icon: RotateCcw },
-    { id: 'Configurações', label: 'Configurações', icon: Settings },
-    { id: 'Suporte', label: 'Suporte', icon: Headphones },
+  const menuSections: Array<{
+    id: string;
+    title: string;
+    items: Array<{ id: typeof activeTab; label: string; icon: React.ComponentType<{ className?: string }> }>;
+  }> = [
+    {
+      id: 'overview',
+      title: 'Visão Geral',
+      items: [
+        { id: 'Principal', label: 'Principal', icon: BarChart3 },
+      ],
+    },
+    {
+      id: 'operations',
+      title: 'Operações',
+      items: [
+        { id: 'Empréstimos', label: 'Empréstimos', icon: DollarSign },
+        { id: 'Clientes', label: 'Clientes', icon: Users },
+        { id: 'Cadastro Online', label: 'Cadastro Online', icon: UserPlus },
+        { id: 'Transações', label: 'Transações', icon: Wallet },
+        { id: 'Agendados', label: 'Agendamentos', icon: Calendar },
+      ],
+    },
+    {
+      id: 'control',
+      title: 'Controle',
+      items: [
+        { id: 'Notificações', label: 'Alertas', icon: Bell },
+        { id: 'Relatórios', label: 'Relatórios', icon: FileText },
+        { id: 'Reverter Ações', label: 'Reverter Ações', icon: RotateCcw },
+      ],
+    },
+    {
+      id: 'system',
+      title: 'Sistema',
+      items: [
+        { id: 'Configurações', label: 'Configurações', icon: Settings },
+        { id: 'Suporte', label: 'Suporte', icon: Headphones },
+      ],
+    },
   ];
 
   const handleSaveSystemSettings = async (settings: SystemSettings) => {
@@ -6995,10 +7023,13 @@ export default function App() {
       {/* Sidebar - Desktop */}
       <aside className={cn(
         "hidden lg:flex flex-col shrink-0 sticky top-0 h-dvh border-r transition-all duration-300 z-50 overflow-hidden",
-        isSidebarCollapsed ? "w-20" : "w-60",
-        isDark ? "bg-black border-[#27272A]" : "bg-white border-slate-200/80"
+        isSidebarCollapsed ? "w-[74px]" : "w-[248px]",
+        isDark ? "bg-[#08090C] border-white/[0.08]" : "bg-white border-slate-200/80"
       )}>
-        <div className={cn("px-6 pt-8 pb-6 flex items-center gap-3 transition-all", isSidebarCollapsed ? "px-5 pt-8 pb-5 justify-center" : "")}>
+        <div className={cn(
+          "flex items-center gap-3 shrink-0 transition-all",
+          isSidebarCollapsed ? "px-4 pt-7 pb-4 justify-center" : "px-5 pt-7 pb-4"
+        )}>
           <button
             type="button"
             onClick={() => {
@@ -7010,122 +7041,168 @@ export default function App() {
             aria-expanded={!isSidebarCollapsed}
             title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
             className={cn(
-              "w-10 h-10 rounded-xl border flex items-center justify-center overflow-hidden shrink-0 cursor-pointer transition-all duration-200 active:scale-95 focus:outline-none focus-visible:ring-1",
+              "w-9 h-9 rounded-xl border flex items-center justify-center overflow-hidden shrink-0 cursor-pointer transition-all duration-200 active:scale-95 focus:outline-none focus-visible:ring-1",
               isDark
-                ? "bg-black border-[#3F3F46] hover:border-[#A1A1AA] focus-visible:ring-[#D4D4D8]"
+                ? "bg-[#0E1015] border-white/15 hover:border-white/35 focus-visible:ring-white/60"
                 : "bg-white border-slate-300 hover:border-slate-500 focus-visible:ring-slate-900"
             )}
           >
             {userProfile?.profilePicture ? (
               <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="Perfil" />
             ) : (
-              <NexusLogo className="w-9 h-9" />
+              <NexusLogo className="w-8 h-8" />
             )}
           </button>
           {!isSidebarCollapsed && (
             <div className="animate-in fade-in slide-in-from-left-2 duration-300 min-w-0">
               <h1 className={cn(
-                "text-lg font-bold tracking-[0.04em] leading-none transition-colors",
+                "text-[17px] font-bold tracking-[0.06em] leading-none transition-colors uppercase",
                 isDark ? "text-white" : "text-slate-900"
               )}>Nexus</h1>
-              <span className={cn("text-[10px] uppercase tracking-[0.28em] font-bold", isDark ? "text-[#D4D4D8]" : "text-slate-500")}>Private</span>
+              <span className={cn("text-[9px] uppercase tracking-[0.3em] font-semibold block mt-1", isDark ? "text-zinc-400" : "text-slate-500")}>Private</span>
             </div>
           )}
         </div>
 
         {!isSidebarCollapsed && (
-          <div className="px-3.5 mb-3.5 shrink-0">
+          <div className="px-4 pb-4 shrink-0 border-b border-white/[0.06]">
             <NexusAnimatedPill text="Gerencie seus empréstimos" isDark={isDark} />
           </div>
         )}
 
-        <nav className={cn("flex-1 space-y-1 transition-all", isSidebarCollapsed ? "px-2" : "px-3.5")}>
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  changeTab(item.id as typeof activeTab);
-                  setCommand('');
-                  setShowOnlyOverdue(false);
-                }}
-                className={cn(
-                  "w-full flex items-center transition-all duration-200 group relative overflow-hidden",
-                  isSidebarCollapsed ? "justify-center p-3.5 rounded-xl" : "gap-3.5 px-4 py-3 rounded-xl",
-                  isActive 
-                    ? (isDark ? "bg-white text-black font-bold border border-white" : "bg-slate-900 text-white font-bold border border-slate-900")
-                    : cn("text-zinc-400", isDark ? "hover:text-white hover:bg-white/[0.04]" : "hover:text-slate-900 hover:bg-slate-100")
-                )}
-                title={isSidebarCollapsed ? item.label : ""}
-              >
-
-                <Icon className={cn(
-                  "w-[18px] h-[18px] shrink-0 transition-colors duration-200", 
-                  isActive ? (isDark ? "text-black" : "text-white") : "group-hover:text-white"
-                )} />
-                {!isSidebarCollapsed && (
-                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] whitespace-nowrap">
-                    {item.label}
-                  </span>
-                )}
-                {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
-                  <span className={cn(
-                    "ml-auto px-1.5 py-0.5 rounded-md text-[9px] font-bold leading-none tabular-nums",
-                    isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
-                    isActive ? "bg-black text-white" : "bg-white text-black"
-                  )}>
-                    {pendingRegistrationsCount}
-                  </span>
-                )}
-                {!isActive && !isSidebarCollapsed && !(item.id === 'Cadastro Online' && pendingRegistrationsCount > 0) && (
-                  <div className="absolute right-3.5 transform translate-x-2 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 transition-all duration-200">
-                    <ChevronRight className="w-3.5 h-3.5 opacity-45" />
-                  </div>
-                )}
-              </button>
-            );
-          })}
+        <nav
+          aria-label="Navegação principal"
+          className={cn(
+            "flex-1 overflow-y-auto no-scrollbar py-3",
+            isSidebarCollapsed ? "px-2" : "px-3"
+          )}
+        >
+          {menuSections.map((section, sectionIdx) => (
+            <div
+              key={section.id}
+              className={cn(
+                sectionIdx > 0 && (isSidebarCollapsed
+                  ? "mt-3 pt-3 border-t border-white/[0.07]"
+                  : "mt-4 pt-3.5 border-t border-white/[0.06]")
+              )}
+            >
+              {!isSidebarCollapsed && (
+                <p className={cn(
+                  "px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] select-none",
+                  isDark ? "text-zinc-500" : "text-slate-400"
+                )}>
+                  {section.title}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        changeTab(item.id);
+                        setCommand('');
+                        setShowOnlyOverdue(false);
+                      }}
+                      className={cn(
+                        "w-full flex items-center transition-colors duration-150 group relative rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40",
+                        isSidebarCollapsed ? "justify-center h-10" : "gap-3 px-3 py-2.5",
+                        isActive
+                          ? (isDark
+                              ? "bg-gradient-to-r from-white/[0.10] via-white/[0.05] to-transparent text-white font-semibold"
+                              : "bg-slate-900/[0.07] text-slate-950 font-semibold")
+                          : (isDark
+                              ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.035] font-medium"
+                              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium")
+                      )}
+                      title={isSidebarCollapsed ? item.label : ""}
+                    >
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[2.5px] rounded-r-full",
+                            isDark ? "bg-white shadow-[0_0_10px_rgba(255,255,255,0.45)]" : "bg-slate-900"
+                          )}
+                        />
+                      )}
+                      <Icon className={cn(
+                        "w-[17px] h-[17px] shrink-0 transition-colors duration-150",
+                        isActive
+                          ? (isDark ? "text-white" : "text-slate-950")
+                          : (isDark ? "text-zinc-500 group-hover:text-zinc-200" : "text-slate-400 group-hover:text-slate-700")
+                      )} />
+                      {!isSidebarCollapsed && (
+                        <span className="text-[12.5px] tracking-[0.01em] whitespace-nowrap truncate">
+                          {item.label}
+                        </span>
+                      )}
+                      {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
+                        <span className={cn(
+                          "ml-auto px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold leading-none tabular-nums border",
+                          isSidebarCollapsed && "absolute top-1.5 right-1.5 ml-0",
+                          isDark
+                            ? (isActive
+                                ? "bg-white text-black border-white"
+                                : "bg-white/[0.08] text-zinc-200 border-white/15")
+                            : "bg-slate-900 text-white border-slate-900"
+                        )}>
+                          {pendingRegistrationsCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
-        <div className={cn("transition-all", isSidebarCollapsed ? "p-2" : "p-3.5")}>
-          <div className={cn(
-            "border transition-colors overflow-hidden",
-            isSidebarCollapsed ? "p-2 rounded-xl" : "p-3.5 rounded-2xl",
-            isDark ? "bg-black border-[#3F3F46]" : "bg-slate-50 border-slate-200/80"
-          )}>
-            <div className={cn("flex items-center mb-3", isSidebarCollapsed ? "justify-center mb-0" : "gap-3")}>
-              <div className={cn(
-                "w-9 h-9 rounded-xl border flex items-center justify-center overflow-hidden shrink-0",
-                isDark ? "bg-white/[0.04] border-[#3F3F46]" : "bg-slate-100 border-slate-200"
-              )}>
-                {userProfile?.profilePicture ? (
-                  <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="User" />
-                ) : (
-                  <UserIcon className={cn("w-4 h-4", isDark ? "text-[#D4D4D8]" : "text-slate-600")} />
-                )}
-              </div>
-              {!isSidebarCollapsed && (
-                <div className="flex flex-col truncate">
-                  <span className={cn("text-xs font-bold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
-                    {userProfile?.displayName || user.displayName || 'Usuário'}
-                  </span>
-                  <span className={cn("text-[10px] font-medium truncate", isDark ? "text-[#A1A1AA]" : "text-slate-500")}>
-                    {user.email}
-                  </span>
-                </div>
+        <div className={cn(
+          "shrink-0 border-t transition-all",
+          isDark ? "border-white/[0.08]" : "border-slate-200/80",
+          isSidebarCollapsed ? "p-2.5" : "p-3.5"
+        )}>
+          <div className={cn("flex items-center", isSidebarCollapsed ? "justify-center" : "gap-2.5 px-1 mb-3")}>
+            <div className={cn(
+              "w-8 h-8 rounded-full border flex items-center justify-center overflow-hidden shrink-0",
+              isDark ? "bg-white/[0.05] border-white/20" : "bg-slate-100 border-slate-300"
+            )}>
+              {userProfile?.profilePicture ? (
+                <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="User" />
+              ) : (
+                <UserIcon className={cn("w-4 h-4", isDark ? "text-zinc-300" : "text-slate-600")} />
               )}
             </div>
             {!isSidebarCollapsed && (
-              <button 
-                onClick={() => auth.signOut()}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-[10px] font-bold uppercase tracking-[0.14em] bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/15 transition-colors duration-200"
-              >
-                <LogOut className="w-3.5 h-3.5" /> Sair do Sistema
-              </button>
+              <div className="flex flex-col min-w-0">
+                <span className={cn("text-xs font-semibold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
+                  {userProfile?.displayName || user.displayName || 'Usuário'}
+                </span>
+                <span className={cn("text-[10.5px] font-normal truncate", isDark ? "text-zinc-500" : "text-slate-500")}>
+                  {user.email}
+                </span>
+              </div>
             )}
           </div>
+          {!isSidebarCollapsed && (
+            <button 
+              type="button"
+              onClick={() => auth.signOut()}
+              className={cn(
+                "w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[11px] font-semibold uppercase tracking-[0.14em] border transition-colors duration-150 cursor-pointer",
+                isDark
+                  ? "bg-white/[0.04] hover:bg-white/[0.10] text-zinc-200 hover:text-white border-white/[0.12] hover:border-white/25"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-950 border-slate-200"
+              )}
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Sair</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -7137,82 +7214,143 @@ export default function App() {
             onClick={() => setIsMobileSidebarOpen(false)}
           />
           <aside className={cn(
-            "absolute inset-y-0 left-0 w-[80vw] max-w-[272px] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.5rem))] flex flex-col overflow-y-auto overflow-x-hidden animate-in slide-in-from-left duration-300",
-            isDark ? "bg-[#050505] border-r border-surface-border" : "bg-white border-r border-slate-200"
+            "absolute inset-y-0 left-0 w-[82vw] max-w-[280px] pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(2.25rem,calc(env(safe-area-inset-top)+1.25rem))] flex flex-col overflow-hidden animate-in slide-in-from-left duration-300",
+            isDark ? "bg-[#08090C] border-r border-white/[0.10] shadow-[18px_0_48px_rgba(0,0,0,0.65)]" : "bg-white border-r border-slate-200 shadow-2xl"
           )}>
-            <div className="flex items-center justify-between pt-1 mb-5 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <NexusLogo className="w-8 h-8 shrink-0" />
-                <div className="min-w-0">
-                  <h1 className={cn("text-lg font-black tracking-tight leading-none truncate transition-colors", isDark ? "text-white" : "text-slate-900")}>NEXUS</h1>
-                  <span className="text-[8px] font-black uppercase tracking-[0.25em] text-brand-primary block mt-0.5">Private</span>
+            <div className="px-4 shrink-0">
+              <div className="flex items-center justify-between pt-1 mb-4">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={cn(
+                    "w-8 h-8 rounded-lg border flex items-center justify-center overflow-hidden shrink-0",
+                    isDark ? "bg-[#0E1015] border-white/15" : "bg-slate-50 border-slate-200"
+                  )}>
+                    <NexusLogo className="w-7 h-7 shrink-0" />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className={cn("text-[16px] font-bold tracking-[0.08em] leading-none truncate transition-colors uppercase", isDark ? "text-white" : "text-slate-900")}>NEXUS</h1>
+                    <span className={cn("text-[8.5px] font-semibold uppercase tracking-[0.3em] block mt-1", isDark ? "text-zinc-400" : "text-slate-500")}>Private</span>
+                  </div>
                 </div>
-              </div>
-              <button 
-                onClick={() => setIsMobileSidebarOpen(false)}
-                className="p-2 -mr-1 rounded-xl text-slate-400 hover:text-white transition-colors shrink-0"
-                aria-label="Fechar menu"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="mb-4 shrink-0">
-              <NexusAnimatedPill text="Gerencie seus empréstimos" isDark={isDark} />
-            </div>
-
-            <nav className="flex-1 space-y-1 overflow-y-auto no-scrollbar pr-0.5">
-              {menuItems.map((item) => (
-                <button
-                  key={`mobile-${item.id}`}
-                  onClick={() => {
-                    changeTab(item.id as typeof activeTab);
-                    setCommand('');
-                    setShowOnlyOverdue(false);
-                    setIsMobileSidebarOpen(false);
-                  }}
+                <button 
+                  type="button"
+                  onClick={() => setIsMobileSidebarOpen(false)}
                   className={cn(
-                    "w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all relative overflow-hidden min-w-0",
-                    activeTab === item.id 
-                      ? "bg-brand-primary text-black font-black border border-brand-primary shadow-lg shadow-brand-primary/20" 
-                      : cn("text-slate-500", isDark ? "hover:bg-surface-800 hover:text-white" : "hover:bg-slate-100 hover:text-slate-900")
+                    "w-8 h-8 rounded-lg border inline-flex items-center justify-center transition-colors shrink-0",
+                    isDark ? "border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.06]" : "border-slate-200 text-slate-500 hover:text-slate-900"
+                  )}
+                  aria-label="Fechar menu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="pb-4 border-b border-white/[0.06]">
+                <NexusAnimatedPill text="Gerencie seus empréstimos" isDark={isDark} />
+              </div>
+            </div>
+
+            <nav aria-label="Menu do sistema" className="flex-1 overflow-y-auto no-scrollbar px-3 py-3">
+              {menuSections.map((section, sectionIdx) => (
+                <div
+                  key={`mobile-sec-${section.id}`}
+                  className={cn(
+                    sectionIdx > 0 && (isDark ? "mt-4 pt-3.5 border-t border-white/[0.06]" : "mt-4 pt-3.5 border-t border-slate-200/80")
                   )}
                 >
-                  <item.icon className="w-4 h-4 shrink-0" />
-                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] truncate">{item.label}</span>
-                  {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
-                    <span className={cn(
-                      "ml-auto px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0 tabular-nums",
-                      activeTab === item.id ? "bg-black text-white" : "bg-brand-primary text-black"
-                    )}>
-                      {pendingRegistrationsCount}
-                    </span>
-                  )}
-                </button>
+                  <p className={cn(
+                    "px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] select-none",
+                    isDark ? "text-zinc-500" : "text-slate-400"
+                  )}>
+                    {section.title}
+                  </p>
+                  <div className="space-y-0.5">
+                    {section.items.map((item) => {
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={`mobile-${item.id}`}
+                          type="button"
+                          onClick={() => {
+                            changeTab(item.id);
+                            setCommand('');
+                            setShowOnlyOverdue(false);
+                            setIsMobileSidebarOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors duration-150 relative min-w-0",
+                            isActive
+                              ? (isDark
+                                  ? "bg-gradient-to-r from-white/[0.11] via-white/[0.05] to-transparent text-white font-semibold"
+                                  : "bg-slate-900/[0.07] text-slate-950 font-semibold")
+                              : (isDark
+                                  ? "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] font-medium"
+                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium")
+                          )}
+                        >
+                          {isActive && (
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[2.5px] rounded-r-full",
+                                isDark ? "bg-white shadow-[0_0_10px_rgba(255,255,255,0.45)]" : "bg-slate-900"
+                              )}
+                            />
+                          )}
+                          <item.icon className={cn(
+                            "w-[17px] h-[17px] shrink-0 transition-colors",
+                            isActive
+                              ? (isDark ? "text-white" : "text-slate-950")
+                              : (isDark ? "text-zinc-500" : "text-slate-400")
+                          )} />
+                          <span className="text-[13px] tracking-[0.01em] truncate">{item.label}</span>
+                          {item.id === 'Cadastro Online' && pendingRegistrationsCount > 0 && (
+                            <span className={cn(
+                              "ml-auto px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold leading-none shrink-0 tabular-nums border",
+                              isDark
+                                ? (isActive
+                                    ? "bg-white text-black border-white"
+                                    : "bg-white/[0.08] text-zinc-200 border-white/15")
+                                : "bg-slate-900 text-white border-slate-900"
+                            )}>
+                              {pendingRegistrationsCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ))}
             </nav>
 
-            <div className={cn("pt-3.5 border-t mt-3 shrink-0", isDark ? "border-white/10" : "border-slate-200")}>
+            <div className={cn("px-4 pt-3.5 border-t shrink-0", isDark ? "border-white/[0.08]" : "border-slate-200")}>
               <div className="flex items-center gap-2.5 mb-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 overflow-hidden shrink-0">
+                <div className={cn(
+                  "w-9 h-9 rounded-full border overflow-hidden shrink-0 flex items-center justify-center",
+                  isDark ? "bg-white/[0.05] border-white/20" : "bg-slate-100 border-slate-300"
+                )}>
                   {userProfile?.profilePicture ? (
                     <img src={userProfile.profilePicture} className="w-full h-full object-cover" alt="Profile" />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-brand-primary/10 text-brand-primary">
-                      <UserIcon className="w-4 h-4" />
-                    </div>
+                    <UserIcon className={cn("w-4 h-4", isDark ? "text-zinc-300" : "text-slate-600")} />
                   )}
                 </div>
                 <div className="flex-1 min-w-0 overflow-hidden">
-                  <p className={cn("text-xs font-bold truncate transition-colors", isDark ? "text-white" : "text-slate-900")}>
+                  <p className={cn("text-xs font-semibold truncate transition-colors", isDark ? "text-white" : "text-slate-900")}>
                     {userProfile?.displayName || user.displayName || 'Usuário'}
                   </p>
-                  <p className="text-[10px] text-slate-500 truncate">{user.email}</p>
+                  <p className={cn("text-[10.5px] truncate", isDark ? "text-zinc-500" : "text-slate-500")}>{user.email}</p>
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => auth.signOut()}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-brand-danger bg-brand-danger/10 border border-brand-danger/20 active:scale-[0.98] transition-all"
+                className={cn(
+                  "w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-[11px] font-semibold uppercase tracking-[0.14em] border active:scale-[0.98] transition-colors",
+                  isDark
+                    ? "bg-white/[0.04] hover:bg-white/[0.10] text-zinc-200 hover:text-white border-white/[0.12]"
+                    : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200"
+                )}
               >
                 <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span>Sair</span>
