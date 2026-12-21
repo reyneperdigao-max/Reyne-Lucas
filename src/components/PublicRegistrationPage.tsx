@@ -2387,10 +2387,27 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           (liveLivenessDone ? 1 : 0) +
           (liveTermsAccepted ? 1 : 0)
         }
+        completionStatus={{
+          addressDone: liveAddressDone,
+          professionDone: liveProfessionDone,
+          incomeDone: liveIncomeDone,
+          documentDone: liveDocumentDone,
+          livenessDone: liveLivenessDone,
+          termsAccepted: liveTermsAccepted
+        }}
+        livenessEvidence={livenessEvidence}
+        documentUploadedAt={idDocumentUploadedAt}
         isOpen={isHelpOpen}
         onOpenChange={setIsHelpOpen}
         onAutofillFields={handleAssistantAutofill}
         onJumpToStage={handleJumpToAssistantStage}
+        onLivenessComplete={(result) => {
+          setLivenessEvidence(result);
+          setErrorMsg(null);
+        }}
+        onLivenessReset={() => setLivenessEvidence(null)}
+        onTriggerDocumentCamera={() => docCameraInputRef.current?.click()}
+        onTriggerDocumentFile={() => docFileInputRef.current?.click()}
       />
     </div>
   );

@@ -205,21 +205,104 @@ export function matchProfessionOption(raw: string): {
   };
 }
 
+export type AssistantAction =
+  | 'use_location'
+  | 'start_liveness'
+  | 'upload_document';
+
+export interface GuidedFallbackResult {
+  text: string;
+  action?: AssistantAction;
+}
+
+export interface RegistrationCompletionStatus {
+  addressDone: boolean;
+  professionDone: boolean;
+  incomeDone: boolean;
+  documentDone: boolean;
+  livenessDone: boolean;
+  termsAccepted: boolean;
+}
+
+export function getNextPendingStage(status: RegistrationCompletionStatus): AssistantStage {
+  if (!status.addressDone) return 'address';
+  if (!status.professionDone) return 'profession';
+  if (!status.incomeDone) return 'income';
+  if (!status.documentDone) return 'document';
+  if (!status.livenessDone) return 'liveness';
+  return 'terms';
+}
+
+export function inferContextualAction(
+  question: string,
+  stage: AssistantStage
+): AssistantAction | undefined {
+  const q = normalizeText(question);
+  if (
+    q.includes('cep') ||
+    q.includes('localizacao') ||
+    q.includes('gps') ||
+    q.includes('nao sei meu endereco') ||
+    q.includes('nao sei o endereco') ||
+    q.includes('encontrar meu endereco')
+  ) {
+    return 'use_location';
+  }
+  if (
+    q.includes('facial') ||
+    q.includes('prova de vida') ||
+    q.includes('rosto') ||
+    q.includes('camera') ||
+    q.includes('selfie') ||
+    q.includes('biometria')
+  ) {
+    return 'start_liveness';
+  }
+  if (
+    q.includes('documento') ||
+    q.includes('foto') ||
+    q.includes('rg') ||
+    q.includes('cnh') ||
+    q.includes('identidade')
+  ) {
+    return 'upload_document';
+  }
+  if (stage === 'liveness') return 'start_liveness';
+  if (stage === 'document') return 'upload_document';
+  return undefined;
+}
+
 /**
- * Local instant FAQ fallback for the most common questions when the AI service
- * is temporarily busy or unreachable.
+ * Conversational guided fallback with real interactive actions when the AI
+ * service is temporarily busy or unreachable.
  */
-export function getLocalFaqFallback(question: string, stage: AssistantStage): string | null {
+export function getGuidedFallbackResponse(
+  question: string,
+  stage: AssistantStage
+): GuidedFallbackResult | null {
   const q = normalizeText(question);
 
-  if (q.includes('cep')) {
-    return 'Se não souber o CEP agora, você pode preencher rua, bairro, cidade e estado manualmente. Se lembrar o CEP depois, basta digitá-lo que o endereço é preenchido automaticamente.';
+  if (
+    q.includes('cep') ||
+    q.includes('localizacao') ||
+    q.includes('nao sei meu endereco') ||
+    q.includes('nao sei o endereco')
+  ) {
+    return {
+      text: 'Sem problema! Posso usar a localização do seu aparelho para encontrar seu CEP, rua, bairro, cidade e estado automaticamente. Depois você só confere e informa o número.',
+      action: 'use_location'
+    };
   }
   if (q.includes('sem numero') || q.includes('nao tem numero') || q.includes('nao tenho numero')) {
-    return 'Se sua casa não tem número, digite apenas S/N no campo "Número" e complete o restante do endereço normalmente.';
+    return {
+      text: 'Se sua casa não tem número, digite apenas S/N no campo "Número" e complete o restante do endereço normalmente. Se quiser, também posso buscar seu endereço pela localização.',
+      action: 'use_location'
+    };
   }
   if (q.includes('complemento')) {
-    return 'O complemento é opcional. Você pode colocar informações como "Casa", "Apto 12", "Bloco B", "Fundos" ou deixar em branco.';
+    return {
+      text: 'O complemento é opcional. Você pode colocar "Casa", "Apto 12", "Bloco B", "Fundos" ou deixar em branco e seguir em frente.'
+    };
   }
   if (
     q.includes('foto') ||
@@ -230,7 +313,10 @@ export function getLocalFaqFallback(question: string, stage: AssistantStage): st
     q.includes('reflexo') ||
     q.includes('legivel')
   ) {
-    return 'Você pode enviar apenas a FRENTE do RG ou CNH. Retire do plástico, apoie em local plano e bem iluminado, evite usar flash para não dar reflexo e deixe nome, foto e dados bem legíveis.';
+    return {
+      text: 'Envie apenas a frente do RG ou CNH, fora do plástico, em local bem iluminado e sem flash. Quer fazer isso agora por aqui?',
+      action: 'upload_document'
+    };
   }
   if (
     q.includes('facial') ||
@@ -240,7 +326,10 @@ export function getLocalFaqFallback(question: string, stage: AssistantStage): st
     q.includes('nao esta passando') ||
     q.includes('virar')
   ) {
-    return 'Fique em um local bem claro, sem boné ou óculos escuros, e olhe com os olhos abertos para a câmera. Centralize o rosto e gire devagar para o lado pedido. Se a câmera não abrir, verifique se permitiu o acesso no navegador.';
+    return {
+      text: 'Eu faço essa etapa junto com você agora mesmo! Fique em um local bem claro, sem boné ou óculos escuros, e mantenha os olhos abertos ao olhar para frente e girar devagar.',
+      action: 'start_liveness'
+    };
   }
   if (
     q.includes('autonomo') ||
@@ -249,7 +338,9 @@ export function getLocalFaqFallback(question: string, stage: AssistantStage): st
     q.includes('aposentado') ||
     q.includes('pensionista')
   ) {
-    return 'Procure sua atividade na lista (há opções como Autônomo(a), Aposentado(a), Pensionista e Motorista de Aplicativo). Se não encontrar exatamente, selecione "Outra Profissão" e escreva sua atividade.';
+    return {
+      text: 'Você pode me dizer aqui mesmo qual é a sua profissão (ex.: "Sou autônomo" ou "Sou motorista de aplicativo") que eu já preencho para você conferir!'
+    };
   }
   if (
     q.includes('renda') ||
@@ -258,36 +349,58 @@ export function getLocalFaqFallback(question: string, stage: AssistantStage): st
     q.includes('holerite') ||
     q.includes('quanto ganho')
   ) {
-    return 'Informe a média aproximada que você recebe por mês. Se sua renda variar, faça uma média dos últimos meses. Não é preciso anexar holerite ou comprovante de renda nesta etapa.';
+    return {
+      text: 'Informe a média aproximada que você recebe por mês — não precisa enviar holerite aqui. Se quiser, me diga ou fale o valor que eu já preencho no formulário.'
+    };
   }
   if (q.includes('aprova') || q.includes('garante') || q.includes('limite') || q.includes('prazo')) {
-    return 'O envio do cadastro serve para análise de crédito e não garante aprovação automática ou limite. Após enviar, seu consultor analisará os dados e retornará para você.';
+    return {
+      text: 'O envio do cadastro é para análise de crédito e não garante aprovação automática ou limite. Após enviar, seu consultor analisará e dará o retorno.'
+    };
   }
   if (q.includes('10%') || q.includes('juros') || q.includes('simulacao') || q.includes('renovacao')) {
-    return 'Na simulação de 10% ao mês, os juros são calculados sobre o valor solicitado para 30 dias. Ao vencer, você pode quitar o total ou pagar apenas os juros para renovar por mais 30 dias.';
+    return {
+      text: 'Na simulação de 10% ao mês, os juros são calculados sobre o valor solicitado para 30 dias. No vencimento, você pode quitar o total ou pagar apenas os juros para renovar por mais 30 dias.'
+    };
   }
   if (q.includes('pix') || q.includes('conta') || q.includes('outra pessoa') || q.includes('titular') || q.includes('poupanca')) {
-    return 'A chave PIX ou conta bancária (corrente ou poupança) precisa estar obrigatoriamente no seu próprio nome e CPF. Você pode usar CPF, celular, e-mail ou chave aleatória.';
+    return {
+      text: 'A chave PIX ou conta bancária (corrente ou poupança) precisa estar obrigatoriamente no seu próprio nome e CPF. Você pode usar CPF, celular, e-mail ou chave aleatória.'
+    };
   }
   if (q.includes('salvo') || q.includes('fechar') || q.includes('continuar') || q.includes('depois')) {
-    return 'Sim, o que você preencher fica salvo automaticamente neste link. Se fechar ou recarregar a página, poderá continuar exatamente de onde parou.';
+    return {
+      text: 'Sim! Tudo o que você preenche ou conclui aqui fica salvo automaticamente neste link para você continuar exatamente de onde parou.'
+    };
   }
   if (q.includes('ddd') || q.includes('telefone') || q.includes('whatsapp')) {
-    return 'Informe seu número com DDD (exemplo: (11) 99999-9999), de preferência com WhatsApp, para facilitar o contato sobre a análise.';
+    return {
+      text: 'Informe seu telefone com DDD (ex.: (11) 99999-9999), de preferência com WhatsApp, para facilitar o retorno da análise.'
+    };
   }
   if (q.includes('meus dados') || q.includes('preencher')) {
-    return 'Preencha nome completo, CPF válido, telefone com DDD, e-mail e endereço residencial. Você também pode digitar ou falar seus dados aqui no chat que eu ajudo a preencher.';
+    return {
+      text: 'Você pode falar ou escrever seus dados aqui mesmo (ex.: nome, endereço, profissão e renda) que eu preencho os campos automaticamente para você conferir.'
+    };
   }
 
-  // Stage-specific gentle fallback only for short/generic help prompts
   if (stage === 'document') {
-    return 'Envie uma foto nítida apenas da frente do RG ou CNH, fora do plástico e em local bem iluminado, sem reflexo.';
+    return {
+      text: 'Envie uma foto nítida apenas da frente do RG ou CNH, fora do plástico e sem reflexo. Posso abrir o envio agora para você.',
+      action: 'upload_document'
+    };
   }
   if (stage === 'liveness') {
-    return 'Para a verificação facial, vá para um lugar claro, mantenha os olhos abertos e gire o rosto devagar quando solicitado.';
+    return {
+      text: 'Podemos concluir a verificação facial agora mesmo aqui dentro do assistente. Basta estar em um local claro com os olhos abertos.',
+      action: 'start_liveness'
+    };
   }
   if (stage === 'address') {
-    return 'Informe o CEP para preencher automaticamente. Se não souber, digite rua, bairro, cidade e estado; sem número, use S/N.';
+    return {
+      text: 'Se preferir, toque no botão abaixo para usar a localização do seu aparelho e preencher CEP, rua, bairro, cidade e estado automaticamente.',
+      action: 'use_location'
+    };
   }
 
   return null;
