@@ -1,5 +1,6 @@
 {
   "name": "Nexus Private",
   "description": "Nexus Private: Sistema profissional de crédito e gestão de empréstimos com cálculo automático de juros e relatórios financeiros.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

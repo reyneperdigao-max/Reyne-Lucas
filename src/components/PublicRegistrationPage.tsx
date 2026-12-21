@@ -25,7 +25,8 @@ import {
   IdCard,
   RotateCcw,
   ScanFace,
-  Trash2
+  Trash2,
+  HelpCircle
 } from 'lucide-react';
 import { db } from '../firebase';
 import { cn } from '../lib/utils';
@@ -44,6 +45,10 @@ import {
 } from '../utils/brFormatters';
 import { AddressFieldsInput } from './AddressFieldsInput';
 import { LivenessCheck } from './LivenessCheck';
+import {
+  AssistantStage,
+  RegistrationHelpAssistant
+} from './RegistrationHelpAssistant';
 import {
   LivenessEvidence,
   RegistrationLink,
@@ -137,6 +142,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   } | null>(null);
 
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [focusedStage, setFocusedStage] = useState<AssistantStage | null>(null);
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
@@ -1252,10 +1259,26 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               </div>
 
               <div className="sm:col-span-2 pt-1.5">
-                <div className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
-                    <MapPin className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                    <span>Endereço residencial *</span>
+                <div
+                  onFocusCapture={() => setFocusedStage('address')}
+                  className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
+                      <MapPin className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                      <span>Endereço residencial *</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusedStage('address');
+                        setIsHelpOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                    >
+                      <HelpCircle className="w-3 h-3" />
+                      Dúvida?
+                    </button>
                   </div>
                   <AddressFieldsInput
                     value={structuredAddress}
@@ -1270,23 +1293,40 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 2: Profissão e Renda */}
           <div ref={professionSectionRef} className="space-y-4 scroll-mt-4">
-            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
-                <Briefcase className="w-4 h-4" />
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+                  <Briefcase className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                    2. Profissão e Renda
+                  </h2>
+                  <p className="text-[11px] text-zinc-400">
+                    Atividade profissional e ganho mensal
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
-                  2. Profissão e Renda
-                </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Atividade profissional e ganho mensal
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusedStage(!liveProfessionDone ? 'profession' : 'income');
+                  setIsHelpOpen(true);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+              >
+                <HelpCircle className="w-3 h-3" />
+                Dúvida?
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               {/* Searchable Profession Picker */}
-              <div className="space-y-1.5 relative" ref={professionDropdownRef}>
+              <div
+                onFocusCapture={() => setFocusedStage('profession')}
+                className="space-y-1.5 relative"
+                ref={professionDropdownRef}
+              >
                 <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   Profissão *
                 </label>
@@ -1386,7 +1426,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 )}
               </div>
 
-              <div className="space-y-1.5">
+              <div onFocusCapture={() => setFocusedStage('income')} className="space-y-1.5">
                 <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   Renda mensal *
                 </label>
@@ -1828,12 +1868,25 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   </p>
                 </div>
               </div>
-              {idDocumentFront && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Anexado
-                </span>
-              )}
+              <div className="flex items-center gap-3 shrink-0">
+                {idDocumentFront && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Anexado
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusedStage('document');
+                    setIsHelpOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                >
+                  <HelpCircle className="w-3 h-3" />
+                  Dúvida?
+                </button>
+              </div>
             </div>
 
             {/* Document type selector */}
@@ -1995,12 +2048,25 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   </p>
                 </div>
               </div>
-              {liveLivenessDone && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Validado
-                </span>
-              )}
+              <div className="flex items-center gap-3 shrink-0">
+                {liveLivenessDone && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Validado
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusedStage('liveness');
+                    setIsHelpOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                >
+                  <HelpCircle className="w-3 h-3" />
+                  Dúvida?
+                </button>
+              </div>
             </div>
 
             <LivenessCheck
@@ -2016,6 +2082,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           {/* Final Terms & Simulation Agreement */}
           <label
             ref={termsSectionRef}
+            onClick={() => setFocusedStage('terms')}
             className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors scroll-mt-4"
           >
             <input
@@ -2068,10 +2135,38 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </button>
         </form>
 
-        <p className="text-center text-[11px] font-medium tracking-[0.04em] text-zinc-500 pb-6">
+        <p className="text-center text-[11px] font-medium tracking-[0.04em] text-zinc-500 pb-24 sm:pb-12">
           Nexus Private · Ambiente seguro e confidencial
         </p>
       </div>
+
+      <RegistrationHelpAssistant
+        stage={
+          focusedStage ||
+          (!liveAddressDone
+            ? 'address'
+            : !liveProfessionDone
+            ? 'profession'
+            : !liveIncomeDone
+            ? 'income'
+            : !liveDocumentDone
+            ? 'document'
+            : !liveLivenessDone
+            ? 'liveness'
+            : 'terms')
+        }
+        completedCount={
+          2 +
+          (liveAddressDone ? 1 : 0) +
+          (liveProfessionDone ? 1 : 0) +
+          (liveIncomeDone ? 1 : 0) +
+          (liveDocumentDone ? 1 : 0) +
+          (liveLivenessDone ? 1 : 0) +
+          (liveTermsAccepted ? 1 : 0)
+        }
+        isOpen={isHelpOpen}
+        onOpenChange={setIsHelpOpen}
+      />
     </div>
   );
 };
