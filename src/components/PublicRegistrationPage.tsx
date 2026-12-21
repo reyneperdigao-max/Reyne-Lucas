@@ -49,10 +49,15 @@ import { AddressFieldsInput } from './AddressFieldsInput';
 import { LivenessCheck } from './LivenessCheck';
 import {
   AssistantStage,
+  AutofillApplyResult,
   ExtractedRegistrationFields,
+  FormSnapshot,
   RegistrationHelpAssistant
 } from './RegistrationHelpAssistant';
-import { matchProfessionOption } from '../utils/registrationAssistantHelpers';
+import {
+  formatFilledFieldsSummary,
+  matchProfessionOption
+} from '../utils/registrationAssistantHelpers';
 import {
   LivenessEvidence,
   RegistrationLink,
@@ -147,8 +152,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [scrolledStage, setScrolledStage] = useState<AssistantStage>('personal');
-  const [focusedStage, setFocusedStage] = useState<AssistantStage | null>(null);
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
@@ -435,6 +438,60 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     if (trimmed.length < 3) return '';
     return trimmed.slice(0, 40);
   }, [fullName]);
+
+  const liveFormSnapshot = useMemo<FormSnapshot>(
+    () => ({
+      fullName,
+      cpf,
+      phone,
+      email,
+      cep: structuredAddress.cep,
+      street: structuredAddress.street,
+      number: structuredAddress.number,
+      complement: structuredAddress.complement,
+      neighborhood: structuredAddress.neighborhood,
+      city: structuredAddress.city,
+      state: structuredAddress.state,
+      profession: profession === 'Outra Profissão' ? customProfession.trim() : profession.trim(),
+      monthlyIncome: parseCurrencyBRL(monthlyIncomeStr),
+      requestedAmount: parseCurrencyBRL(requestedAmountStr),
+      receivingType,
+      pixKeyType,
+      pixKey,
+      bankName,
+      bankAgency,
+      bankAccount,
+      accountType,
+      confirmSameHolder,
+      confirmTerms,
+      documentType: idDocumentType,
+      documentDone: liveDocumentDone,
+      livenessDone: liveLivenessDone
+    }),
+    [
+      fullName,
+      cpf,
+      phone,
+      email,
+      structuredAddress,
+      profession,
+      customProfession,
+      monthlyIncomeStr,
+      requestedAmountStr,
+      receivingType,
+      pixKeyType,
+      pixKey,
+      bankName,
+      bankAgency,
+      bankAccount,
+      accountType,
+      confirmSameHolder,
+      confirmTerms,
+      idDocumentType,
+      liveDocumentDone,
+      liveLivenessDone
+    ]
+  );
 
   // Auto-save text draft per exclusive link so clients resume exactly where they stopped
   useEffect(() => {
@@ -741,8 +798,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   };
 
   const handleJumpToAssistantStage = useCallback((target: AssistantStage) => {
-    setFocusedStage(target);
-    setScrolledStage(target);
     const refMap: Partial<Record<AssistantStage, React.RefObject<HTMLElement | null>>> = {
       personal: personalSectionRef,
       address: addressSectionRef,
@@ -758,96 +813,40 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     targetRef?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
-  // Real-time scroll-synced active stage for the Help Assistant header
-  useEffect(() => {
-    if (linkStatus !== 'valid' || submittedProtocol) return;
-
-    let rafId = 0;
-    const detectStageFromScroll = () => {
-      rafId = 0;
-      const candidates: Array<{ stage: AssistantStage; el: HTMLElement | null }> = [
-        { stage: 'personal', el: personalSectionRef.current },
-        { stage: 'address', el: addressSectionRef.current },
-        { stage: 'profession', el: professionSectionRef.current },
-        { stage: 'amount', el: amountSectionRef.current },
-        { stage: 'receiving', el: receivingSectionRef.current },
-        { stage: 'document', el: docSectionRef.current },
-        { stage: 'liveness', el: livenessSectionRef.current },
-        { stage: 'terms', el: termsSectionRef.current }
-      ];
-
-      const viewportFocusY = window.innerHeight * 0.36;
-      let active: AssistantStage = 'personal';
-      let foundCrossing = false;
-
-      for (const item of candidates) {
-        if (!item.el) continue;
-        const rect = item.el.getBoundingClientRect();
-        if (rect.top <= viewportFocusY && rect.bottom >= 60) {
-          active = item.stage;
-          foundCrossing = true;
-        }
-      }
-
-      if (!foundCrossing) {
-        let bestDist = Infinity;
-        for (const item of candidates) {
-          if (!item.el) continue;
-          const rect = item.el.getBoundingClientRect();
-          const dist = Math.abs(rect.top - viewportFocusY);
-          if (dist < bestDist) {
-            bestDist = dist;
-            active = item.stage;
-          }
-        }
-      }
-
-      setScrolledStage((prev) => {
-        if (prev !== active) {
-          // Release manual focus override when scrolling to a new section
-          setFocusedStage(null);
-        }
-        return active;
-      });
-    };
-
-    const onScrollOrResize = () => {
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(detectStageFromScroll);
-      }
-    };
-
-    detectStageFromScroll();
-    window.addEventListener('scroll', onScrollOrResize, { passive: true });
-    window.addEventListener('resize', onScrollOrResize, { passive: true });
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', onScrollOrResize);
-      window.removeEventListener('resize', onScrollOrResize);
-    };
-  }, [linkStatus, submittedProtocol]);
-
   const handleAssistantAutofill = useCallback(
-    (fields: ExtractedRegistrationFields): AssistantStage | null => {
+    async (fields: ExtractedRegistrationFields): Promise<AutofillApplyResult> => {
       let firstStage: AssistantStage | null = null;
       const markStage = (s: AssistantStage) => {
         if (!firstStage) firstStage = s;
       };
 
+      const mergedFields: ExtractedRegistrationFields = { ...fields };
+      const updatedSnapshot: FormSnapshot = { ...liveFormSnapshot };
+      let cepLookupFailed = false;
+      let cepFound = false;
+
       if (fields.fullName) {
-        setFullName(fields.fullName.trim());
+        const clean = fields.fullName.trim();
+        setFullName(clean);
+        updatedSnapshot.fullName = clean;
         markStage('personal');
       }
       if (fields.cpf) {
-        setCpf(formatCPF(fields.cpf));
+        const formatted = formatCPF(fields.cpf);
+        setCpf(formatted);
+        updatedSnapshot.cpf = formatted;
         markStage('personal');
       }
       if (fields.phone) {
-        setPhone(formatBrPhone(fields.phone));
+        const formatted = formatBrPhone(fields.phone);
+        setPhone(formatted);
+        updatedSnapshot.phone = formatted;
         markStage('personal');
       }
       if (fields.email) {
-        setEmail(fields.email.trim().toLowerCase());
+        const clean = fields.email.trim().toLowerCase();
+        setEmail(clean);
+        updatedSnapshot.email = clean;
         markStage('personal');
       }
 
@@ -860,67 +859,93 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           fields.city ||
           fields.state
       );
-      if (hasAddressUpdate) {
-        setStructuredAddress((prev) => ({
-          ...prev,
-          cep: fields.cep ? formatCEP(fields.cep) : prev.cep,
-          street: fields.street ?? prev.street,
-          number: fields.number ?? prev.number,
-          complement: fields.complement ?? prev.complement,
-          neighborhood: fields.neighborhood ?? prev.neighborhood,
-          city: fields.city ?? prev.city,
-          state: fields.state ? fields.state.toUpperCase().slice(0, 2) : prev.state
-        }));
-        markStage('address');
 
-        if (
-          fields.cep &&
-          fields.cep.replace(/\D/g, '').length === 8 &&
-          (!fields.street || !fields.city || !fields.neighborhood)
-        ) {
-          lookupAddressByCEP(fields.cep)
-            .then((found) => {
-              if (!found) return;
-              setStructuredAddress((prev) => ({
-                ...prev,
-                cep: found.cep,
-                street: prev.street.trim() ? prev.street : found.street,
-                neighborhood: prev.neighborhood.trim() ? prev.neighborhood : found.neighborhood,
-                city: prev.city.trim() ? prev.city : found.city,
-                state: prev.state.trim() ? prev.state : found.state
-              }));
-            })
-            .catch(() => {});
-        } else if (!fields.cep && fields.street && fields.city && fields.state) {
-          fetch('/api/lookup-cep-by-address', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              state: fields.state,
-              city: fields.city,
-              street: fields.street
-            })
-          })
-            .then((res) => (res.ok ? res.json() : null))
-            .then(
-              (
-                found: {
-                  cep?: string;
-                  neighborhood?: string;
-                } | null
-              ) => {
-                if (!found?.cep) return;
-                setStructuredAddress((prev) => ({
-                  ...prev,
-                  cep: prev.cep.replace(/\D/g, '').length === 8 ? prev.cep : formatCEP(found.cep!),
-                  neighborhood: prev.neighborhood.trim()
-                    ? prev.neighborhood
-                    : found.neighborhood || prev.neighborhood
-                }));
+      if (hasAddressUpdate) {
+        let nextCep = fields.cep ? formatCEP(fields.cep) : structuredAddress.cep;
+        let nextStreet = fields.street ?? structuredAddress.street;
+        const nextNumber = fields.number ?? structuredAddress.number;
+        const nextComplement = fields.complement ?? structuredAddress.complement;
+        let nextNeighborhood = fields.neighborhood ?? structuredAddress.neighborhood;
+        let nextCity = fields.city ?? structuredAddress.city;
+        let nextState = fields.state ? fields.state.toUpperCase().slice(0, 2) : structuredAddress.state;
+
+        // Immediately enrich via ViaCEP when user provides an 8-digit CEP
+        const cepDigits = (fields.cep || '').replace(/\D/g, '');
+        if (cepDigits.length === 8 && (!fields.street || !fields.city || !fields.neighborhood)) {
+          try {
+            const found = await lookupAddressByCEP(cepDigits);
+            if (found) {
+              cepFound = true;
+              nextCep = found.cep || nextCep;
+              if (!fields.street && found.street) {
+                nextStreet = found.street;
+                mergedFields.street = found.street;
               }
-            )
-            .catch(() => {});
+              if (!fields.neighborhood && found.neighborhood) {
+                nextNeighborhood = found.neighborhood;
+                mergedFields.neighborhood = found.neighborhood;
+              }
+              if (!fields.city && found.city) {
+                nextCity = found.city;
+                mergedFields.city = found.city;
+              }
+              if (!fields.state && found.state) {
+                nextState = found.state;
+                mergedFields.state = found.state;
+              }
+            } else {
+              cepLookupFailed = true;
+            }
+          } catch (err) {
+            console.error('[assistant-cep] Falha ao consultar ViaCEP:', err);
+            cepLookupFailed = true;
+          }
+        } else if (!fields.cep && nextStreet && nextCity && nextState) {
+          try {
+            const res = await fetch('/api/lookup-cep-by-address', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                state: nextState,
+                city: nextCity,
+                street: nextStreet
+              })
+            });
+            if (res.ok) {
+              const found = (await res.json()) as { cep?: string; neighborhood?: string };
+              if (found?.cep) {
+                cepFound = true;
+                nextCep = formatCEP(found.cep);
+                mergedFields.cep = found.cep;
+                if (!nextNeighborhood && found.neighborhood) {
+                  nextNeighborhood = found.neighborhood;
+                  mergedFields.neighborhood = found.neighborhood;
+                }
+              }
+            }
+          } catch (err) {
+            console.error('[assistant-cep] Falha ao buscar CEP pelo endereço:', err);
+          }
         }
+
+        setStructuredAddress({
+          cep: nextCep,
+          street: nextStreet,
+          number: nextNumber,
+          complement: nextComplement,
+          neighborhood: nextNeighborhood,
+          city: nextCity,
+          state: nextState
+        });
+
+        updatedSnapshot.cep = nextCep;
+        updatedSnapshot.street = nextStreet;
+        updatedSnapshot.number = nextNumber;
+        updatedSnapshot.complement = nextComplement;
+        updatedSnapshot.neighborhood = nextNeighborhood;
+        updatedSnapshot.city = nextCity;
+        updatedSnapshot.state = nextState;
+        markStage('address');
       }
 
       if (fields.profession) {
@@ -928,6 +953,10 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         if (matched.profession) {
           setProfession(matched.profession);
           setCustomProfession(matched.customProfession);
+          updatedSnapshot.profession =
+            matched.profession === 'Outra Profissão' && matched.customProfession
+              ? matched.customProfession
+              : matched.profession;
           markStage('profession');
         }
       }
@@ -939,6 +968,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             maximumFractionDigits: 2
           })
         );
+        updatedSnapshot.monthlyIncome = fields.monthlyIncome;
         markStage('income');
       }
 
@@ -949,35 +979,60 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             maximumFractionDigits: 2
           })
         );
+        updatedSnapshot.requestedAmount = fields.requestedAmount;
         markStage('amount');
       }
 
       if (fields.pixKey || fields.pixKeyType) {
         setReceivingType('PIX');
-        if (fields.pixKeyType) setPixKeyType(fields.pixKeyType);
-        if (fields.pixKey) setPixKey(fields.pixKey);
+        updatedSnapshot.receivingType = 'PIX';
+        if (fields.pixKeyType) {
+          setPixKeyType(fields.pixKeyType);
+          updatedSnapshot.pixKeyType = fields.pixKeyType;
+        }
+        if (fields.pixKey) {
+          setPixKey(fields.pixKey);
+          updatedSnapshot.pixKey = fields.pixKey;
+        }
         markStage('receiving');
       }
 
       if (fields.bankName) {
         setBankName(fields.bankName);
+        updatedSnapshot.bankName = fields.bankName;
         if (!fields.pixKey && (fields.bankAgency || fields.bankAccount)) {
           setReceivingType('CONTA_BANCARIA');
+          updatedSnapshot.receivingType = 'CONTA_BANCARIA';
         }
         markStage('receiving');
       }
       if (fields.bankAgency) {
         setReceivingType('CONTA_BANCARIA');
         setBankAgency(fields.bankAgency);
+        updatedSnapshot.receivingType = 'CONTA_BANCARIA';
+        updatedSnapshot.bankAgency = fields.bankAgency;
         markStage('receiving');
       }
       if (fields.bankAccount) {
         setReceivingType('CONTA_BANCARIA');
         setBankAccount(fields.bankAccount);
+        updatedSnapshot.receivingType = 'CONTA_BANCARIA';
+        updatedSnapshot.bankAccount = fields.bankAccount;
         markStage('receiving');
       }
       if (fields.accountType) {
         setAccountType(fields.accountType);
+        updatedSnapshot.accountType = fields.accountType;
+      }
+      if (fields.confirmSameHolder === true) {
+        setConfirmSameHolder(true);
+        updatedSnapshot.confirmSameHolder = true;
+        markStage('receiving');
+      }
+      if (fields.confirmTerms === true) {
+        setConfirmTerms(true);
+        updatedSnapshot.confirmTerms = true;
+        markStage('terms');
       }
       if (fields.notes) {
         setNotes(fields.notes);
@@ -986,9 +1041,17 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       if (firstStage) {
         setErrorMsg(null);
       }
-      return firstStage;
+
+      return {
+        appliedFields: mergedFields,
+        filledSummary: formatFilledFieldsSummary(mergedFields),
+        targetStage: firstStage,
+        updatedSnapshot,
+        cepLookupFailed,
+        cepFound
+      };
     },
-    []
+    [liveFormSnapshot, structuredAddress]
   );
 
   const handleJumpToPendingStep = () => {
@@ -1005,75 +1068,74 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     targetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitRegistration = async (): Promise<boolean> => {
     setErrorMsg(null);
 
     if (!linkData) {
       setErrorMsg('Link de cadastro inválido ou expirado.');
-      return;
+      return false;
     }
 
     const cleanName = fullName.trim();
     if (cleanName.length < 5 || !cleanName.includes(' ')) {
       setErrorMsg('Por favor, informe seu nome completo (nome e sobrenome).');
-      return;
+      return false;
     }
 
     if (!isValidCPF(cpf)) {
       setErrorMsg('CPF inválido. Verifique os 11 dígitos informados.');
-      return;
+      return false;
     }
 
     const phoneDigits = phone.replace(/\D/g, '');
     if (phoneDigits.length < 10) {
       setErrorMsg('Informe um número de telefone/WhatsApp válido com DDD.');
-      return;
+      return false;
     }
 
     if (!structuredAddress.street.trim()) {
       setErrorMsg('Informe a rua / logradouro do seu endereço.');
-      return;
+      return false;
     }
 
     if (!structuredAddress.number.trim()) {
       setErrorMsg('Informe o número do endereço (ou S/N).');
-      return;
+      return false;
     }
 
     if (!structuredAddress.neighborhood.trim()) {
       setErrorMsg('Informe o bairro do seu endereço.');
-      return;
+      return false;
     }
 
     if (!structuredAddress.city.trim() || structuredAddress.state.trim().length < 2) {
       setErrorMsg('Informe a cidade e o estado (UF), ou pesquise pelo CEP.');
-      return;
+      return false;
     }
 
     const formattedAddress = formatStructuredAddress(structuredAddress);
     if (formattedAddress.length < 5) {
       setErrorMsg('Informe seu endereço completo (Rua, número, bairro e cidade).');
-      return;
+      return false;
     }
 
     const finalProfession =
       profession === 'Outra Profissão' ? customProfession.trim() : profession.trim();
     if (!finalProfession) {
       setErrorMsg('Selecione ou informe sua profissão.');
-      return;
+      return false;
     }
 
     const monthlyIncome = parseCurrencyBRL(monthlyIncomeStr);
     if (monthlyIncome <= 0) {
       setErrorMsg('Informe sua renda mensal aproximada.');
-      return;
+      return false;
     }
 
     const requestedAmount = parseCurrencyBRL(requestedAmountStr);
     if (requestedAmount <= 0) {
       setErrorMsg('Informe o valor do empréstimo desejado.');
-      return;
+      return false;
     }
 
     const holder = (accountHolder.trim() || cleanName).slice(0, 120);
@@ -1082,38 +1144,38 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     if (receivingType === 'PIX') {
       if (!pixKey.trim()) {
         setErrorMsg('Informe sua Chave PIX para recebimento.');
-        return;
+        return false;
       }
       receivingDetails = `PIX (${pixKeyType}): ${pixKey.trim()}${bankName.trim() ? ` | Banco: ${bankName.trim()}` : ''} | Titular: ${holder}`;
     } else {
       if (!bankName.trim() || !bankAgency.trim() || !bankAccount.trim()) {
         setErrorMsg('Preencha banco, agência e conta para recebimento.');
-        return;
+        return false;
       }
       receivingDetails = `Conta ${accountType} - ${bankName.trim()} | Ag: ${bankAgency.trim()} | Conta: ${bankAccount.trim()} | Titular: ${holder}`;
     }
 
     if (!confirmSameHolder) {
       setErrorMsg('Confirme que a conta ou Chave PIX informada é de titularidade do próprio solicitante do empréstimo.');
-      return;
+      return false;
     }
 
     if (!idDocumentFront || !idDocumentUploadedAt) {
       setDocErrorMsg('Anexe ou fotografe a frente do seu RG ou CNH para continuar.');
       setErrorMsg('Envie a foto da frente do seu documento de identidade (RG ou CNH) antes de finalizar.');
       docSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
+      return false;
     }
 
     if (!liveLivenessDone || !livenessEvidence) {
       setErrorMsg('Conclua a prova de vida validando os 3 ângulos (frente, esquerda e direita) antes de finalizar.');
       livenessSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
+      return false;
     }
 
     if (!confirmTerms) {
       setErrorMsg('Marque a caixa no final do formulário confirmando que concorda com os juros de 10% ao mês e demais condições.');
-      return;
+      return false;
     }
 
     setIsSubmitting(true);
@@ -1173,7 +1235,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       clearRegistrationDraft(linkData.linkId);
       setHasRestoredDraft(false);
 
-      // Mark this exclusive link as completed in real time
       updateDoc(doc(db, 'registration_links', linkData.linkId), {
         progress: {
           currentStep: 'submitted',
@@ -1200,12 +1261,19 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       });
       setSubmittedProtocol(regId.toUpperCase().slice(0, 16));
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
     } catch (err) {
       console.error('Erro ao enviar cadastro:', err);
       setErrorMsg('Não foi possível enviar sua solicitação no momento. Tente novamente.');
+      return false;
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitRegistration();
   };
 
   if (linkStatus === 'loading') {
@@ -1521,7 +1589,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               <div className="sm:col-span-2 pt-1.5">
                 <div
                   ref={addressSectionRef}
-                  onFocusCapture={() => setFocusedStage('address')}
                   className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1531,10 +1598,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setFocusedStage('address');
-                        setIsHelpOpen(true);
-                      }}
+                      onClick={() => setIsHelpOpen(true)}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
                     >
                       <HelpCircle className="w-3 h-3" />
@@ -1570,10 +1634,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setFocusedStage(!liveProfessionDone ? 'profession' : 'income');
-                  setIsHelpOpen(true);
-                }}
+                onClick={() => setIsHelpOpen(true)}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
               >
                 <HelpCircle className="w-3 h-3" />
@@ -1584,7 +1645,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               {/* Searchable Profession Picker */}
               <div
-                onFocusCapture={() => setFocusedStage('profession')}
                 className="space-y-1.5 relative"
                 ref={professionDropdownRef}
               >
@@ -1689,7 +1749,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
               <div
                 ref={incomeFieldRef}
-                onFocusCapture={() => setFocusedStage('income')}
                 className="space-y-1.5 scroll-mt-4"
               >
                 <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
@@ -2142,10 +2201,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setFocusedStage('document');
-                    setIsHelpOpen(true);
-                  }}
+                  onClick={() => setIsHelpOpen(true)}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
                 >
                   <HelpCircle className="w-3 h-3" />
@@ -2322,10 +2378,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setFocusedStage('liveness');
-                    setIsHelpOpen(true);
-                  }}
+                  onClick={() => setIsHelpOpen(true)}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
                 >
                   <HelpCircle className="w-3 h-3" />
@@ -2347,7 +2400,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           {/* Final Terms & Simulation Agreement */}
           <label
             ref={termsSectionRef}
-            onClick={() => setFocusedStage('terms')}
             className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors scroll-mt-4"
           >
             <input
@@ -2406,30 +2458,22 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       </div>
 
       <RegistrationHelpAssistant
-        stage={focusedStage || scrolledStage}
-        completedCount={
-          2 +
-          (liveAddressDone ? 1 : 0) +
-          (liveProfessionDone ? 1 : 0) +
-          (liveIncomeDone ? 1 : 0) +
-          (liveDocumentDone ? 1 : 0) +
-          (liveLivenessDone ? 1 : 0) +
-          (liveTermsAccepted ? 1 : 0)
-        }
-        completionStatus={{
-          addressDone: liveAddressDone,
-          professionDone: liveProfessionDone,
-          incomeDone: liveIncomeDone,
-          documentDone: liveDocumentDone,
-          livenessDone: liveLivenessDone,
-          termsAccepted: liveTermsAccepted
-        }}
+        formSnapshot={liveFormSnapshot}
         livenessEvidence={livenessEvidence}
         documentUploadedAt={idDocumentUploadedAt}
         isOpen={isHelpOpen}
+        isSubmitting={isSubmitting}
         onOpenChange={setIsHelpOpen}
         onAutofillFields={handleAssistantAutofill}
         onJumpToStage={handleJumpToAssistantStage}
+        onConfirmSameHolder={() => {
+          setConfirmSameHolder(true);
+          setErrorMsg(null);
+        }}
+        onAcceptTerms={() => {
+          setConfirmTerms(true);
+          setErrorMsg(null);
+        }}
         onLivenessComplete={(result) => {
           setLivenessEvidence(result);
           setErrorMsg(null);
@@ -2437,6 +2481,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         onLivenessReset={() => setLivenessEvidence(null)}
         onTriggerDocumentCamera={() => docCameraInputRef.current?.click()}
         onTriggerDocumentFile={() => docFileInputRef.current?.click()}
+        onSubmitRegistration={submitRegistration}
       />
     </div>
   );

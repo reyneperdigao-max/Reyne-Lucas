@@ -1,5 +1,12 @@
 import { PROFESSIONS_LIST } from '../data/professions';
-import { formatBRL, formatCEP, formatCPF, formatBrPhone } from './brFormatters';
+import {
+  formatBRL,
+  formatCEP,
+  formatCPF,
+  formatBrPhone,
+  formatStructuredAddress,
+  isValidCPF
+} from './brFormatters';
 
 export type AssistantStage =
   | 'personal'
@@ -11,13 +18,22 @@ export type AssistantStage =
   | 'document'
   | 'liveness'
   | 'terms'
+  | 'review'
   | 'general';
+
+export type AssistantAction =
+  | 'use_location'
+  | 'start_liveness'
+  | 'upload_document'
+  | 'confirm_holder'
+  | 'accept_terms';
 
 export interface ExtractedRegistrationFields {
   fullName?: string;
   cpf?: string;
   phone?: string;
   email?: string;
+  skipEmail?: boolean;
   cep?: string;
   street?: string;
   number?: string;
@@ -34,7 +50,81 @@ export interface ExtractedRegistrationFields {
   bankAgency?: string;
   bankAccount?: string;
   accountType?: 'Corrente' | 'Poupança';
+  confirmSameHolder?: boolean;
+  confirmTerms?: boolean;
   notes?: string;
+}
+
+export interface FormSnapshot {
+  fullName: string;
+  cpf: string;
+  phone: string;
+  email: string;
+  cep: string;
+  street: string;
+  number: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  state: string;
+  profession: string;
+  monthlyIncome: number;
+  requestedAmount: number;
+  receivingType: 'PIX' | 'CONTA_BANCARIA';
+  pixKeyType: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória';
+  pixKey: string;
+  bankName: string;
+  bankAgency: string;
+  bankAccount: string;
+  accountType: 'Corrente' | 'Poupança';
+  confirmSameHolder: boolean;
+  confirmTerms: boolean;
+  documentType: 'RG' | 'CNH';
+  documentDone: boolean;
+  livenessDone: boolean;
+}
+
+export interface PendingStepInfo {
+  key: string;
+  label: string;
+  stage: AssistantStage;
+  prompt: string;
+  action?: AssistantAction;
+}
+
+export interface InspectedProgress {
+  activeStage: AssistantStage;
+  activeStageLabel: string;
+  completedStepsCount: number;
+  totalStepsCount: number;
+  filledItems: Array<{ key: string; label: string }>;
+  missingItems: Array<{ key: string; label: string }>;
+  nextPending: PendingStepInfo | null;
+  isReadyToSubmit: boolean;
+  firstName: string;
+  stepFlags: {
+    personalDone: boolean;
+    addressDone: boolean;
+    professionDone: boolean;
+    incomeDone: boolean;
+    amountDone: boolean;
+    receivingDone: boolean;
+    documentDone: boolean;
+    livenessDone: boolean;
+    termsAccepted: boolean;
+  };
+}
+
+export interface AssistantFormContextPayload {
+  activeStage: AssistantStage;
+  nextFieldKey: string;
+  nextFieldLabel: string;
+  filledLabels: string[];
+  missingLabels: string[];
+  completedStepsCount: number;
+  totalStepsCount: number;
+  isReadyToSubmit: boolean;
+  firstName?: string;
 }
 
 export interface StageConfig {
@@ -46,74 +136,70 @@ export interface StageConfig {
 export const STAGE_CONFIG: Record<AssistantStage, StageConfig> = {
   personal: {
     label: 'Dados Pessoais',
-    greeting:
-      'Você pode tirar dúvidas ou digitar/falar seus dados aqui que eu preencho para você conferir.',
+    greeting: 'Vou ajudar você a preencher seus dados pessoais um de cada vez.',
     suggestions: [
-      'Como preencher meus dados?',
       'Meu telefone precisa ter DDD?',
+      'Não tenho e-mail',
       'Meu progresso fica salvo?'
     ]
   },
   address: {
     label: 'Endereço',
-    greeting:
-      'Tire dúvidas sobre CEP/número ou diga seu endereço completo para preenchermos juntos.',
+    greeting: 'Informe seu CEP que eu busco o endereço automaticamente, ou use sua localização.',
     suggestions: [
-      'Não sei meu CEP, o que faço?',
-      'Moro sem número, como preencher?',
+      'Não sei meu CEP',
+      'Moro sem número',
       'O que colocar em complemento?'
     ]
   },
   profession: {
     label: 'Profissão',
-    greeting:
-      'Posso ajudar a escolher sua profissão ou preencher automaticamente se você me disser o que faz.',
+    greeting: 'Me diga ou fale qual é a sua profissão que eu já marco no formulário.',
     suggestions: [
-      'Sou autônomo, o que coloco?',
-      'Não achei minha profissão na lista',
-      'Sou aposentado ou pensionista'
+      'Sou autônomo',
+      'Sou motorista de aplicativo',
+      'Sou aposentado'
     ]
   },
   income: {
     label: 'Renda mensal',
-    greeting:
-      'Tire dúvidas sobre renda ou informe quanto recebe por mês para preenchermos aqui.',
+    greeting: 'Informe sua renda mensal aproximada que eu preencho para você conferir.',
     suggestions: [
       'Minha renda varia todo mês',
-      'Preciso enviar comprovante agora?',
+      'Preciso enviar holerite agora?',
       'Qual valor devo informar?'
     ]
   },
   amount: {
-    label: 'Valor do empréstimo',
-    greeting: 'Posso explicar a simulação ou ajudar você a informar o valor desejado.',
+    label: 'Valor solicitado',
+    greeting: 'Qual valor de empréstimo você gostaria de solicitar?',
     suggestions: [
       'Como funciona o juros de 10%?',
-      'Posso escolher outro valor?',
-      'Enviar já aprova o empréstimo?'
+      'Enviar já aprova o empréstimo?',
+      'Posso escolher outro valor?'
     ]
   },
   receiving: {
-    label: 'Recebimento',
-    greeting: 'Informe como prefere receber (PIX ou conta bancária) ou tire suas dúvidas.',
+    label: 'Recebimento (PIX)',
+    greeting: 'Informe sua chave PIX (no seu nome) para receber em caso de aprovação.',
     suggestions: [
+      'Posso usar meu CPF como PIX?',
       'A conta pode ser de outra pessoa?',
-      'Qual chave PIX devo usar?',
-      'Posso informar conta poupança?'
+      'Prefiro conta bancária'
     ]
   },
   document: {
     label: 'Documentação',
-    greeting: 'Veja como enviar a foto da frente do seu documento de forma nítida.',
+    greeting: 'Envie apenas a frente do seu RG ou CNH, em local claro e fora do plástico.',
     suggestions: [
       'Como tirar a foto do documento?',
       'Posso enviar RG ou CNH?',
-      'A foto saiu escura ou com reflexo'
+      'A foto saiu com reflexo'
     ]
   },
   liveness: {
     label: 'Verificação facial',
-    greeting: 'Se a verificação facial não avançar, posso orientar passo a passo.',
+    greeting: 'Faça a verificação facial agora por aqui (frente, esquerda e direita com olhos abertos).',
     suggestions: [
       'A facial não está passando',
       'Por que precisa virar o rosto?',
@@ -121,22 +207,30 @@ export const STAGE_CONFIG: Record<AssistantStage, StageConfig> = {
     ]
   },
   terms: {
-    label: 'Termo e envio',
-    greeting: 'Tem alguma dúvida antes de aceitar o termo e finalizar o cadastro?',
+    label: 'Termo',
+    greeting: 'Quase pronto! Confira e aceite o termo da simulação antes da revisão final.',
     suggestions: [
-      'Enviar já aprova o empréstimo?',
       'O que significa 10% ao mês?',
+      'Enviar já aprova o empréstimo?',
       'Meu progresso fica salvo?'
+    ]
+  },
+  review: {
+    label: 'Revisão final',
+    greeting: 'Todos os dados estão preenchidos! Confira o resumo abaixo antes de enviar.',
+    suggestions: [
+      'Quero corrigir um dado',
+      'Enviar já aprova o empréstimo?',
+      'Como funciona o juros de 10%?'
     ]
   },
   general: {
     label: 'Cadastro',
-    greeting:
-      'Tire dúvidas ou fale seus dados (ex.: nome, endereço, profissão e renda) para preencher o cadastro.',
+    greeting: 'Estou acompanhando seu cadastro em tempo real. Vamos preencher o próximo item?',
     suggestions: [
+      'O que falta preencher?',
       'Como tirar a foto do documento?',
-      'A facial não está passando',
-      'Sou autônomo, o que coloco?'
+      'Não sei meu CEP'
     ]
   }
 };
@@ -147,6 +241,365 @@ function normalizeText(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+}
+
+export function isValidEmailFormat(email: string): boolean {
+  const clean = email.trim();
+  if (!clean) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+
+export function isValidFullName(name: string): boolean {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  return clean.length >= 5 && clean.includes(' ');
+}
+
+export function extractFirstName(fullName: string): string {
+  const clean = fullName.trim().replace(/\s+/g, ' ');
+  if (!clean) return '';
+  const first = clean.split(' ')[0];
+  if (!first || first.length < 2) return '';
+  return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
+}
+
+/**
+ * Inspects the live form state field by field in the exact required registration order.
+ * Never asks for a field that is already validly filled!
+ */
+export function inspectRegistrationProgress(
+  snapshot: FormSnapshot,
+  skippedEmail = false
+): InspectedProgress {
+  const fullNameOk = isValidFullName(snapshot.fullName);
+  const cpfOk = isValidCPF(snapshot.cpf);
+  const phoneOk = snapshot.phone.replace(/\D/g, '').length >= 10;
+  const emailFilled = isValidEmailFormat(snapshot.email);
+  const emailOk = emailFilled || skippedEmail;
+
+  const cepDigits = snapshot.cep.replace(/\D/g, '');
+  const streetOk = snapshot.street.trim().length > 0;
+  const numberOk = snapshot.number.trim().length > 0;
+  const neighborhoodOk = snapshot.neighborhood.trim().length > 0;
+  const cityOk = snapshot.city.trim().length > 0;
+  const stateOk = snapshot.state.trim().length >= 2;
+  const baseAddressOk = streetOk && neighborhoodOk && cityOk && stateOk;
+  const addressOk = baseAddressOk && numberOk;
+
+  const professionOk = snapshot.profession.trim().length > 0;
+  const incomeOk = snapshot.monthlyIncome > 0;
+  const amountOk = snapshot.requestedAmount > 0;
+
+  const pixOk =
+    snapshot.receivingType === 'PIX'
+      ? snapshot.pixKey.trim().length >= 3
+      : snapshot.bankName.trim().length >= 2 &&
+        snapshot.bankAgency.trim().length >= 2 &&
+        snapshot.bankAccount.trim().length >= 3;
+  const receivingDone = pixOk && snapshot.confirmSameHolder;
+
+  const documentDone = Boolean(snapshot.documentDone);
+  const livenessDone = Boolean(snapshot.livenessDone);
+  const termsAccepted = Boolean(snapshot.confirmTerms);
+
+  const personalDone = fullNameOk && cpfOk && phoneOk;
+
+  const filledItems: Array<{ key: string; label: string }> = [];
+  const missingItems: Array<{ key: string; label: string }> = [];
+
+  const register = (key: string, label: string, done: boolean) => {
+    if (done) filledItems.push({ key, label });
+    else missingItems.push({ key, label });
+  };
+
+  register('fullName', 'Nome completo', fullNameOk);
+  register('cpf', 'CPF', cpfOk);
+  register('phone', 'Telefone/WhatsApp', phoneOk);
+  if (emailFilled) {
+    filledItems.push({ key: 'email', label: 'E-mail' });
+  } else if (!skippedEmail) {
+    missingItems.push({ key: 'email', label: 'E-mail' });
+  }
+
+  register('street', 'Rua/Endereço', baseAddressOk);
+  register('number', 'Número do endereço', numberOk);
+  register('profession', 'Profissão', professionOk);
+  register('monthlyIncome', 'Renda mensal', incomeOk);
+  register('requestedAmount', 'Valor solicitado', amountOk);
+  register('receiving', snapshot.receivingType === 'PIX' ? 'Chave PIX' : 'Conta bancária', pixOk);
+  register('confirmSameHolder', 'Confirmação de titularidade', snapshot.confirmSameHolder);
+  register('document', `Documento (${snapshot.documentType})`, documentDone);
+  register('liveness', 'Verificação facial', livenessDone);
+  register('confirmTerms', 'Aceite do termo', termsAccepted);
+
+  // Ordered strictly according to the 7-step flow, asking ONE item at a time
+  let nextPending: PendingStepInfo | null = null;
+
+  if (!fullNameOk) {
+    nextPending = {
+      key: 'fullName',
+      label: 'Nome completo',
+      stage: 'personal',
+      prompt: 'Para começar, qual é o seu nome completo (nome e sobrenome)?'
+    };
+  } else if (!cpfOk) {
+    nextPending = {
+      key: 'cpf',
+      label: 'CPF',
+      stage: 'personal',
+      prompt: 'Agora me informe o número do seu CPF.'
+    };
+  } else if (!phoneOk) {
+    nextPending = {
+      key: 'phone',
+      label: 'Telefone/WhatsApp',
+      stage: 'personal',
+      prompt: 'Qual é o seu número de telefone ou WhatsApp com DDD?'
+    };
+  } else if (!emailOk) {
+    nextPending = {
+      key: 'email',
+      label: 'E-mail',
+      stage: 'personal',
+      prompt: 'Qual é o seu e-mail? (Se não tiver e-mail, pode dizer "não tenho".)'
+    };
+  } else if (!baseAddressOk) {
+    if (cepDigits.length === 8) {
+      nextPending = {
+        key: 'street',
+        label: 'Endereço completo',
+        stage: 'address',
+        prompt:
+          'Já tenho seu CEP, mas falta completar rua, bairro e cidade. Pode me dizer esses dados ou tocar em Usar minha localização?',
+        action: 'use_location'
+      };
+    } else {
+      nextPending = {
+        key: 'cep',
+        label: 'CEP e endereço',
+        stage: 'address',
+        prompt:
+          'Qual é o seu CEP? Se não souber, toque em Usar minha localização ou me diga sua rua, bairro e cidade.',
+        action: 'use_location'
+      };
+    }
+  } else if (!numberOk) {
+    nextPending = {
+      key: 'number',
+      label: 'Número do endereço',
+      stage: 'address',
+      prompt:
+        'Qual é o número da sua casa ou apartamento? (Se não tiver número, diga S/N — e pode incluir o complemento se houver.)'
+    };
+  } else if (!professionOk) {
+    nextPending = {
+      key: 'profession',
+      label: 'Profissão',
+      stage: 'profession',
+      prompt: 'Qual é a sua profissão? (Ex.: autônomo, motorista, aposentado, CLT...)'
+    };
+  } else if (!incomeOk) {
+    nextPending = {
+      key: 'monthlyIncome',
+      label: 'Renda mensal',
+      stage: 'income',
+      prompt: 'Qual é a sua renda mensal aproximada?'
+    };
+  } else if (!amountOk) {
+    nextPending = {
+      key: 'requestedAmount',
+      label: 'Valor solicitado',
+      stage: 'amount',
+      prompt: 'Qual valor de empréstimo você gostaria de solicitar?'
+    };
+  } else if (!pixOk) {
+    nextPending =
+      snapshot.receivingType === 'PIX'
+        ? {
+            key: 'pixKey',
+            label: 'Chave PIX',
+            stage: 'receiving',
+            prompt:
+              'Qual chave PIX você prefere para receber? (CPF, celular, e-mail ou chave aleatória, no seu próprio nome.)'
+          }
+        : {
+            key: 'bankDetails',
+            label: 'Dados bancários',
+            stage: 'receiving',
+            prompt:
+              'Informe o banco, agência e conta (corrente ou poupança) no seu próprio nome para recebimento.'
+          };
+  } else if (!snapshot.confirmSameHolder) {
+    nextPending = {
+      key: 'confirmSameHolder',
+      label: 'Titularidade da conta/PIX',
+      stage: 'receiving',
+      prompt:
+        'Você confirma que essa chave PIX ou conta bancária está no seu próprio nome e CPF?',
+      action: 'confirm_holder'
+    };
+  } else if (!documentDone) {
+    nextPending = {
+      key: 'document',
+      label: 'Documentação',
+      stage: 'document',
+      prompt:
+        'Agora precisamos apenas da foto da frente do seu RG ou CNH, fora do plástico e em local bem iluminado.',
+      action: 'upload_document'
+    };
+  } else if (!livenessDone) {
+    nextPending = {
+      key: 'liveness',
+      label: 'Verificação facial',
+      stage: 'liveness',
+      prompt:
+        'Agora vamos fazer a verificação facial rapidinho aqui dentro: frente, esquerda e direita com os olhos abertos.',
+      action: 'start_liveness'
+    };
+  } else if (!termsAccepted) {
+    nextPending = {
+      key: 'confirmTerms',
+      label: 'Aceite do termo',
+      stage: 'terms',
+      prompt:
+        'Falta apenas aceitar o termo da simulação (juros de 10% ao mês e regras de pagamento). Toque no botão abaixo se estiver de acordo.',
+      action: 'accept_terms'
+    };
+  }
+
+  const isReadyToSubmit = nextPending === null;
+  const activeStage: AssistantStage = isReadyToSubmit ? 'review' : nextPending.stage;
+  const activeStageLabel = STAGE_CONFIG[activeStage].label;
+
+  // 7 main milestones aligned with the user's exact flow
+  const totalStepsCount = 7;
+  const completedStepsCount =
+    (personalDone ? 1 : 0) +
+    (addressOk ? 1 : 0) +
+    (professionOk && incomeOk ? 1 : 0) +
+    (amountOk && receivingDone ? 1 : 0) +
+    (documentDone ? 1 : 0) +
+    (livenessDone ? 1 : 0) +
+    (termsAccepted ? 1 : 0);
+
+  return {
+    activeStage,
+    activeStageLabel,
+    completedStepsCount,
+    totalStepsCount,
+    filledItems,
+    missingItems,
+    nextPending,
+    isReadyToSubmit,
+    firstName: extractFirstName(snapshot.fullName),
+    stepFlags: {
+      personalDone,
+      addressDone: addressOk,
+      professionDone: professionOk,
+      incomeDone: incomeOk,
+      amountDone: amountOk,
+      receivingDone,
+      documentDone,
+      livenessDone,
+      termsAccepted
+    }
+  };
+}
+
+export function buildAssistantFormContext(
+  snapshot: FormSnapshot,
+  skippedEmail = false
+): AssistantFormContextPayload {
+  const inspected = inspectRegistrationProgress(snapshot, skippedEmail);
+  return {
+    activeStage: inspected.activeStage,
+    nextFieldKey: inspected.nextPending?.key || 'review',
+    nextFieldLabel: inspected.nextPending?.label || 'Revisão final',
+    filledLabels: inspected.filledItems.map((i) => i.label),
+    missingLabels: inspected.missingItems.map((i) => i.label),
+    completedStepsCount: inspected.completedStepsCount,
+    totalStepsCount: inspected.totalStepsCount,
+    isReadyToSubmit: inspected.isReadyToSubmit,
+    firstName: inspected.firstName || undefined
+  };
+}
+
+export function formatWelcomeMessage(inspected: InspectedProgress): string {
+  const greetingPrefix = inspected.firstName ? `Olá, ${inspected.firstName}!` : 'Olá!';
+
+  if (inspected.isReadyToSubmit) {
+    return `${greetingPrefix} Vi que todas as informações e etapas obrigatórias já estão preenchidas. Está tudo certo com as suas informações ou deseja corrigir algum dado antes de enviar?`;
+  }
+
+  const hasAnyProgress = inspected.filledItems.length > 0;
+  const nextPrompt = inspected.nextPending?.prompt || 'Vamos continuar seu cadastro?';
+
+  if (!hasAnyProgress) {
+    return `${greetingPrefix} Sou seu assistente de cadastro e vou preencher tudo junto com você, um passo de cada vez. ${nextPrompt}`;
+  }
+
+  // Acknowledge up to 3 already-filled items so the client knows we really read the form!
+  const ackList = inspected.filledItems
+    .slice(0, 3)
+    .map((item) => item.label.toLowerCase())
+    .join(', ');
+
+  return `${greetingPrefix} Vi que você já preencheu ${ackList}. Vamos continuar de onde parou: ${nextPrompt}`;
+}
+
+export function formatFinalReviewSummary(
+  snapshot: FormSnapshot
+): Array<{ label: string; value: string }> {
+  const items: Array<{ label: string; value: string }> = [];
+  if (snapshot.fullName.trim()) items.push({ label: 'Nome', value: snapshot.fullName.trim() });
+  if (snapshot.cpf.trim()) items.push({ label: 'CPF', value: formatCPF(snapshot.cpf) });
+  if (snapshot.phone.trim()) items.push({ label: 'WhatsApp', value: formatBrPhone(snapshot.phone) });
+  if (snapshot.email.trim()) items.push({ label: 'E-mail', value: snapshot.email.trim().toLowerCase() });
+
+  const formattedAddress = formatStructuredAddress({
+    cep: snapshot.cep,
+    street: snapshot.street,
+    number: snapshot.number,
+    complement: snapshot.complement,
+    neighborhood: snapshot.neighborhood,
+    city: snapshot.city,
+    state: snapshot.state
+  });
+  if (formattedAddress) items.push({ label: 'Endereço', value: formattedAddress });
+
+  if (snapshot.profession.trim()) items.push({ label: 'Profissão', value: snapshot.profession.trim() });
+  if (snapshot.monthlyIncome > 0) {
+    items.push({ label: 'Renda mensal', value: formatBRL(snapshot.monthlyIncome) });
+  }
+  if (snapshot.requestedAmount > 0) {
+    items.push({ label: 'Valor solicitado', value: formatBRL(snapshot.requestedAmount) });
+  }
+
+  if (snapshot.receivingType === 'PIX' && snapshot.pixKey.trim()) {
+    items.push({
+      label: `Recebimento (PIX ${snapshot.pixKeyType})`,
+      value: snapshot.pixKey.trim()
+    });
+  } else if (snapshot.bankName.trim()) {
+    items.push({
+      label: `Conta ${snapshot.accountType}`,
+      value: `${snapshot.bankName.trim()} | Ag ${snapshot.bankAgency.trim()} | C/C ${snapshot.bankAccount.trim()}`
+    });
+  }
+
+  items.push({
+    label: `Documento (${snapshot.documentType})`,
+    value: snapshot.documentDone ? 'Recebido' : 'Pendente'
+  });
+  items.push({
+    label: 'Prova de vida',
+    value: snapshot.livenessDone ? 'Concluída' : 'Pendente'
+  });
+  items.push({
+    label: 'Termo (10% a.m.)',
+    value: snapshot.confirmTerms ? 'Aceito' : 'Pendente'
+  });
+
+  return items;
 }
 
 /**
@@ -161,7 +614,6 @@ export function matchProfessionOption(raw: string): {
   const norm = normalizeText(cleaned);
   if (!norm) return { profession: '', customProfession: '' };
 
-  // Quick synonym aliases common in natural Portuguese
   const aliases: Array<{ match: string[]; target: string }> = [
     { match: ['uber', '99', 'motorista de app', 'aplicativo'], target: 'Motorista de Aplicativo (Uber / 99)' },
     { match: ['autonomo', 'autonoma', 'por conta'], target: 'Autônomo(a)' },
@@ -205,32 +657,9 @@ export function matchProfessionOption(raw: string): {
   };
 }
 
-export type AssistantAction =
-  | 'use_location'
-  | 'start_liveness'
-  | 'upload_document';
-
 export interface GuidedFallbackResult {
   text: string;
   action?: AssistantAction;
-}
-
-export interface RegistrationCompletionStatus {
-  addressDone: boolean;
-  professionDone: boolean;
-  incomeDone: boolean;
-  documentDone: boolean;
-  livenessDone: boolean;
-  termsAccepted: boolean;
-}
-
-export function getNextPendingStage(status: RegistrationCompletionStatus): AssistantStage {
-  if (!status.addressDone) return 'address';
-  if (!status.professionDone) return 'profession';
-  if (!status.incomeDone) return 'income';
-  if (!status.documentDone) return 'document';
-  if (!status.livenessDone) return 'liveness';
-  return 'terms';
 }
 
 export function inferContextualAction(
@@ -273,15 +702,27 @@ export function inferContextualAction(
 }
 
 /**
- * Conversational guided fallback with real interactive actions when the AI
- * service is temporarily busy or unreachable.
+ * State-aware fallback used ONLY when the server AI endpoint is unreachable.
+ * Still respects what is already filled and always guides to the next pending item.
  */
 export function getGuidedFallbackResponse(
   question: string,
-  stage: AssistantStage
-): GuidedFallbackResult | null {
+  inspected: InspectedProgress
+): GuidedFallbackResult {
   const q = normalizeText(question);
+  const next = inspected.nextPending;
 
+  if (q.includes('o que falta') || q.includes('onde parei') || q.includes('proximo')) {
+    if (inspected.isReadyToSubmit) {
+      return {
+        text: 'Tudo já está preenchido! Está tudo certo com as suas informações ou deseja corrigir algum dado antes de enviar?'
+      };
+    }
+    return {
+      text: `Você já concluiu ${inspected.completedStepsCount} de ${inspected.totalStepsCount} etapas. ${next?.prompt || ''}`,
+      action: next?.action
+    };
+  }
   if (
     q.includes('cep') ||
     q.includes('localizacao') ||
@@ -289,19 +730,18 @@ export function getGuidedFallbackResponse(
     q.includes('nao sei o endereco')
   ) {
     return {
-      text: 'Sem problema! Posso usar a localização do seu aparelho para encontrar seu CEP, rua, bairro, cidade e estado automaticamente. Depois você só confere e informa o número.',
+      text: 'Sem problema! Toque em Usar minha localização para eu buscar seu CEP, rua, bairro, cidade e estado automaticamente. Se não funcionar, me diga sua rua, bairro e cidade.',
       action: 'use_location'
     };
   }
   if (q.includes('sem numero') || q.includes('nao tem numero') || q.includes('nao tenho numero')) {
     return {
-      text: 'Se sua casa não tem número, digite apenas S/N no campo "Número" e complete o restante do endereço normalmente. Se quiser, também posso buscar seu endereço pela localização.',
-      action: 'use_location'
+      text: 'Se sua casa não tem número, escreva S/N no número e complete o complemento se houver.'
     };
   }
   if (q.includes('complemento')) {
     return {
-      text: 'O complemento é opcional. Você pode colocar "Casa", "Apto 12", "Bloco B", "Fundos" ou deixar em branco e seguir em frente.'
+      text: 'O complemento é opcional. Você pode colocar "Casa", "Apto 12", "Bloco B" ou deixar em branco.'
     };
   }
   if (
@@ -310,11 +750,10 @@ export function getGuidedFallbackResponse(
     q.includes('rg') ||
     q.includes('cnh') ||
     q.includes('escura') ||
-    q.includes('reflexo') ||
-    q.includes('legivel')
+    q.includes('reflexo')
   ) {
     return {
-      text: 'Envie apenas a frente do RG ou CNH, fora do plástico, em local bem iluminado e sem flash. Quer fazer isso agora por aqui?',
+      text: 'Envie apenas a frente do RG ou CNH, fora do plástico, em local bem iluminado e sem flash. Quer enviar agora por aqui?',
       action: 'upload_document'
     };
   }
@@ -327,83 +766,46 @@ export function getGuidedFallbackResponse(
     q.includes('virar')
   ) {
     return {
-      text: 'Eu faço essa etapa junto com você agora mesmo! Fique em um local bem claro, sem boné ou óculos escuros, e mantenha os olhos abertos ao olhar para frente e girar devagar.',
+      text: 'Vamos fazer a verificação facial agora por aqui! Fique em local bem claro, sem óculos escuros ou boné, e mantenha os olhos abertos olhando frente, esquerda e direita.',
       action: 'start_liveness'
     };
   }
-  if (
-    q.includes('autonomo') ||
-    q.includes('profissao') ||
-    q.includes('nao achei') ||
-    q.includes('aposentado') ||
-    q.includes('pensionista')
-  ) {
+  if (q.includes('aprova') || q.includes('garante') || q.includes('limite')) {
     return {
-      text: 'Você pode me dizer aqui mesmo qual é a sua profissão (ex.: "Sou autônomo" ou "Sou motorista de aplicativo") que eu já preencho para você conferir!'
+      text: 'O envio do cadastro serve para análise e não garante aprovação automática ou limite. Após enviar, seu consultor analisará e dará o retorno.'
     };
   }
-  if (
-    q.includes('renda') ||
-    q.includes('varia') ||
-    q.includes('comprovante') ||
-    q.includes('holerite') ||
-    q.includes('quanto ganho')
-  ) {
+  if (q.includes('10%') || q.includes('juros') || q.includes('simulacao')) {
     return {
-      text: 'Informe a média aproximada que você recebe por mês — não precisa enviar holerite aqui. Se quiser, me diga ou fale o valor que eu já preencho no formulário.'
+      text: 'Na simulação de 10% ao mês, os juros são calculados sobre o valor solicitado para 30 dias. No vencimento, você pode quitar o total ou renovar pagando apenas os juros.'
     };
   }
-  if (q.includes('aprova') || q.includes('garante') || q.includes('limite') || q.includes('prazo')) {
+  if (q.includes('pix') || q.includes('conta') || q.includes('outra pessoa') || q.includes('titular')) {
     return {
-      text: 'O envio do cadastro é para análise de crédito e não garante aprovação automática ou limite. Após enviar, seu consultor analisará e dará o retorno.'
+      text: 'A chave PIX ou conta bancária precisa estar obrigatoriamente no seu próprio nome e CPF.'
     };
   }
-  if (q.includes('10%') || q.includes('juros') || q.includes('simulacao') || q.includes('renovacao')) {
+  if (q.includes('salvo') || q.includes('fechar') || q.includes('depois')) {
     return {
-      text: 'Na simulação de 10% ao mês, os juros são calculados sobre o valor solicitado para 30 dias. No vencimento, você pode quitar o total ou pagar apenas os juros para renovar por mais 30 dias.'
-    };
-  }
-  if (q.includes('pix') || q.includes('conta') || q.includes('outra pessoa') || q.includes('titular') || q.includes('poupanca')) {
-    return {
-      text: 'A chave PIX ou conta bancária (corrente ou poupança) precisa estar obrigatoriamente no seu próprio nome e CPF. Você pode usar CPF, celular, e-mail ou chave aleatória.'
-    };
-  }
-  if (q.includes('salvo') || q.includes('fechar') || q.includes('continuar') || q.includes('depois')) {
-    return {
-      text: 'Sim! Tudo o que você preenche ou conclui aqui fica salvo automaticamente neste link para você continuar exatamente de onde parou.'
+      text: 'Sim! Tudo o que você preenche fica salvo automaticamente neste link para você continuar exatamente de onde parou.'
     };
   }
   if (q.includes('ddd') || q.includes('telefone') || q.includes('whatsapp')) {
     return {
-      text: 'Informe seu telefone com DDD (ex.: (11) 99999-9999), de preferência com WhatsApp, para facilitar o retorno da análise.'
-    };
-  }
-  if (q.includes('meus dados') || q.includes('preencher')) {
-    return {
-      text: 'Você pode falar ou escrever seus dados aqui mesmo (ex.: nome, endereço, profissão e renda) que eu preencho os campos automaticamente para você conferir.'
+      text: 'Informe seu telefone com DDD (ex.: (11) 99999-9999), de preferência com WhatsApp.'
     };
   }
 
-  if (stage === 'document') {
+  if (inspected.isReadyToSubmit) {
     return {
-      text: 'Envie uma foto nítida apenas da frente do RG ou CNH, fora do plástico e sem reflexo. Posso abrir o envio agora para você.',
-      action: 'upload_document'
-    };
-  }
-  if (stage === 'liveness') {
-    return {
-      text: 'Podemos concluir a verificação facial agora mesmo aqui dentro do assistente. Basta estar em um local claro com os olhos abertos.',
-      action: 'start_liveness'
-    };
-  }
-  if (stage === 'address') {
-    return {
-      text: 'Se preferir, toque no botão abaixo para usar a localização do seu aparelho e preencher CEP, rua, bairro, cidade e estado automaticamente.',
-      action: 'use_location'
+      text: 'Tudo pronto! Está tudo certo com as suas informações ou deseja corrigir algum dado antes de enviar?'
     };
   }
 
-  return null;
+  return {
+    text: next?.prompt || 'Pode me informar o próximo dado por texto ou áudio que eu preencho para você.',
+    action: next?.action
+  };
 }
 
 export function formatFilledFieldsSummary(
@@ -412,7 +814,7 @@ export function formatFilledFieldsSummary(
   const items: Array<{ label: string; value: string }> = [];
   if (fields.fullName) items.push({ label: 'Nome', value: fields.fullName });
   if (fields.cpf) items.push({ label: 'CPF', value: formatCPF(fields.cpf) });
-  if (fields.phone) items.push({ label: 'Telefone', value: formatBrPhone(fields.phone) });
+  if (fields.phone) items.push({ label: 'WhatsApp', value: formatBrPhone(fields.phone) });
   if (fields.email) items.push({ label: 'E-mail', value: fields.email });
   if (fields.cep) items.push({ label: 'CEP', value: formatCEP(fields.cep) });
   if (fields.street) items.push({ label: 'Rua', value: fields.street });
@@ -443,6 +845,12 @@ export function formatFilledFieldsSummary(
   if (fields.bankAgency) items.push({ label: 'Agência', value: fields.bankAgency });
   if (fields.bankAccount) items.push({ label: 'Conta', value: fields.bankAccount });
   if (fields.accountType) items.push({ label: 'Tipo de conta', value: fields.accountType });
+  if (fields.confirmSameHolder === true) {
+    items.push({ label: 'Titularidade', value: 'Confirmada no próprio nome' });
+  }
+  if (fields.confirmTerms === true) {
+    items.push({ label: 'Termo', value: 'Aceito' });
+  }
   if (fields.notes) items.push({ label: 'Observações', value: fields.notes });
   return items;
 }

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   HelpCircle,
   X,
@@ -13,13 +13,13 @@ import {
   ScanFace,
   Camera,
   Upload,
-  ArrowRight,
   ChevronLeft,
   Loader2,
   IdCard,
   Volume2,
   VolumeX,
-  Trash2
+  Trash2,
+  PencilLine
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { LivenessCheck } from './LivenessCheck';
@@ -27,16 +27,28 @@ import { LivenessEvidence } from '../types/registration';
 import {
   AssistantAction,
   AssistantStage,
+  buildAssistantFormContext,
   ExtractedRegistrationFields,
+  FormSnapshot,
   formatFilledFieldsSummary,
+  formatFinalReviewSummary,
+  formatWelcomeMessage,
   getGuidedFallbackResponse,
-  getNextPendingStage,
   inferContextualAction,
-  RegistrationCompletionStatus,
+  inspectRegistrationProgress,
   STAGE_CONFIG
 } from '../utils/registrationAssistantHelpers';
 
-export type { AssistantStage, ExtractedRegistrationFields };
+export type { AssistantStage, ExtractedRegistrationFields, FormSnapshot };
+
+export interface AutofillApplyResult {
+  appliedFields: ExtractedRegistrationFields;
+  filledSummary: Array<{ label: string; value: string }>;
+  targetStage: AssistantStage | null;
+  updatedSnapshot: FormSnapshot;
+  cepLookupFailed?: boolean;
+  cepFound?: boolean;
+}
 
 interface ChatMessage {
   id: string;
@@ -49,24 +61,26 @@ interface ChatMessage {
   filledItems?: Array<{ label: string; value: string }>;
   targetStage?: AssistantStage;
   action?: AssistantAction;
-  showConfirmContinue?: boolean;
+  isReviewCard?: boolean;
   isSuccessNotice?: boolean;
 }
 
 interface RegistrationHelpAssistantProps {
-  stage: AssistantStage;
-  completedCount: number;
-  completionStatus: RegistrationCompletionStatus;
+  formSnapshot: FormSnapshot;
   livenessEvidence: LivenessEvidence | null;
   documentUploadedAt: string | null;
   isOpen: boolean;
+  isSubmitting: boolean;
   onOpenChange: (open: boolean) => void;
-  onAutofillFields: (fields: ExtractedRegistrationFields) => AssistantStage | null;
+  onAutofillFields: (fields: ExtractedRegistrationFields) => Promise<AutofillApplyResult>;
   onJumpToStage: (stage: AssistantStage) => void;
+  onConfirmSameHolder: () => void;
+  onAcceptTerms: () => void;
   onLivenessComplete: (evidence: LivenessEvidence) => void;
   onLivenessReset: () => void;
   onTriggerDocumentCamera: () => void;
   onTriggerDocumentFile: () => void;
+  onSubmitRegistration: () => Promise<boolean>;
 }
 
 const MAX_RECORD_SECONDS = 45;
@@ -84,29 +98,13 @@ function pickPreferredAudioMime(): string {
     return '';
   }
   const candidates = isAppleWebKit()
-    ? [
-        'audio/mp4',
-        'audio/aac',
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/ogg;codecs=opus',
-        'audio/ogg'
-      ]
-    : [
-        'audio/webm;codecs=opus',
-        'audio/webm',
-        'audio/ogg;codecs=opus',
-        'audio/ogg',
-        'audio/mp4',
-        'audio/aac'
-      ];
+    ? ['audio/mp4', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg']
+    : ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4', 'audio/aac'];
   for (const mime of candidates) {
     try {
-      if (MediaRecorder.isTypeSupported(mime)) {
-        return mime;
-      }
+      if (MediaRecorder.isTypeSupported(mime)) return mime;
     } catch {
-      // Ignore browser quirks probing MIME types
+      // Ignore browser MIME probe quirks
     }
   }
   return '';
@@ -117,18 +115,10 @@ function normalizeClientAudioMime(rawMime: string): string {
   if (base === 'video/mp4' || base === 'audio/m4a' || base === 'audio/x-m4a' || base === 'audio/mp4a-latm') {
     return 'audio/mp4';
   }
-  if (base === 'video/webm' || base === 'audio/x-webm') {
-    return 'audio/webm';
-  }
-  if (base === 'audio/x-wav' || base === 'audio/wave') {
-    return 'audio/wav';
-  }
-  if (base === 'audio/mp3' || base === 'audio/x-mpeg') {
-    return 'audio/mpeg';
-  }
-  if (base === 'audio/opus' || base === 'audio/x-ogg') {
-    return 'audio/ogg';
-  }
+  if (base === 'video/webm' || base === 'audio/x-webm') return 'audio/webm';
+  if (base === 'audio/x-wav' || base === 'audio/wave') return 'audio/wav';
+  if (base === 'audio/mp3' || base === 'audio/x-mpeg') return 'audio/mpeg';
+  if (base === 'audio/opus' || base === 'audio/x-ogg') return 'audio/ogg';
   if (base) return base;
   return isAppleWebKit() ? 'audio/mp4' : 'audio/webm';
 }
@@ -163,35 +153,49 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
-  return URL.createObjectURL(blob);
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/wav' }));
 }
 
+const CORRECTION_TARGETS: Array<{ stage: AssistantStage; label: string }> = [
+  { stage: 'personal', label: 'Dados pessoais' },
+  { stage: 'address', label: 'Endereço / CEP' },
+  { stage: 'profession', label: 'Profissão' },
+  { stage: 'income', label: 'Renda mensal' },
+  { stage: 'amount', label: 'Valor solicitado' },
+  { stage: 'receiving', label: 'PIX / Conta' },
+  { stage: 'document', label: 'Documento' },
+  { stage: 'liveness', label: 'Facial' }
+];
+
 export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps> = ({
-  stage,
-  completedCount,
-  completionStatus,
+  formSnapshot,
   livenessEvidence,
   documentUploadedAt,
   isOpen,
+  isSubmitting,
   onOpenChange,
   onAutofillFields,
   onJumpToStage,
+  onConfirmSameHolder,
+  onAcceptTerms,
   onLivenessComplete,
   onLivenessReset,
   onTriggerDocumentCamera,
-  onTriggerDocumentFile
+  onTriggerDocumentFile,
+  onSubmitRegistration
 }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
+  const [skippedEmail, setSkippedEmail] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isLivenessEmbeddedOpen, setIsLivenessEmbeddedOpen] = useState(false);
   const [showDocChoices, setShowDocChoices] = useState(false);
+  const [showCorrectionMenu, setShowCorrectionMenu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
 
-  // Neural voice-aloud (Gemini TTS) state
+  // Voice-aloud state (Gemini neural TTS + silent browser speechSynthesis pt-BR fallback)
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
@@ -212,13 +216,23 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const createdAudioUrlsRef = useRef<string[]>([]);
   const awaitingDocFromChatRef = useRef(false);
   const prevDocUploadedAtRef = useRef<string | null>(documentUploadedAt);
+  const hasSeededWelcomeRef = useRef(false);
+  const lastShownReviewSignatureRef = useRef<string>('');
 
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsRequestSeqRef = useRef(0);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
 
-  const stageInfo = STAGE_CONFIG[stage] || STAGE_CONFIG.general;
+  // Always inspect live form state in real time!
+  const inspected = useMemo(
+    () => inspectRegistrationProgress(formSnapshot, skippedEmail),
+    [formSnapshot, skippedEmail]
+  );
+  const stageInfo = STAGE_CONFIG[inspected.activeStage] || STAGE_CONFIG.general;
+  const progressPct = Math.round(
+    (inspected.completedStepsCount / Math.max(1, inspected.totalStepsCount)) * 100
+  );
 
   const stopSpeaking = useCallback(() => {
     ttsRequestSeqRef.current += 1;
@@ -232,15 +246,66 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         audioEl.pause();
         audioEl.currentTime = 0;
       } catch {
-        // Ignore pause errors on detached media elements
+        // Ignore pause errors
+      }
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser cancel errors
       }
     }
     setTtsLoadingId(null);
     setSpeakingMessageId(null);
   }, []);
 
+  const fallbackBrowserSpeak = useCallback(
+    (cleanText: string, messageId: string, requestSeq: number) => {
+      if (ttsRequestSeqRef.current !== requestSeq) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setTtsLoadingId(null);
+        setSpeakingMessageId(null);
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.lang = 'pt-BR';
+        utterance.rate = 1.0;
+        const voices = window.speechSynthesis.getVoices();
+        const ptVoice =
+          voices.find((v) => v.lang.toLowerCase() === 'pt-br') ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('pt'));
+        if (ptVoice) utterance.voice = ptVoice;
+
+        utterance.onend = () => {
+          if (ttsRequestSeqRef.current === requestSeq) setSpeakingMessageId(null);
+        };
+        utterance.onerror = () => {
+          if (ttsRequestSeqRef.current === requestSeq) setSpeakingMessageId(null);
+        };
+
+        setTtsLoadingId(null);
+        setSpeakingMessageId(messageId);
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        console.error('[assistant-tts] Fallback speechSynthesis falhou:', err);
+        setTtsLoadingId(null);
+        setSpeakingMessageId(null);
+      }
+    },
+    []
+  );
+
   const playAudioUrl = useCallback(
-    async (url: string, messageId: string, requestSeq: number, isAutoPlay: boolean) => {
+    async (
+      url: string,
+      cleanText: string,
+      messageId: string,
+      requestSeq: number,
+      isAutoPlay: boolean
+    ) => {
       if (ttsRequestSeqRef.current !== requestSeq) return;
       let audioEl = ttsAudioRef.current;
       if (!audioEl) {
@@ -251,15 +316,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       }
 
       audioEl.onended = () => {
-        if (ttsRequestSeqRef.current === requestSeq) {
-          setSpeakingMessageId(null);
-        }
+        if (ttsRequestSeqRef.current === requestSeq) setSpeakingMessageId(null);
       };
       audioEl.onerror = () => {
         if (ttsRequestSeqRef.current === requestSeq) {
-          console.error('[assistant-tts] Erro ao reproduzir áudio WAV gerado.');
-          setSpeakingMessageId(null);
-          setTtsLoadingId(null);
+          console.error('[assistant-tts] Erro ao reproduzir WAV neural; usando voz local pt-BR.');
+          fallbackBrowserSpeak(cleanText, messageId, requestSeq);
         }
       };
 
@@ -277,15 +339,15 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         setSpeakingMessageId(null);
         const errName = err instanceof DOMException ? err.name : '';
         if (isAutoPlay || errName === 'NotAllowedError') {
-          console.info('[assistant-tts] Autoplay bloqueado pelo navegador; aguardando toque do usuário.');
+          console.info('[assistant-tts] Autoplay bloqueado; aguardando toque em Ouvir resposta.');
           setTtsAutoplayHintId(messageId);
         } else {
-          console.error('[assistant-tts] Falha ao tocar áudio:', err);
-          setVoiceNotice('Não foi possível reproduzir o áudio agora. Toque novamente em "Ouvir resposta".');
+          console.error('[assistant-tts] Falha ao tocar áudio neural; acionando fallback pt-BR:', err);
+          fallbackBrowserSpeak(cleanText, messageId, requestSeq);
         }
       }
     },
-    []
+    [fallbackBrowserSpeak]
   );
 
   const speakText = useCallback(
@@ -298,10 +360,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       const requestSeq = ttsRequestSeqRef.current;
       setTtsAutoplayHintId(null);
 
-      // Replay immediately from cache if already generated for this message
       const cachedUrl = ttsCacheRef.current.get(messageId);
       if (cachedUrl) {
-        await playAudioUrl(cachedUrl, messageId, requestSeq, !force);
+        await playAudioUrl(cachedUrl, clean, messageId, requestSeq, !force);
         return;
       }
 
@@ -317,7 +378,13 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           signal: controller.signal
         });
 
-        let data: { mimeType?: string; data?: string; error?: string; code?: string } = {};
+        let data: {
+          mimeType?: string;
+          data?: string;
+          error?: string;
+          code?: string;
+          detail?: string;
+        } = {};
         try {
           data = (await response.json()) as typeof data;
         } catch {
@@ -327,11 +394,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         if (ttsRequestSeqRef.current !== requestSeq) return;
 
         if (!response.ok || !data.data) {
-          console.error('[assistant-tts] Falha ao obter voz natural:', response.status, data.code, data.error);
-          setTtsLoadingId(null);
-          if (force) {
-            setVoiceNotice('Não consegui gerar a voz agora. Tente tocar em "Ouvir resposta" em instantes.');
-          }
+          console.error('[assistant-tts] API neural TTS falhou; usando fallback local pt-BR:', {
+            status: response.status,
+            code: data.code,
+            error: data.error,
+            detail: data.detail
+          });
+          // Silent seamless browser fallback — ZERO yellow banner!
+          fallbackBrowserSpeak(clean, messageId, requestSeq);
           return;
         }
 
@@ -343,32 +413,154 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           prev.map((m) => (m.id === messageId ? { ...m, ttsAudioUrl: blobUrl } : m))
         );
 
-        await playAudioUrl(blobUrl, messageId, requestSeq, !force);
+        await playAudioUrl(blobUrl, clean, messageId, requestSeq, !force);
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (ttsRequestSeqRef.current !== requestSeq) return;
-        console.error('[assistant-tts] Erro de rede ao buscar voz natural:', err);
-        setTtsLoadingId(null);
-        if (force) {
-          setVoiceNotice('Falha de conexão ao carregar o áudio. Tente novamente em instantes.');
-        }
+        console.error('[assistant-tts] Erro de rede no TTS neural; usando fallback local pt-BR:', err);
+        // Silent seamless browser fallback — ZERO yellow banner!
+        fallbackBrowserSpeak(clean, messageId, requestSeq);
       } finally {
         if (ttsAbortRef.current === controller) {
           ttsAbortRef.current = null;
         }
       }
     },
-    [isTtsEnabled, stopSpeaking, playAudioUrl]
+    [isTtsEnabled, stopSpeaking, playAudioUrl, fallbackBrowserSpeak]
   );
 
   const addAssistantMessage = useCallback(
-    (msg: Omit<ChatMessage, 'role'>) => {
+    (msg: Omit<ChatMessage, 'role'>, autoSpeak = true) => {
       const fullMsg: ChatMessage = { ...msg, role: 'model' };
       setMessages((prev) => [...prev, fullMsg]);
-      void speakText(fullMsg.text, fullMsg.id, false);
+      if (autoSpeak) {
+        void speakText(fullMsg.text, fullMsg.id, false);
+      }
     },
     [speakText]
   );
+
+  const pushNextStepOrReview = useCallback(
+    (
+      snapshot: FormSnapshot,
+      effectiveSkipEmail: boolean,
+      prefixText: string,
+      options?: {
+        filledItems?: Array<{ label: string; value: string }>;
+        targetStage?: AssistantStage;
+        isSuccessNotice?: boolean;
+        autoSpeak?: boolean;
+      }
+    ) => {
+      const nextInspected = inspectRegistrationProgress(snapshot, effectiveSkipEmail);
+      const cleanPrefix = prefixText.trim();
+
+      if (nextInspected.isReadyToSubmit) {
+        const reviewSig = JSON.stringify(formatFinalReviewSummary(snapshot));
+        lastShownReviewSignatureRef.current = reviewSig;
+        const reviewQuestion =
+          'Está tudo certo com as suas informações ou deseja corrigir algum dado antes de enviar?';
+        const combined = cleanPrefix
+          ? cleanPrefix.toLowerCase().includes('está tudo certo')
+            ? cleanPrefix
+            : `${cleanPrefix}\n\n${reviewQuestion}`
+          : reviewQuestion;
+
+        addAssistantMessage(
+          {
+            id: `rev-${Date.now()}`,
+            text: combined,
+            filledItems: options?.filledItems,
+            targetStage: options?.targetStage,
+            isReviewCard: true,
+            isSuccessNotice: true
+          },
+          options?.autoSpeak ?? true
+        );
+        return;
+      }
+
+      const nextStep = nextInspected.nextPending;
+      let combinedText = cleanPrefix;
+      if (nextStep) {
+        const prefixLower = cleanPrefix.toLowerCase();
+        const promptCore = nextStep.prompt.toLowerCase().slice(0, 24);
+        const alreadyAsksNext =
+          prefixLower.includes(promptCore) ||
+          (nextStep.key === 'fullName' && prefixLower.includes('nome completo')) ||
+          (nextStep.key === 'cpf' && prefixLower.includes('cpf')) ||
+          (nextStep.key === 'phone' && (prefixLower.includes('telefone') || prefixLower.includes('whatsapp'))) ||
+          (nextStep.key === 'email' && prefixLower.includes('e-mail')) ||
+          (nextStep.key === 'cep' && prefixLower.includes('cep')) ||
+          (nextStep.key === 'number' && prefixLower.includes('número')) ||
+          (nextStep.key === 'profession' && prefixLower.includes('profissão')) ||
+          (nextStep.key === 'monthlyIncome' && prefixLower.includes('renda')) ||
+          (nextStep.key === 'requestedAmount' && prefixLower.includes('valor')) ||
+          (nextStep.key === 'pixKey' && prefixLower.includes('pix')) ||
+          (nextStep.key === 'confirmSameHolder' && prefixLower.includes('titular')) ||
+          (nextStep.key === 'document' && prefixLower.includes('documento')) ||
+          (nextStep.key === 'liveness' && prefixLower.includes('facial')) ||
+          (nextStep.key === 'confirmTerms' && prefixLower.includes('termo'));
+
+        if (!alreadyAsksNext) {
+          combinedText = cleanPrefix ? `${cleanPrefix}\n\n${nextStep.prompt}` : nextStep.prompt;
+        }
+      }
+
+      addAssistantMessage(
+        {
+          id: `m-${Date.now()}`,
+          text: combinedText,
+          filledItems: options?.filledItems,
+          targetStage: options?.targetStage,
+          action: nextStep?.action,
+          isSuccessNotice: options?.isSuccessNotice
+        },
+        options?.autoSpeak ?? true
+      );
+    },
+    [addAssistantMessage]
+  );
+
+  // Seed live state-aware welcome message on first open (reading EVERY already-filled field!)
+  useEffect(() => {
+    if (!isOpen) return;
+    if (messages.length > 0 || hasSeededWelcomeRef.current) return;
+    hasSeededWelcomeRef.current = true;
+    const welcomeText = formatWelcomeMessage(inspected);
+    if (inspected.isReadyToSubmit) {
+      lastShownReviewSignatureRef.current = JSON.stringify(formatFinalReviewSummary(formSnapshot));
+    }
+    setMessages([
+      {
+        id: `welcome-${Date.now()}`,
+        role: 'model',
+        text: welcomeText,
+        action: inspected.nextPending?.action,
+        isReviewCard: inspected.isReadyToSubmit,
+        isSuccessNotice: inspected.isReadyToSubmit
+      }
+    ]);
+  }, [isOpen, messages.length, inspected, formSnapshot]);
+
+  // If user finishes the last missing field directly on the page while chat is open, show final review card automatically!
+  useEffect(() => {
+    if (!isOpen || !hasSeededWelcomeRef.current || isLoading || isLivenessEmbeddedOpen) return;
+    if (!inspected.isReadyToSubmit) {
+      lastShownReviewSignatureRef.current = '';
+      return;
+    }
+    const sig = JSON.stringify(formatFinalReviewSummary(formSnapshot));
+    if (sig !== lastShownReviewSignatureRef.current) {
+      lastShownReviewSignatureRef.current = sig;
+      addAssistantMessage({
+        id: `auto-rev-${Date.now()}`,
+        text: 'Perfeito! Agora todas as etapas obrigatórias estão completas. Está tudo certo com as suas informações ou deseja corrigir algum dado antes de enviar?',
+        isReviewCard: true,
+        isSuccessNotice: true
+      });
+    }
+  }, [isOpen, isLoading, isLivenessEmbeddedOpen, inspected.isReadyToSubmit, formSnapshot, addAssistantMessage]);
 
   const releaseRecordingResources = useCallback(() => {
     if (recordTimerRef.current !== null) {
@@ -384,7 +576,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setRecordingSeconds(0);
   }, []);
 
-  // Cleanup audio URLs, recording streams, and TTS on unmount
   useEffect(() => {
     const urls = createdAudioUrlsRef.current;
     return () => {
@@ -394,7 +585,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     };
   }, [releaseRecordingResources, stopSpeaking]);
 
-  // Stop speech/recording when modal closes
   useEffect(() => {
     if (!isOpen) {
       stopSpeaking();
@@ -413,29 +603,34 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     if (isOpen && !isLivenessEmbeddedOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [isOpen, isLivenessEmbeddedOpen, messages.length, isLoading, showDocChoices, isLocating]);
+  }, [
+    isOpen,
+    isLivenessEmbeddedOpen,
+    messages.length,
+    isLoading,
+    showDocChoices,
+    showCorrectionMenu,
+    isLocating
+  ]);
 
-  // Announce document upload completion inside the assistant when initiated from chat
+  // Announce document upload completion and immediately advance to the real next pending step
   useEffect(() => {
     const prev = prevDocUploadedAtRef.current;
     prevDocUploadedAtRef.current = documentUploadedAt;
     if (documentUploadedAt && documentUploadedAt !== prev && awaitingDocFromChatRef.current) {
       awaitingDocFromChatRef.current = false;
       setShowDocChoices(false);
-      addAssistantMessage({
-        id: `doc-ok-${Date.now()}`,
-        text: completionStatus.livenessDone
-          ? 'Documento recebido com sucesso! Agora você já pode conferir o termo e finalizar.'
-          : 'Documento recebido com sucesso! Agora vamos fazer a verificação facial rapidinho por aqui?',
-        action: completionStatus.livenessDone ? undefined : 'start_liveness',
-        showConfirmContinue: completionStatus.livenessDone,
-        isSuccessNotice: true
-      });
+      pushNextStepOrReview(
+        { ...formSnapshot, documentDone: true },
+        skippedEmail,
+        'Documento recebido com sucesso!',
+        { isSuccessNotice: true }
+      );
     }
-  }, [documentUploadedAt, completionStatus.livenessDone, addAssistantMessage]);
+  }, [documentUploadedAt, formSnapshot, skippedEmail, pushNextStepOrReview]);
 
   const processServerResponse = useCallback(
-    (
+    async (
       data: {
         answer?: string;
         transcript?: string;
@@ -451,42 +646,57 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         );
       }
 
-      let filledItems: Array<{ label: string; value: string }> | undefined;
-      let targetStage: AssistantStage | undefined;
-
-      if (data.fields && Object.keys(data.fields).length > 0) {
-        const appliedStage = onAutofillFields(data.fields);
-        const summary = formatFilledFieldsSummary(data.fields);
-        if (summary.length > 0) {
-          filledItems = summary;
-          targetStage = appliedStage || undefined;
-        }
+      let effectiveSkipEmail = skippedEmail;
+      if (data.fields?.skipEmail) {
+        effectiveSkipEmail = true;
+        setSkippedEmail(true);
       }
 
-      const action: AssistantAction | undefined =
-        data.suggestedAction ||
-        (!filledItems ? inferContextualAction(data.transcript || fallbackText || '', stage) : undefined);
+      const hasFields = Boolean(data.fields && Object.keys(data.fields).length > 0);
+      if (hasFields && data.fields) {
+        const applied = await onAutofillFields(data.fields);
+        const replyBase = (
+          data.answer ||
+          (applied.cepFound
+            ? 'Encontrei seu endereço pelo CEP e já preenchi no formulário!'
+            : 'Perfeito! Já preenchi estes dados no formulário para você conferir.')
+        ).trim();
 
-      const defaultConfirmText = filledItems?.length
-        ? 'Preenchi estes campos no seu cadastro! Confira se está tudo certo antes de continuar.'
-        : action === 'use_location'
-        ? 'Posso tentar buscar seu CEP e endereço automaticamente pela localização do aparelho.'
-        : action === 'start_liveness'
-        ? 'Podemos fazer a verificação facial agora mesmo aqui dentro!'
-        : action === 'upload_document'
-        ? 'Você pode enviar a foto da frente do RG ou CNH agora mesmo por aqui.'
-        : '';
+        const cepNote = applied.cepLookupFailed
+          ? ' (Não encontrei esse CEP automaticamente — se puder, informe sua rua, bairro e cidade.)'
+          : '';
+
+        pushNextStepOrReview(
+          applied.updatedSnapshot,
+          effectiveSkipEmail,
+          `${replyBase}${cepNote}`,
+          {
+            filledItems: applied.filledSummary.length > 0 ? applied.filledSummary : undefined,
+            targetStage: applied.targetStage || undefined
+          }
+        );
+        return;
+      }
+
+      // No structured fields extracted: still read current real state before replying!
+      const liveInspected = inspectRegistrationProgress(formSnapshot, effectiveSkipEmail);
+      const inferredAction =
+        data.suggestedAction ||
+        inferContextualAction(data.transcript || fallbackText || '', liveInspected.activeStage) ||
+        liveInspected.nextPending?.action;
+
+      if (liveInspected.isReadyToSubmit && !data.suggestedAction) {
+        pushNextStepOrReview(formSnapshot, effectiveSkipEmail, data.answer || '');
+        return;
+      }
 
       addAssistantMessage({
         id: `m-${Date.now()}`,
-        text: (data.answer || defaultConfirmText).trim(),
-        filledItems,
-        targetStage,
-        action,
-        showConfirmContinue: Boolean(filledItems && filledItems.length > 0)
+        text: (data.answer || liveInspected.nextPending?.prompt || '').trim(),
+        action: inferredAction
       });
     },
-    [onAutofillFields, stage, addAssistantMessage]
+    [skippedEmail, onAutofillFields, formSnapshot, pushNextStepOrReview, addAssistantMessage]
   );
 
   const sendAudioBlob = useCallback(
@@ -532,16 +742,17 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       setIsLoading(true);
       setErrorMsg(null);
       setVoiceNotice(null);
+      setShowCorrectionMenu(false);
 
       try {
         const base64Data = await blobToBase64(playableBlob);
-
         if (!base64Data) {
           console.error('[assistant-audio] Base64 vazio após leitura do Blob.');
           setVoiceNotice('O arquivo de áudio ficou vazio. Tente gravar novamente ou digite abaixo.');
           return;
         }
 
+        const liveContext = buildAssistantFormContext(formSnapshot, skippedEmail);
         const response = await fetch('/api/registration-assistant', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -550,8 +761,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
               mimeType: normalizedMime,
               data: base64Data
             },
-            stage,
-            completedCount,
+            stage: liveContext.activeStage,
+            completedCount: liveContext.completedStepsCount,
+            formContext: liveContext,
             history: messages.slice(-6).map((m) => ({
               role: m.role,
               text: m.transcript || m.text
@@ -566,6 +778,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           suggestedAction?: AssistantAction;
           error?: string;
           code?: string;
+          detail?: string;
         } = {};
         try {
           data = (await response.json()) as typeof data;
@@ -574,34 +787,31 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         }
 
         if (!response.ok || (!data.answer && !data.fields && !data.transcript)) {
-          console.error('[assistant-audio] Erro na resposta do servidor:', {
+          console.error('[assistant-audio] Erro real da API de áudio:', {
             status: response.status,
             code: data.code,
             error: data.error,
+            detail: data.detail,
             normalizedMime,
             sizeBytes: playableBlob.size
           });
-          addAssistantMessage({
-            id: `m-aerr-${Date.now()}`,
-            text:
-              data.error ||
-              'Não consegui ouvir o áudio agora. Pode tentar falar mais perto do microfone ou escrever aqui mesmo.'
-          });
+          setErrorMsg(data.error || `Erro ao processar áudio (HTTP ${response.status}).`);
           return;
         }
 
-        processServerResponse(data, userMsgId);
+        await processServerResponse(data, userMsgId);
       } catch (err: unknown) {
         console.error('[assistant-audio] Falha de conexão ao enviar áudio:', err);
-        addAssistantMessage({
-          id: `m-acatch-${Date.now()}`,
-          text: 'Tive uma falha de conexão ao enviar seu áudio. Verifique sua internet ou digite sua mensagem abaixo.'
-        });
+        setErrorMsg(
+          err instanceof Error
+            ? `Falha de conexão ao enviar áudio: ${err.message}`
+            : 'Falha de conexão ao enviar áudio.'
+        );
       } finally {
         setIsLoading(false);
       }
     },
-    [stage, completedCount, messages, processServerResponse, addAssistantMessage]
+    [formSnapshot, skippedEmail, messages, processServerResponse]
   );
 
   const startRecording = async () => {
@@ -631,7 +841,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           }
         });
       } catch (constraintErr) {
-        console.info('[assistant-audio] Fallback para getUserMedia({ audio: true }):', constraintErr);
+        console.info('[assistant-audio] Fallback getUserMedia({ audio: true }):', constraintErr);
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       }
 
@@ -642,7 +852,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           ? new MediaRecorder(stream, { mimeType: preferredMime })
           : new MediaRecorder(stream);
       } catch (mimeErr) {
-        console.info('[assistant-audio] Fallback para MediaRecorder sem mimeType:', mimeErr);
+        console.info('[assistant-audio] Fallback MediaRecorder sem mimeType:', mimeErr);
         recorder = new MediaRecorder(stream);
       }
 
@@ -661,7 +871,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       recorder.onerror = (event) => {
         console.error('[assistant-audio] Erro no MediaRecorder:', event);
         releaseRecordingResources();
-        setVoiceNotice('Ocorreu um problema na gravação. Tente gravar novamente ou digite sua mensagem.');
+        setVoiceNotice('Ocorreu um problema na gravação. Tente novamente ou digite sua mensagem.');
       };
 
       recorder.onstop = () => {
@@ -672,19 +882,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         const finalize = () => {
           const chunks = audioChunksRef.current.slice();
           audioChunksRef.current = [];
-          const totalBytes = chunks.reduce((sum, c) => sum + c.size, 0);
           const firstChunkType = chunks.find((c) => c.type)?.type || '';
-          const finalMime = resolvedMime || firstChunkType || (isAppleWebKit() ? 'audio/mp4' : 'audio/webm');
+          const finalMime =
+            resolvedMime || firstChunkType || (isAppleWebKit() ? 'audio/mp4' : 'audio/webm');
           const blob = new Blob(chunks, { type: finalMime });
-
-          console.info('[assistant-audio] Gravação finalizada:', {
-            chunksCount: chunks.length,
-            totalBytes,
-            blobSize: blob.size,
-            finalMime,
-            durationSec: Number(rawDurationSec.toFixed(2)),
-            wasCanceled
-          });
 
           releaseRecordingResources();
           if (!wasCanceled) {
@@ -692,7 +893,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           }
         };
 
-        // Some mobile browsers (iOS Safari / WhatsApp WebView) flush the final audio chunk a few ms after onstop fires
         if (audioChunksRef.current.length === 0 && !wasCanceled) {
           window.setTimeout(finalize, 120);
         } else {
@@ -700,18 +900,11 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         }
       };
 
-      // Avoid short timeslices on iOS Safari / WebKit, which can fragment or drop MP4 audio frames
       if (isAppleWebKit()) {
         recorder.start();
       } else {
         recorder.start(1000);
       }
-
-      console.info('[assistant-audio] Gravação iniciada:', {
-        preferredMime,
-        recorderMime: recorder.mimeType,
-        appleWebKit: isAppleWebKit()
-      });
 
       setIsRecording(true);
       setRecordingSeconds(0);
@@ -746,7 +939,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           recorder.requestData();
         }
       } catch {
-        // Ignore browsers that throw on requestData right before stop
+        // Ignore browsers that throw on requestData before stop
       }
       recorder.stop();
     }
@@ -770,7 +963,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       addAssistantMessage({
         id: `loc-nosup-${Date.now()}`,
-        text: 'Não deu para pegar a localização automática neste navegador. Sem problema! Fale ou digite sua rua, bairro, número e cidade que eu preencho para você e tento buscar o CEP automaticamente.'
+        text: 'Este navegador não disponibilizou a localização automática (comum em alguns links abertos no WhatsApp). Sem problema! Me diga sua rua, bairro e cidade que eu preencho manualmente para você.'
       });
       return;
     }
@@ -778,11 +971,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setIsLocating(true);
     setMessages((prev) => [
       ...prev,
-      {
-        id: `u-loc-${Date.now()}`,
-        role: 'user',
-        text: 'Usar minha localização'
-      }
+      { id: `u-loc-${Date.now()}`, role: 'user', text: 'Usar minha localização' }
     ]);
 
     try {
@@ -811,9 +1000,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       };
 
       if (!response.ok) {
+        console.error('[assistant-geo] Erro ao converter coordenadas:', response.status, data.error);
         addAssistantMessage({
           id: `loc-fail-${Date.now()}`,
-          text: 'Não consegui localizar o endereço automático agora. Fale ou digite sua rua, bairro, número e cidade que eu preencho tudo e busco o CEP para você!'
+          text: `${data.error || 'Não consegui consultar o endereço pela localização agora.'} Sem problema! Me diga sua rua, bairro e cidade que eu preencho para você e busco o CEP.`
         });
         return;
       }
@@ -829,110 +1019,49 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       if (summary.length === 0) {
         addAssistantMessage({
           id: `loc-empty-${Date.now()}`,
-          text: 'Não encontrei seu endereço completo por aqui. Pode falar ou digitar sua rua, bairro, número e cidade que eu preencho na hora!'
+          text: 'Não encontrei um endereço completo neste ponto. Me diga sua rua, bairro e cidade que eu preencho manualmente para você!'
         });
         return;
       }
 
-      onAutofillFields(foundFields);
-      addAssistantMessage({
-        id: `loc-ok-${Date.now()}`,
-        text: 'Encontrei este endereço e já preenchi no formulário! Agora é só falar ou digitar o número da casa (ou S/N) e algum complemento, se tiver.',
-        filledItems: summary,
-        targetStage: 'address',
-        showConfirmContinue: true,
-        isSuccessNotice: true
-      });
-    } catch {
+      const applied = await onAutofillFields(foundFields);
+      pushNextStepOrReview(
+        applied.updatedSnapshot,
+        skippedEmail,
+        'Encontrei seu endereço pela localização e já preenchi no formulário!',
+        {
+          filledItems: applied.filledSummary,
+          targetStage: 'address',
+          isSuccessNotice: true
+        }
+      );
+    } catch (err: unknown) {
+      const geoErr = err as { code?: number; message?: string };
+      console.error('[assistant-geo] Falha de geolocalização:', geoErr?.code, geoErr?.message);
+      const reason =
+        geoErr?.code === 1
+          ? 'O acesso ao GPS foi bloqueado pelo navegador ou WhatsApp.'
+          : geoErr?.code === 3
+          ? 'A busca pelo GPS demorou demais para responder.'
+          : 'Não foi possível obter sua localização agora.';
       addAssistantMessage({
         id: `loc-catch-${Date.now()}`,
-        text: 'Não deu para pegar a localização automática (pode estar bloqueada neste navegador). Sem problema! Fale ou digite sua rua, bairro, número e cidade que eu preencho na hora e busco o CEP automaticamente.'
+        text: `${reason} Sem problema! Me diga ou fale sua rua, bairro e cidade que eu preencho manualmente e busco o CEP automaticamente.`
       });
     } finally {
       setIsLocating(false);
     }
   };
 
-  const handleConfirmAndContinue = () => {
-    const nextStage = getNextPendingStage(completionStatus);
-    onJumpToStage(nextStage);
-
-    const nextTextMap: Partial<Record<AssistantStage, { text: string; action?: AssistantAction }>> = {
-      address: {
-        text: 'Certo! Agora estamos na etapa de Endereço. Pode tocar em Usar minha localização ou falar sua rua, bairro, número e cidade.',
-        action: 'use_location'
-      },
-      profession: {
-        text: 'Perfeito! Agora me diga ou grave um áudio contando qual é a sua profissão.'
-      },
-      income: {
-        text: 'Ótimo! Qual é a sua renda mensal aproximada? Pode falar ou escrever o valor.'
-      },
-      document: {
-        text: 'Agora falta apenas a foto da frente do seu RG ou CNH. Quer enviar agora por aqui?',
-        action: 'upload_document'
-      },
-      liveness: {
-        text: 'Chegamos na verificação facial! Vamos fazer rapidinho aqui dentro do assistente?',
-        action: 'start_liveness'
-      },
-      terms: {
-        text: 'Quase pronto! Confira seus dados no formulário, aceite o termo e toque em Enviar Cadastro para Análise.'
-      }
-    };
-
-    const nextGuide = nextTextMap[nextStage];
-    if (nextGuide) {
-      addAssistantMessage({
-        id: `next-${Date.now()}`,
-        text: nextGuide.text,
-        action: nextGuide.action
-      });
-    }
-
-    if (nextStage === 'terms' && !window.matchMedia('(min-width: 640px)').matches) {
-      onOpenChange(false);
-    }
-  };
-
   const handleEmbeddedLivenessComplete = (evidence: LivenessEvidence) => {
     onLivenessComplete(evidence);
     setIsLivenessEmbeddedOpen(false);
-
-    const nextStage = getNextPendingStage({
-      ...completionStatus,
-      livenessDone: true
-    });
-
-    addAssistantMessage({
-      id: `live-ok-${Date.now()}`,
-      text:
-        nextStage === 'document'
-          ? 'Verificação facial concluída! Agora falta apenas enviar a foto da frente do seu RG ou CNH.'
-          : nextStage === 'terms'
-          ? 'Verificação facial concluída! Agora é só conferir os dados, aceitar o termo e enviar para análise.'
-          : 'Verificação facial concluída! Vamos para a próxima etapa?',
-      action: nextStage === 'document' ? 'upload_document' : undefined,
-      showConfirmContinue: true,
-      isSuccessNotice: true
-    });
-  };
-
-  const replyWithGuidedFallback = (question: string) => {
-    const guided = getGuidedFallbackResponse(question, stage);
-    if (guided) {
-      addAssistantMessage({
-        id: `m-fb-${Date.now()}`,
-        text: guided.text,
-        action: guided.action
-      });
-      return;
-    }
-    addAssistantMessage({
-      id: `m-fb-${Date.now()}`,
-      text: 'Estou aqui com você! Fale ou escreva seus dados aqui, ou use os botões abaixo para avançar.',
-      action: inferContextualAction(question, stage)
-    });
+    pushNextStepOrReview(
+      { ...formSnapshot, livenessDone: true },
+      skippedEmail,
+      'Verificação facial concluída com sucesso!',
+      { isSuccessNotice: true }
+    );
   };
 
   const sendQuestion = async (rawText: string) => {
@@ -944,6 +1073,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setVoiceNotice(null);
     setInputValue('');
     setShowDocChoices(false);
+    setShowCorrectionMenu(false);
 
     const userMessage: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -955,13 +1085,15 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setIsLoading(true);
 
     try {
+      const liveContext = buildAssistantFormContext(formSnapshot, skippedEmail);
       const response = await fetch('/api/registration-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: userMessage.text,
-          stage,
-          completedCount,
+          stage: liveContext.activeStage,
+          completedCount: liveContext.completedStepsCount,
+          formContext: liveContext,
           history: messages.slice(-6).map((m) => ({
             role: m.role,
             text: m.transcript || m.text
@@ -973,6 +1105,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         answer?: string;
         fields?: ExtractedRegistrationFields;
         suggestedAction?: AssistantAction;
+        error?: string;
+        code?: string;
+        detail?: string;
       } = {};
       try {
         data = (await response.json()) as typeof data;
@@ -981,13 +1116,42 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       }
 
       if (!response.ok || (!data.answer && !data.fields && !data.suggestedAction)) {
-        replyWithGuidedFallback(question);
+        console.error('[assistant-chat] Erro real da API:', {
+          status: response.status,
+          code: data.code,
+          error: data.error,
+          detail: data.detail
+        });
+        setErrorMsg(data.error || `Falha na resposta da IA (HTTP ${response.status}).`);
+        const guided = getGuidedFallbackResponse(question, inspected);
+        addAssistantMessage(
+          {
+            id: `m-fb-${Date.now()}`,
+            text: guided.text,
+            action: guided.action
+          },
+          false
+        );
         return;
       }
 
-      processServerResponse(data, undefined, question);
-    } catch {
-      replyWithGuidedFallback(question);
+      await processServerResponse(data, undefined, question);
+    } catch (err: unknown) {
+      console.error('[assistant-chat] Erro de rede ao consultar assistente:', err);
+      setErrorMsg(
+        err instanceof Error
+          ? `Falha de conexão com o assistente: ${err.message}`
+          : 'Falha de conexão com o assistente.'
+      );
+      const guided = getGuidedFallbackResponse(question, inspected);
+      addAssistantMessage(
+        {
+          id: `m-fb-${Date.now()}`,
+          text: guided.text,
+          action: guided.action
+        },
+        false
+      );
     } finally {
       setIsLoading(false);
     }
@@ -997,7 +1161,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setErrorMsg(null);
     setVoiceNotice(null);
     if (action === 'use_location') {
-      handleUseLocation();
+      void handleUseLocation();
       return;
     }
     if (action === 'start_liveness') {
@@ -1007,12 +1171,46 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     }
     if (action === 'upload_document') {
       setShowDocChoices(true);
+      return;
+    }
+    if (action === 'confirm_holder') {
+      onConfirmSameHolder();
+      setMessages((prev) => [
+        ...prev,
+        { id: `u-hold-${Date.now()}`, role: 'user', text: 'Sim, está no meu nome' }
+      ]);
+      pushNextStepOrReview(
+        { ...formSnapshot, confirmSameHolder: true },
+        skippedEmail,
+        'Titularidade confirmada!',
+        { isSuccessNotice: true }
+      );
+      return;
+    }
+    if (action === 'accept_terms') {
+      onAcceptTerms();
+      setMessages((prev) => [
+        ...prev,
+        { id: `u-term-${Date.now()}`, role: 'user', text: 'Aceito o termo da simulação' }
+      ]);
+      pushNextStepOrReview(
+        { ...formSnapshot, confirmTerms: true },
+        skippedEmail,
+        'Termo aceito com sucesso!',
+        { isSuccessNotice: true }
+      );
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    sendQuestion(inputValue);
+  const handleFinalSubmitFromChat = async () => {
+    setErrorMsg(null);
+    const ok = await onSubmitRegistration();
+    if (ok) {
+      stopSpeaking();
+      onOpenChange(false);
+    } else {
+      setErrorMsg('Confira se todos os campos obrigatórios do formulário estão válidos antes de enviar.');
+    }
   };
 
   const handleClearChat = () => {
@@ -1022,10 +1220,24 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     createdAudioUrlsRef.current = [];
     ttsCacheRef.current.clear();
     setTtsAutoplayHintId(null);
-    setMessages([]);
     setShowDocChoices(false);
+    setShowCorrectionMenu(false);
     setErrorMsg(null);
     setVoiceNotice(null);
+    lastShownReviewSignatureRef.current = inspected.isReadyToSubmit
+      ? JSON.stringify(formatFinalReviewSummary(formSnapshot))
+      : '';
+    hasSeededWelcomeRef.current = true;
+    setMessages([
+      {
+        id: `welcome-reset-${Date.now()}`,
+        role: 'model',
+        text: formatWelcomeMessage(inspected),
+        action: inspected.nextPending?.action,
+        isReviewCard: inspected.isReadyToSubmit,
+        isSuccessNotice: inspected.isReadyToSubmit
+      }
+    ]);
   };
 
   const renderActionButton = (action: AssistantAction) => {
@@ -1054,30 +1266,49 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] text-sm font-semibold shadow-sm transition-all"
         >
           <ScanFace className="w-4 h-4 shrink-0" />
-          {completionStatus.livenessDone ? 'Refazer verificação facial' : 'Vamos fazer agora'}
+          {formSnapshot.livenessDone ? 'Refazer verificação facial' : 'Vamos fazer agora'}
+        </button>
+      );
+    }
+    if (action === 'upload_document') {
+      return (
+        <button
+          type="button"
+          onClick={() => handleActionClick('upload_document')}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] text-sm font-semibold shadow-sm transition-all"
+        >
+          <IdCard className="w-4 h-4 shrink-0" />
+          Enviar documento agora
+        </button>
+      );
+    }
+    if (action === 'confirm_holder') {
+      return (
+        <button
+          type="button"
+          disabled={formSnapshot.confirmSameHolder}
+          onClick={() => handleActionClick('confirm_holder')}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] text-sm font-semibold shadow-sm transition-all disabled:opacity-50"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {formSnapshot.confirmSameHolder ? 'Titularidade confirmada' : 'Sim, está no meu nome'}
         </button>
       );
     }
     return (
       <button
         type="button"
-        onClick={() => handleActionClick('upload_document')}
-        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] text-sm font-semibold shadow-sm transition-all"
+        disabled={formSnapshot.confirmTerms}
+        onClick={() => handleActionClick('accept_terms')}
+        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 active:scale-[0.99] text-sm font-semibold shadow-sm transition-all disabled:opacity-50"
       >
-        <IdCard className="w-4 h-4 shrink-0" />
-        Enviar documento agora
+        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        {formSnapshot.confirmTerms ? 'Termo aceito' : 'Aceitar termo'}
       </button>
     );
   };
 
-  const stagePrimaryAction: AssistantAction | undefined =
-    stage === 'address' && !completionStatus.addressDone
-      ? 'use_location'
-      : stage === 'document' && !completionStatus.documentDone
-      ? 'upload_document'
-      : stage === 'liveness' && !completionStatus.livenessDone
-      ? 'start_liveness'
-      : undefined;
+  const reviewSummaryItems = useMemo(() => formatFinalReviewSummary(formSnapshot), [formSnapshot]);
 
   return (
     <>
@@ -1111,13 +1342,13 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             aria-label="Assistente de Cadastro"
             className={cn(
               'fixed z-50',
-              'inset-x-2.5 bottom-2.5 top-[5dvh]',
-              'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[460px] sm:h-[min(84dvh,740px)]',
+              'inset-x-2.5 bottom-2.5 top-[4dvh]',
+              'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[470px] sm:h-[min(86dvh,760px)]',
               'rounded-3xl bg-[#F7F8FA] text-slate-900 border border-slate-200',
               'shadow-[0_28px_80px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden'
             )}
           >
-            {/* Light Executive Header */}
+            {/* Header with REAL first-pending stage */}
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1141,11 +1372,13 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     </h3>
                     <p className="text-xs text-slate-500 leading-tight truncate mt-0.5">
                       {isLivenessEmbeddedOpen ? (
-                        'Faça direto por aqui com segurança'
+                        'Olhos abertos: frente, esquerda e direita'
                       ) : (
                         <>
                           Etapa atual:{' '}
-                          <span className="text-slate-900 font-semibold">{stageInfo.label}</span>
+                          <span className="text-slate-900 font-semibold">
+                            {inspected.activeStageLabel}
+                          </span>
                         </>
                       )}
                     </p>
@@ -1153,12 +1386,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {!isLivenessEmbeddedOpen && messages.length > 0 && (
+                  {!isLivenessEmbeddedOpen && (
                     <button
                       type="button"
                       onClick={handleClearChat}
-                      aria-label="Limpar conversa"
-                      title="Limpar conversa"
+                      aria-label="Retomar conversa do ponto atual"
+                      title="Retomar do ponto atual"
                       className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                     >
                       <RotateCcw className="w-4 h-4" />
@@ -1178,37 +1411,49 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 </div>
               </div>
 
-              {/* Clear Audio Toggle in Header */}
               {!isLivenessEmbeddedOpen && (
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isTtsEnabled) {
-                        stopSpeaking();
-                        setIsTtsEnabled(false);
-                      } else {
-                        setIsTtsEnabled(true);
-                      }
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors',
-                      isTtsEnabled
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-slate-100 border-slate-200 text-slate-600'
-                    )}
-                  >
-                    {isTtsEnabled ? (
-                      <Volume2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                    ) : (
-                      <VolumeX className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    )}
-                    <span>Áudio da IA: {isTtsEnabled ? 'Ligado' : 'Desligado'}</span>
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isTtsEnabled) {
+                          stopSpeaking();
+                          setIsTtsEnabled(false);
+                        } else {
+                          setIsTtsEnabled(true);
+                        }
+                      }}
+                      className={cn(
+                        'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors',
+                        isTtsEnabled
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-slate-100 border-slate-200 text-slate-600'
+                      )}
+                    >
+                      {isTtsEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      )}
+                      <span>Áudio da IA: {isTtsEnabled ? 'Ligado' : 'Desligado'}</span>
+                    </button>
 
-                  <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-                    {completedCount}/9 etapas
-                  </span>
+                    <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {inspected.completedStepsCount}/{inspected.totalStepsCount} etapas
+                    </span>
+                  </div>
+
+                  {/* Subtle progress bar aligned with live form state */}
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all duration-300',
+                        inspected.isReadyToSubmit ? 'bg-emerald-600' : 'bg-slate-900'
+                      )}
+                      style={{ width: `${Math.max(4, progressPct)}%` }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1229,29 +1474,21 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
               </div>
             ) : (
               <>
-                {/* Welcoming Scrollable Conversation */}
+                {/* Scrollable Guided Conversation */}
                 <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5">
-                  {/* Stage Welcome Card */}
-                  <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
-                    <p className="text-sm text-slate-800 leading-relaxed font-medium">
-                      {stageInfo.greeting}
-                    </p>
-                    {stagePrimaryAction && (
-                      <div className="pt-0.5">{renderActionButton(stagePrimaryAction)}</div>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      {stageInfo.suggestions.map((suggestion) => (
-                        <button
-                          key={suggestion}
-                          type="button"
-                          disabled={isLoading || isLocating || isRecording}
-                          onClick={() => sendQuestion(suggestion)}
-                          className="text-left px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-800 transition-colors disabled:opacity-50"
-                        >
-                          {suggestion}
-                        </button>
-                      ))}
-                    </div>
+                  {/* Quick Context Shortcuts for Current Pending Stage */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {stageInfo.suggestions.map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        disabled={isLoading || isLocating || isRecording}
+                        onClick={() => void sendQuestion(suggestion)}
+                        className="text-left px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700 transition-colors disabled:opacity-50"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
                   </div>
 
                   {/* Conversation Messages */}
@@ -1263,15 +1500,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                         msg.role === 'user' ? 'items-end' : 'items-start'
                       )}
                     >
-                      {/* User audio bubble */}
                       {msg.role === 'user' && msg.audioUrl ? (
                         <div className="max-w-[92%] w-[280px] rounded-2xl rounded-br-md bg-slate-900 text-white p-3 space-y-2 shadow-sm">
                           <div className="flex items-center justify-between text-[11px] text-slate-300">
                             <span className="font-medium">Seu áudio</span>
                             {msg.durationSec ? (
-                              <span className="tabular-nums">
-                                {formatDuration(msg.durationSec)}
-                              </span>
+                              <span className="tabular-nums">{formatDuration(msg.durationSec)}</span>
                             ) : null}
                           </div>
                           <audio
@@ -1290,7 +1524,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       ) : (
                         <div
                           className={cn(
-                            'max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words shadow-[0_1px_4px_rgba(15,23,42,0.05)]',
+                            'max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words shadow-[0_1px_4px_rgba(15,23,42,0.05)]',
                             msg.role === 'user'
                               ? 'bg-slate-900 text-white font-medium rounded-br-md'
                               : msg.isSuccessNotice
@@ -1338,7 +1572,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                         </div>
                       )}
 
-                      {/* Autofill / Location Confirmation Card */}
+                      {/* Autofill Confirmation Card */}
                       {msg.filledItems && msg.filledItems.length > 0 && (
                         <div className="w-[95%] rounded-2xl bg-white border border-emerald-200 p-4 space-y-2.5 shadow-sm">
                           <div className="flex items-center justify-between gap-2">
@@ -1378,24 +1612,102 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                         </div>
                       )}
 
-                      {/* Real Action Buttons */}
-                      {(msg.action || msg.showConfirmContinue) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          {msg.action && renderActionButton(msg.action)}
-                          {msg.showConfirmContinue && (
+                      {/* Final Review Summary Card ("Está tudo certo?") */}
+                      {msg.isReviewCard && inspected.isReadyToSubmit && (
+                        <div className="w-full rounded-2xl bg-white border border-emerald-200 p-4 space-y-3 shadow-sm">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              Resumo do seu cadastro
+                            </span>
+                            <span className="text-[11px] font-semibold text-emerald-700">
+                              Pronto para envio
+                            </span>
+                          </div>
+
+                          <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
+                            {reviewSummaryItems.map((item) => (
+                              <div
+                                key={item.label}
+                                className="flex items-baseline justify-between gap-3 text-xs"
+                              >
+                                <span className="text-slate-500 shrink-0">{item.label}</span>
+                                <span className="text-slate-900 font-semibold text-right break-words">
+                                  {item.value}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
                             <button
                               type="button"
-                              onClick={handleConfirmAndContinue}
-                              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-sm font-semibold text-slate-900 shadow-sm transition-colors"
+                              onClick={() => setShowCorrectionMenu((prev) => !prev)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 transition-colors"
                             >
-                              Confirmar e continuar
-                              <ArrowRight className="w-4 h-4 shrink-0" />
+                              <PencilLine className="w-3.5 h-3.5 shrink-0" />
+                              Corrigir algum dado
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() => void handleFinalSubmitFromChat()}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-xs font-bold text-white shadow-sm transition-colors disabled:opacity-60"
+                            >
+                              {isSubmitting ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              {isSubmitting ? 'Enviando...' : 'Confirmar e enviar cadastro'}
+                            </button>
+                          </div>
                         </div>
                       )}
+
+                      {/* Inline Action Button */}
+                      {msg.action && <div className="pt-0.5">{renderActionButton(msg.action)}</div>}
                     </div>
                   ))}
+
+                  {/* Quick Correction Section Picker */}
+                  {showCorrectionMenu && (
+                    <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5 shadow-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          Qual informação você quer corrigir?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowCorrectionMenu(false)}
+                          className="p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Você também pode simplesmente digitar ou falar a correção aqui no chat.
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CORRECTION_TARGETS.map((item) => (
+                          <button
+                            key={item.stage}
+                            type="button"
+                            onClick={() => {
+                              setShowCorrectionMenu(false);
+                              onJumpToStage(item.stage);
+                              if (!window.matchMedia('(min-width: 640px)').matches) {
+                                onOpenChange(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors"
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Inline Document Upload Choice Card */}
                   {showDocChoices && (
@@ -1445,14 +1757,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     <div className="flex justify-start">
                       <div className="rounded-2xl px-4 py-3 bg-white border border-slate-200 flex items-center gap-2.5 text-sm text-slate-600 shadow-sm">
                         <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
-                        <span>Entendendo sua mensagem...</span>
+                        <span>Atualizando seu cadastro...</span>
                       </div>
                     </div>
                   )}
 
-                  {/* Error Feedback */}
+                  {/* Unmasked Real Error Feedback (only for chat/audio API failures, never TTS fallback) */}
                   {errorMsg && (
-                    <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2.5 text-xs text-red-800 leading-relaxed">
+                    <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2.5 text-xs text-red-800 leading-relaxed break-words">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
                       <span>{errorMsg}</span>
                     </div>
@@ -1498,7 +1810,13 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       </div>
                     </div>
                   ) : (
-                    <form onSubmit={handleSubmit} className="flex items-center gap-2">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void sendQuestion(inputValue);
+                      }}
+                      className="flex items-center gap-2"
+                    >
                       <input
                         ref={inputRef}
                         type="text"
