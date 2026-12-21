@@ -39,6 +39,8 @@ import {
   formatCurrencyInputBRL,
   parseCurrencyBRL,
   formatBRL,
+  formatCEP,
+  lookupAddressByCEP,
   StructuredAddress,
   EMPTY_STRUCTURED_ADDRESS,
   formatStructuredAddress
@@ -47,8 +49,10 @@ import { AddressFieldsInput } from './AddressFieldsInput';
 import { LivenessCheck } from './LivenessCheck';
 import {
   AssistantStage,
+  ExtractedRegistrationFields,
   RegistrationHelpAssistant
 } from './RegistrationHelpAssistant';
+import { matchProfessionOption } from '../utils/registrationAssistantHelpers';
 import {
   LivenessEvidence,
   RegistrationLink,
@@ -143,13 +147,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [scrolledStage, setScrolledStage] = useState<AssistantStage>('personal');
   const [focusedStage, setFocusedStage] = useState<AssistantStage | null>(null);
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
   const docCameraInputRef = useRef<HTMLInputElement>(null);
   const personalSectionRef = useRef<HTMLDivElement>(null);
+  const addressSectionRef = useRef<HTMLDivElement>(null);
   const professionSectionRef = useRef<HTMLDivElement>(null);
+  const incomeFieldRef = useRef<HTMLDivElement>(null);
+  const amountSectionRef = useRef<HTMLDivElement>(null);
+  const receivingSectionRef = useRef<HTMLDivElement>(null);
   const docSectionRef = useRef<HTMLDivElement>(null);
   const livenessSectionRef = useRef<HTMLDivElement>(null);
   const termsSectionRef = useRef<HTMLLabelElement>(null);
@@ -731,10 +740,232 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     setHasRestoredDraft(false);
   };
 
+  const handleJumpToAssistantStage = useCallback((target: AssistantStage) => {
+    setFocusedStage(target);
+    setScrolledStage(target);
+    const refMap: Partial<Record<AssistantStage, React.RefObject<HTMLElement | null>>> = {
+      personal: personalSectionRef,
+      address: addressSectionRef,
+      profession: professionSectionRef,
+      income: incomeFieldRef,
+      amount: amountSectionRef,
+      receiving: receivingSectionRef,
+      document: docSectionRef,
+      liveness: livenessSectionRef,
+      terms: termsSectionRef
+    };
+    const targetRef = refMap[target];
+    targetRef?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  // Real-time scroll-synced active stage for the Help Assistant header
+  useEffect(() => {
+    if (linkStatus !== 'valid' || submittedProtocol) return;
+
+    let rafId = 0;
+    const detectStageFromScroll = () => {
+      rafId = 0;
+      const candidates: Array<{ stage: AssistantStage; el: HTMLElement | null }> = [
+        { stage: 'personal', el: personalSectionRef.current },
+        { stage: 'address', el: addressSectionRef.current },
+        { stage: 'profession', el: professionSectionRef.current },
+        { stage: 'amount', el: amountSectionRef.current },
+        { stage: 'receiving', el: receivingSectionRef.current },
+        { stage: 'document', el: docSectionRef.current },
+        { stage: 'liveness', el: livenessSectionRef.current },
+        { stage: 'terms', el: termsSectionRef.current }
+      ];
+
+      const viewportFocusY = window.innerHeight * 0.36;
+      let active: AssistantStage = 'personal';
+      let foundCrossing = false;
+
+      for (const item of candidates) {
+        if (!item.el) continue;
+        const rect = item.el.getBoundingClientRect();
+        if (rect.top <= viewportFocusY && rect.bottom >= 60) {
+          active = item.stage;
+          foundCrossing = true;
+        }
+      }
+
+      if (!foundCrossing) {
+        let bestDist = Infinity;
+        for (const item of candidates) {
+          if (!item.el) continue;
+          const rect = item.el.getBoundingClientRect();
+          const dist = Math.abs(rect.top - viewportFocusY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            active = item.stage;
+          }
+        }
+      }
+
+      setScrolledStage((prev) => {
+        if (prev !== active) {
+          // Release manual focus override when scrolling to a new section
+          setFocusedStage(null);
+        }
+        return active;
+      });
+    };
+
+    const onScrollOrResize = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(detectStageFromScroll);
+      }
+    };
+
+    detectStageFromScroll();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [linkStatus, submittedProtocol]);
+
+  const handleAssistantAutofill = useCallback(
+    (fields: ExtractedRegistrationFields): AssistantStage | null => {
+      let firstStage: AssistantStage | null = null;
+      const markStage = (s: AssistantStage) => {
+        if (!firstStage) firstStage = s;
+      };
+
+      if (fields.fullName) {
+        setFullName(fields.fullName.trim());
+        markStage('personal');
+      }
+      if (fields.cpf) {
+        setCpf(formatCPF(fields.cpf));
+        markStage('personal');
+      }
+      if (fields.phone) {
+        setPhone(formatBrPhone(fields.phone));
+        markStage('personal');
+      }
+      if (fields.email) {
+        setEmail(fields.email.trim().toLowerCase());
+        markStage('personal');
+      }
+
+      const hasAddressUpdate = Boolean(
+        fields.cep ||
+          fields.street ||
+          fields.number ||
+          fields.complement ||
+          fields.neighborhood ||
+          fields.city ||
+          fields.state
+      );
+      if (hasAddressUpdate) {
+        setStructuredAddress((prev) => ({
+          ...prev,
+          cep: fields.cep ? formatCEP(fields.cep) : prev.cep,
+          street: fields.street ?? prev.street,
+          number: fields.number ?? prev.number,
+          complement: fields.complement ?? prev.complement,
+          neighborhood: fields.neighborhood ?? prev.neighborhood,
+          city: fields.city ?? prev.city,
+          state: fields.state ? fields.state.toUpperCase().slice(0, 2) : prev.state
+        }));
+        markStage('address');
+
+        if (
+          fields.cep &&
+          fields.cep.replace(/\D/g, '').length === 8 &&
+          (!fields.street || !fields.city || !fields.neighborhood)
+        ) {
+          lookupAddressByCEP(fields.cep)
+            .then((found) => {
+              if (!found) return;
+              setStructuredAddress((prev) => ({
+                ...prev,
+                cep: found.cep,
+                street: prev.street.trim() ? prev.street : found.street,
+                neighborhood: prev.neighborhood.trim() ? prev.neighborhood : found.neighborhood,
+                city: prev.city.trim() ? prev.city : found.city,
+                state: prev.state.trim() ? prev.state : found.state
+              }));
+            })
+            .catch(() => {});
+        }
+      }
+
+      if (fields.profession) {
+        const matched = matchProfessionOption(fields.profession);
+        if (matched.profession) {
+          setProfession(matched.profession);
+          setCustomProfession(matched.customProfession);
+          markStage('profession');
+        }
+      }
+
+      if (typeof fields.monthlyIncome === 'number' && fields.monthlyIncome > 0) {
+        setMonthlyIncomeStr(
+          fields.monthlyIncome.toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+          })
+        );
+        markStage('income');
+      }
+
+      if (typeof fields.requestedAmount === 'number' && fields.requestedAmount > 0) {
+        setRequestedAmountStr(
+          fields.requestedAmount.toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+          })
+        );
+        markStage('amount');
+      }
+
+      if (fields.pixKey || fields.pixKeyType) {
+        setReceivingType('PIX');
+        if (fields.pixKeyType) setPixKeyType(fields.pixKeyType);
+        if (fields.pixKey) setPixKey(fields.pixKey);
+        markStage('receiving');
+      }
+
+      if (fields.bankName) {
+        setBankName(fields.bankName);
+        if (!fields.pixKey && (fields.bankAgency || fields.bankAccount)) {
+          setReceivingType('CONTA_BANCARIA');
+        }
+        markStage('receiving');
+      }
+      if (fields.bankAgency) {
+        setReceivingType('CONTA_BANCARIA');
+        setBankAgency(fields.bankAgency);
+        markStage('receiving');
+      }
+      if (fields.bankAccount) {
+        setReceivingType('CONTA_BANCARIA');
+        setBankAccount(fields.bankAccount);
+        markStage('receiving');
+      }
+      if (fields.accountType) {
+        setAccountType(fields.accountType);
+      }
+      if (fields.notes) {
+        setNotes(fields.notes);
+      }
+
+      if (firstStage) {
+        setErrorMsg(null);
+      }
+      return firstStage;
+    },
+    []
+  );
+
   const handleJumpToPendingStep = () => {
     const targetRef =
       !liveAddressDone
-        ? personalSectionRef
+        ? addressSectionRef
         : !liveProfessionDone || !liveIncomeDone
         ? professionSectionRef
         : !liveDocumentDone
@@ -1260,8 +1491,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
               <div className="sm:col-span-2 pt-1.5">
                 <div
+                  ref={addressSectionRef}
                   onFocusCapture={() => setFocusedStage('address')}
-                  className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3"
+                  className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
@@ -1426,7 +1658,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 )}
               </div>
 
-              <div onFocusCapture={() => setFocusedStage('income')} className="space-y-1.5">
+              <div
+                ref={incomeFieldRef}
+                onFocusCapture={() => setFocusedStage('income')}
+                className="space-y-1.5 scroll-mt-4"
+              >
                 <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
                   Renda mensal *
                 </label>
@@ -1449,7 +1685,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </div>
 
           {/* Section 3: Valor do Empréstimo */}
-          <div className="space-y-4">
+          <div ref={amountSectionRef} className="space-y-4 scroll-mt-4">
             <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
               <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <DollarSign className="w-4 h-4" />
@@ -1568,7 +1804,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </div>
 
           {/* Section 4: Dados para Recebimento */}
-          <div className="space-y-4">
+          <div ref={receivingSectionRef} className="space-y-4 scroll-mt-4">
             <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
               <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <Landmark className="w-4 h-4" />
@@ -2141,20 +2377,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       </div>
 
       <RegistrationHelpAssistant
-        stage={
-          focusedStage ||
-          (!liveAddressDone
-            ? 'address'
-            : !liveProfessionDone
-            ? 'profession'
-            : !liveIncomeDone
-            ? 'income'
-            : !liveDocumentDone
-            ? 'document'
-            : !liveLivenessDone
-            ? 'liveness'
-            : 'terms')
-        }
+        stage={focusedStage || scrolledStage}
         completedCount={
           2 +
           (liveAddressDone ? 1 : 0) +
@@ -2166,6 +2389,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         }
         isOpen={isHelpOpen}
         onOpenChange={setIsHelpOpen}
+        onAutofillFields={handleAssistantAutofill}
+        onJumpToStage={handleJumpToAssistantStage}
       />
     </div>
   );
