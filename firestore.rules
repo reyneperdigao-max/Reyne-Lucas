@@ -225,8 +225,9 @@ service cloud.firestore {
 
     function isValidLinkProgress(p) {
       let allowedKeys = [
-        'currentStep', 'accessedAt', 'basicDataDone', 'pixDone',
-        'documentDone', 'livenessDone', 'submittedAt', 'updatedAt',
+        'currentStep', 'accessedAt', 'basicDataDone', 'addressDone',
+        'professionDone', 'incomeDone', 'pixDone', 'documentDone',
+        'livenessDone', 'termsAccepted', 'submittedAt', 'updatedAt',
         'clientLabel'
       ];
       return p is map &&
@@ -234,9 +235,13 @@ service cloud.firestore {
              (!('currentStep' in p) || p.currentStep in ['waiting', 'accessed', 'basic_data', 'document', 'liveness', 'submitted']) &&
              (!('accessedAt' in p) || (p.accessedAt is string && p.accessedAt.size() <= 50)) &&
              (!('basicDataDone' in p) || p.basicDataDone is bool) &&
+             (!('addressDone' in p) || p.addressDone is bool) &&
+             (!('professionDone' in p) || p.professionDone is bool) &&
+             (!('incomeDone' in p) || p.incomeDone is bool) &&
              (!('pixDone' in p) || p.pixDone is bool) &&
              (!('documentDone' in p) || p.documentDone is bool) &&
              (!('livenessDone' in p) || p.livenessDone is bool) &&
+             (!('termsAccepted' in p) || p.termsAccepted is bool) &&
              (!('submittedAt' in p) || (p.submittedAt is string && p.submittedAt.size() <= 50)) &&
              (!('updatedAt' in p) || (p.updatedAt is string && p.updatedAt.size() <= 50)) &&
              (!('clientLabel' in p) || (p.clientLabel is string && p.clientLabel.size() <= 60));

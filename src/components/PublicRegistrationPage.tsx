@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import {
   User,
@@ -55,6 +55,15 @@ import {
   formatBytesCompact,
   validateImageFile
 } from '../utils/imageCompression';
+import {
+  clearRegistrationDraft,
+  hasMeaningfulDraft,
+  loadRegistrationDraft,
+  loadRegistrationMedia,
+  RegistrationDraftData,
+  saveRegistrationDraft,
+  saveRegistrationMedia
+} from '../utils/registrationDraft';
 
 interface PublicRegistrationPageProps {
   linkId: string;
@@ -127,16 +136,72 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     documentType: 'RG' | 'CNH';
   } | null>(null);
 
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
   const docCameraInputRef = useRef<HTMLInputElement>(null);
+  const personalSectionRef = useRef<HTMLDivElement>(null);
+  const professionSectionRef = useRef<HTMLDivElement>(null);
   const docSectionRef = useRef<HTMLDivElement>(null);
   const livenessSectionRef = useRef<HTMLDivElement>(null);
+  const termsSectionRef = useRef<HTMLLabelElement>(null);
   const accessedAtRef = useRef<string | null>(null);
   const lastSyncedProgressKeyRef = useRef<string>('');
+  const lastSyncedMilestoneKeyRef = useRef<string>('');
+  const pendingProgressPayloadRef = useRef<{
+    linkId: string;
+    syncKey: string;
+    milestoneKey: string;
+    payload: RegistrationLinkProgress;
+  } | null>(null);
+  const pendingDraftPayloadRef = useRef<{
+    linkId: string;
+    data: RegistrationDraftData;
+  } | null>(null);
+  const draftHydratedRef = useRef(false);
   const hasSubmittedRef = useRef(false);
 
+  const flushPendingDraft = useCallback(() => {
+    const pending = pendingDraftPayloadRef.current;
+    if (!pending || hasSubmittedRef.current) return;
+    pendingDraftPayloadRef.current = null;
+    saveRegistrationDraft(pending.linkId, pending.data);
+  }, []);
+
+  const flushPendingProgress = useCallback(() => {
+    const pending = pendingProgressPayloadRef.current;
+    if (!pending || hasSubmittedRef.current) return;
+    pendingProgressPayloadRef.current = null;
+    lastSyncedProgressKeyRef.current = pending.syncKey;
+    lastSyncedMilestoneKeyRef.current = pending.milestoneKey;
+    updateDoc(doc(db, 'registration_links', pending.linkId), {
+      progress: pending.payload
+    }).catch(() => {});
+  }, []);
+
   useEffect(() => {
+    const handleFlush = () => {
+      flushPendingDraft();
+      flushPendingProgress();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        handleFlush();
+      }
+    };
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [flushPendingDraft, flushPendingProgress]);
+
+  useEffect(() => {
+    draftHydratedRef.current = false;
+    setHasRestoredDraft(false);
+
     const fetchLink = async () => {
       if (!linkId || !/^[a-zA-Z0-9_-]+$/.test(linkId)) {
         setLinkStatus('invalid');
@@ -150,6 +215,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         }
         const data = { id: snap.id, ...snap.data() } as RegistrationLink;
         if (data.progress?.submittedAt) {
+          clearRegistrationDraft(linkId);
           setLinkData(data);
           setLinkStatus('already_submitted');
           return;
@@ -158,33 +224,132 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           setLinkStatus('invalid');
           return;
         }
-        setLinkData(data);
-        setLinkStatus('valid');
 
-        // Record initial access milestone on this exclusive link
+        // Restore isolated local draft & media for this exclusive link before activating auto-save
+        const savedDraft = loadRegistrationDraft(data.linkId);
+        const savedMedia = loadRegistrationMedia(data.linkId);
+        const restoredText = hasMeaningfulDraft(savedDraft);
+        const restoredMedia = Boolean(savedMedia?.idDocumentFront || savedMedia?.livenessEvidence);
+
+        if (savedDraft) {
+          if (typeof savedDraft.fullName === 'string') setFullName(savedDraft.fullName);
+          if (typeof savedDraft.cpf === 'string') setCpf(savedDraft.cpf);
+          if (typeof savedDraft.email === 'string') setEmail(savedDraft.email);
+          if (typeof savedDraft.phone === 'string') setPhone(savedDraft.phone);
+          if (savedDraft.structuredAddress && typeof savedDraft.structuredAddress === 'object') {
+            setStructuredAddress({
+              ...EMPTY_STRUCTURED_ADDRESS,
+              ...savedDraft.structuredAddress
+            });
+          }
+          if (typeof savedDraft.profession === 'string') setProfession(savedDraft.profession);
+          if (typeof savedDraft.customProfession === 'string') {
+            setCustomProfession(savedDraft.customProfession);
+          }
+          if (typeof savedDraft.monthlyIncomeStr === 'string') {
+            setMonthlyIncomeStr(savedDraft.monthlyIncomeStr);
+          }
+          if (typeof savedDraft.requestedAmountStr === 'string') {
+            setRequestedAmountStr(savedDraft.requestedAmountStr);
+          }
+          if (savedDraft.receivingType === 'PIX' || savedDraft.receivingType === 'CONTA_BANCARIA') {
+            setReceivingType(savedDraft.receivingType);
+          }
+          if (
+            savedDraft.pixKeyType === 'CPF' ||
+            savedDraft.pixKeyType === 'Celular' ||
+            savedDraft.pixKeyType === 'E-mail' ||
+            savedDraft.pixKeyType === 'Aleatória'
+          ) {
+            setPixKeyType(savedDraft.pixKeyType);
+          }
+          if (typeof savedDraft.pixKey === 'string') setPixKey(savedDraft.pixKey);
+          if (typeof savedDraft.bankName === 'string') setBankName(savedDraft.bankName);
+          if (typeof savedDraft.bankAgency === 'string') setBankAgency(savedDraft.bankAgency);
+          if (typeof savedDraft.bankAccount === 'string') setBankAccount(savedDraft.bankAccount);
+          if (savedDraft.accountType === 'Corrente' || savedDraft.accountType === 'Poupança') {
+            setAccountType(savedDraft.accountType);
+          }
+          if (typeof savedDraft.accountHolder === 'string') {
+            setAccountHolder(savedDraft.accountHolder);
+          }
+          if (typeof savedDraft.confirmSameHolder === 'boolean') {
+            setConfirmSameHolder(savedDraft.confirmSameHolder);
+          }
+          if (typeof savedDraft.confirmTerms === 'boolean') {
+            setConfirmTerms(savedDraft.confirmTerms);
+          }
+          if (typeof savedDraft.notes === 'string') setNotes(savedDraft.notes);
+          if (savedDraft.idDocumentType === 'RG' || savedDraft.idDocumentType === 'CNH') {
+            setIdDocumentType(savedDraft.idDocumentType);
+          }
+          if (savedMedia?.idDocumentFront) {
+            setIdDocumentFront(savedMedia.idDocumentFront);
+            setIdDocumentFileName(savedDraft.idDocumentFileName || '');
+            setIdDocumentApproxBytes(Number(savedDraft.idDocumentApproxBytes) || 0);
+            setIdDocumentUploadedAt(savedDraft.idDocumentUploadedAt || new Date().toISOString());
+          }
+        } else if (savedMedia?.idDocumentFront) {
+          setIdDocumentFront(savedMedia.idDocumentFront);
+          setIdDocumentUploadedAt(new Date().toISOString());
+        }
+
+        if (savedMedia?.livenessEvidence) {
+          setLivenessEvidence(savedMedia.livenessEvidence);
+        }
+
+        if (restoredText || restoredMedia) {
+          setHasRestoredDraft(true);
+        }
+
+        // Seed refs from persisted server progress without dropping any milestone flags
         const firstAccessAt = data.progress?.accessedAt || new Date().toISOString();
         accessedAtRef.current = firstAccessAt;
+        const existingProgress: RegistrationLinkProgress = {
+          currentStep: data.progress?.currentStep || 'accessed',
+          accessedAt: firstAccessAt,
+          basicDataDone: Boolean(data.progress?.basicDataDone),
+          addressDone: Boolean(data.progress?.addressDone),
+          professionDone: Boolean(data.progress?.professionDone),
+          incomeDone: Boolean(data.progress?.incomeDone),
+          pixDone: Boolean(data.progress?.pixDone),
+          documentDone: Boolean(data.progress?.documentDone),
+          livenessDone: Boolean(data.progress?.livenessDone),
+          termsAccepted: Boolean(data.progress?.termsAccepted),
+          updatedAt: new Date().toISOString()
+        };
+        if (data.progress?.clientLabel) {
+          existingProgress.clientLabel = data.progress.clientLabel;
+        }
+
+        const existingMilestoneKey = JSON.stringify({
+          currentStep: existingProgress.currentStep,
+          basicDataDone: existingProgress.basicDataDone,
+          addressDone: existingProgress.addressDone,
+          professionDone: existingProgress.professionDone,
+          incomeDone: existingProgress.incomeDone,
+          pixDone: existingProgress.pixDone,
+          documentDone: existingProgress.documentDone,
+          livenessDone: existingProgress.livenessDone,
+          termsAccepted: existingProgress.termsAccepted
+        });
+        const existingSyncKey = JSON.stringify({
+          ...JSON.parse(existingMilestoneKey),
+          clientLabel: existingProgress.clientLabel || ''
+        });
+
+        lastSyncedMilestoneKeyRef.current = existingMilestoneKey;
+        lastSyncedProgressKeyRef.current = existingSyncKey;
+
         if (!data.progress?.accessedAt) {
-          const initialProgress: RegistrationLinkProgress = {
-            currentStep: 'accessed',
-            accessedAt: firstAccessAt,
-            basicDataDone: Boolean(data.progress?.basicDataDone),
-            pixDone: Boolean(data.progress?.pixDone),
-            documentDone: Boolean(data.progress?.documentDone),
-            livenessDone: Boolean(data.progress?.livenessDone),
-            updatedAt: new Date().toISOString()
-          };
-          lastSyncedProgressKeyRef.current = JSON.stringify({
-            currentStep: initialProgress.currentStep,
-            basicDataDone: initialProgress.basicDataDone,
-            pixDone: initialProgress.pixDone,
-            documentDone: initialProgress.documentDone,
-            livenessDone: initialProgress.livenessDone
-          });
           updateDoc(doc(db, 'registration_links', data.linkId), {
-            progress: initialProgress
+            progress: existingProgress
           }).catch(() => {});
         }
+
+        setLinkData(data);
+        setLinkStatus('valid');
+        draftHydratedRef.current = true;
       } catch (err) {
         console.error('Erro ao validar link de cadastro:', err);
         setLinkStatus('invalid');
@@ -216,6 +381,28 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     );
   }, [receivingType, pixKey, bankName, bankAgency, bankAccount]);
 
+  const liveAddressDone = useMemo(() => {
+    return (
+      structuredAddress.street.trim().length > 0 &&
+      structuredAddress.number.trim().length > 0 &&
+      structuredAddress.neighborhood.trim().length > 0 &&
+      structuredAddress.city.trim().length > 0 &&
+      structuredAddress.state.trim().length >= 2
+    );
+  }, [structuredAddress]);
+
+  const liveProfessionDone = useMemo(() => {
+    const resolved =
+      profession === 'Outra Profissão' ? customProfession.trim() : profession.trim();
+    return resolved.length > 0;
+  }, [profession, customProfession]);
+
+  const liveIncomeDone = useMemo(() => {
+    return parseCurrencyBRL(monthlyIncomeStr) > 0;
+  }, [monthlyIncomeStr]);
+
+  const liveTermsAccepted = Boolean(confirmTerms);
+
   const liveDocumentDone = Boolean(idDocumentFront && idDocumentUploadedAt);
   const liveLivenessDone = Boolean(
     livenessEvidence &&
@@ -233,8 +420,91 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     return trimmed.slice(0, 40);
   }, [fullName]);
 
+  // Auto-save text draft per exclusive link so clients resume exactly where they stopped
   useEffect(() => {
-    if (linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) return;
+    if (!draftHydratedRef.current || linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) {
+      return;
+    }
+
+    const draftData: RegistrationDraftData = {
+      fullName,
+      cpf,
+      email,
+      phone,
+      structuredAddress,
+      profession,
+      customProfession,
+      monthlyIncomeStr,
+      requestedAmountStr,
+      receivingType,
+      pixKeyType,
+      pixKey,
+      bankName,
+      bankAgency,
+      bankAccount,
+      accountType,
+      accountHolder,
+      confirmSameHolder,
+      confirmTerms,
+      notes,
+      idDocumentType,
+      idDocumentFileName,
+      idDocumentApproxBytes,
+      idDocumentUploadedAt,
+      updatedAt: new Date().toISOString()
+    };
+
+    pendingDraftPayloadRef.current = { linkId: linkData.linkId, data: draftData };
+    const timer = window.setTimeout(() => {
+      flushPendingDraft();
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    linkStatus,
+    linkData,
+    fullName,
+    cpf,
+    email,
+    phone,
+    structuredAddress,
+    profession,
+    customProfession,
+    monthlyIncomeStr,
+    requestedAmountStr,
+    receivingType,
+    pixKeyType,
+    pixKey,
+    bankName,
+    bankAgency,
+    bankAccount,
+    accountType,
+    accountHolder,
+    confirmSameHolder,
+    confirmTerms,
+    notes,
+    idDocumentType,
+    idDocumentFileName,
+    idDocumentApproxBytes,
+    idDocumentUploadedAt,
+    flushPendingDraft
+  ]);
+
+  // Auto-save captured document & liveness evidence separately (quota-safe)
+  useEffect(() => {
+    if (!draftHydratedRef.current || linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) {
+      return;
+    }
+    saveRegistrationMedia(linkData.linkId, {
+      idDocumentFront,
+      livenessEvidence
+    });
+  }, [linkStatus, linkData, idDocumentFront, livenessEvidence]);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current || linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) {
+      return;
+    }
 
     let currentStep: RegistrationProgressStep = 'accessed';
     if (liveLivenessDone) {
@@ -243,51 +513,95 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       currentStep = 'liveness';
     } else if (liveBasicDataDone && livePixDone) {
       currentStep = 'document';
-    } else if (liveBasicDataDone || livePixDone || liveClientLabel) {
+    } else if (
+      liveBasicDataDone ||
+      liveAddressDone ||
+      liveProfessionDone ||
+      liveIncomeDone ||
+      livePixDone ||
+      liveClientLabel
+    ) {
       currentStep = 'basic_data';
     }
+
+    const milestoneKey = JSON.stringify({
+      currentStep,
+      basicDataDone: liveBasicDataDone,
+      addressDone: liveAddressDone,
+      professionDone: liveProfessionDone,
+      incomeDone: liveIncomeDone,
+      pixDone: livePixDone,
+      documentDone: liveDocumentDone,
+      livenessDone: liveLivenessDone,
+      termsAccepted: liveTermsAccepted
+    });
 
     const syncKey = JSON.stringify({
       currentStep,
       basicDataDone: liveBasicDataDone,
+      addressDone: liveAddressDone,
+      professionDone: liveProfessionDone,
+      incomeDone: liveIncomeDone,
       pixDone: livePixDone,
       documentDone: liveDocumentDone,
       livenessDone: liveLivenessDone,
+      termsAccepted: liveTermsAccepted,
       clientLabel: liveClientLabel
     });
 
     if (syncKey === lastSyncedProgressKeyRef.current) return;
 
+    const nowIso = new Date().toISOString();
+    const progressPayload: RegistrationLinkProgress = {
+      currentStep,
+      accessedAt: accessedAtRef.current || nowIso,
+      basicDataDone: liveBasicDataDone,
+      addressDone: liveAddressDone,
+      professionDone: liveProfessionDone,
+      incomeDone: liveIncomeDone,
+      pixDone: livePixDone,
+      documentDone: liveDocumentDone,
+      livenessDone: liveLivenessDone,
+      termsAccepted: liveTermsAccepted,
+      updatedAt: nowIso
+    };
+    if (liveClientLabel) {
+      progressPayload.clientLabel = liveClientLabel;
+    }
+
+    pendingProgressPayloadRef.current = {
+      linkId: linkData.linkId,
+      syncKey,
+      milestoneKey,
+      payload: progressPayload
+    };
+
+    const milestoneChanged = milestoneKey !== lastSyncedMilestoneKeyRef.current;
+    if (milestoneChanged) {
+      // Flush immediately whenever a registration milestone changes
+      flushPendingProgress();
+      return;
+    }
+
+    // Short debounce only when typing the client display name
     const timer = window.setTimeout(() => {
-      if (hasSubmittedRef.current) return;
-      lastSyncedProgressKeyRef.current = syncKey;
-      const nowIso = new Date().toISOString();
-      const progressPayload: RegistrationLinkProgress = {
-        currentStep,
-        accessedAt: accessedAtRef.current || nowIso,
-        basicDataDone: liveBasicDataDone,
-        pixDone: livePixDone,
-        documentDone: liveDocumentDone,
-        livenessDone: liveLivenessDone,
-        updatedAt: nowIso
-      };
-      if (liveClientLabel) {
-        progressPayload.clientLabel = liveClientLabel;
-      }
-      updateDoc(doc(db, 'registration_links', linkData.linkId), {
-        progress: progressPayload
-      }).catch(() => {});
-    }, 650);
+      flushPendingProgress();
+    }, 220);
 
     return () => window.clearTimeout(timer);
   }, [
     linkStatus,
     linkData,
     liveBasicDataDone,
+    liveAddressDone,
+    liveProfessionDone,
+    liveIncomeDone,
     livePixDone,
     liveDocumentDone,
     liveLivenessDone,
-    liveClientLabel
+    liveTermsAccepted,
+    liveClientLabel,
+    flushPendingProgress
   ]);
 
   useEffect(() => {
@@ -372,6 +686,56 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     setIdDocumentApproxBytes(0);
     setIdDocumentUploadedAt(null);
     setDocErrorMsg(null);
+  };
+
+  const handleResetLocalDraft = () => {
+    if (!linkData) return;
+    pendingDraftPayloadRef.current = null;
+    clearRegistrationDraft(linkData.linkId);
+    setFullName('');
+    setCpf('');
+    setEmail('');
+    setPhone('');
+    setStructuredAddress({ ...EMPTY_STRUCTURED_ADDRESS });
+    setProfession('');
+    setCustomProfession('');
+    setProfessionSearch('');
+    setMonthlyIncomeStr('');
+    setRequestedAmountStr('');
+    setReceivingType('PIX');
+    setPixKeyType('CPF');
+    setPixKey('');
+    setBankName('');
+    setBankAgency('');
+    setBankAccount('');
+    setAccountType('Corrente');
+    setAccountHolder('');
+    setConfirmSameHolder(false);
+    setConfirmTerms(false);
+    setNotes('');
+    setIdDocumentType('RG');
+    setIdDocumentFront(null);
+    setIdDocumentFileName('');
+    setIdDocumentApproxBytes(0);
+    setIdDocumentUploadedAt(null);
+    setLivenessEvidence(null);
+    setDocErrorMsg(null);
+    setErrorMsg(null);
+    setHasRestoredDraft(false);
+  };
+
+  const handleJumpToPendingStep = () => {
+    const targetRef =
+      !liveAddressDone
+        ? personalSectionRef
+        : !liveProfessionDone || !liveIncomeDone
+        ? professionSectionRef
+        : !liveDocumentDone
+        ? docSectionRef
+        : !liveLivenessDone
+        ? livenessSectionRef
+        : termsSectionRef;
+    targetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -537,6 +901,10 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       const submittedAtIso = payload.submittedAt as string;
       await setDoc(doc(db, 'client_registrations', regId), payload);
       hasSubmittedRef.current = true;
+      pendingDraftPayloadRef.current = null;
+      pendingProgressPayloadRef.current = null;
+      clearRegistrationDraft(linkData.linkId);
+      setHasRestoredDraft(false);
 
       // Mark this exclusive link as completed in real time
       updateDoc(doc(db, 'registration_links', linkData.linkId), {
@@ -544,9 +912,13 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           currentStep: 'submitted',
           accessedAt: accessedAtRef.current || submittedAtIso,
           basicDataDone: true,
+          addressDone: true,
+          professionDone: true,
+          incomeDone: true,
           pixDone: true,
           documentDone: true,
           livenessDone: true,
+          termsAccepted: true,
           submittedAt: submittedAtIso,
           updatedAt: submittedAtIso,
           clientLabel: cleanName.slice(0, 40)
@@ -748,8 +1120,40 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </div>
           )}
 
+          {hasRestoredDraft && (
+            <div className="rounded-xl bg-white/[0.03] border border-white/[0.14] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-4 h-4 text-zinc-200 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white leading-tight">
+                    Progresso retomado automaticamente
+                  </p>
+                  <p className="text-[11px] text-zinc-400 leading-snug">
+                    Seus dados salvos neste link foram restaurados.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleJumpToPendingStep}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                >
+                  Ir para etapa pendente
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetLocalDraft}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-white transition-colors whitespace-nowrap"
+                >
+                  Limpar
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Section 1: Dados Pessoais */}
-          <div className="space-y-4">
+          <div ref={personalSectionRef} className="space-y-4 scroll-mt-4">
             <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
               <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <User className="w-4 h-4" />
@@ -865,7 +1269,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </div>
 
           {/* Section 2: Profissão e Renda */}
-          <div className="space-y-4">
+          <div ref={professionSectionRef} className="space-y-4 scroll-mt-4">
             <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
               <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
                 <Briefcase className="w-4 h-4" />
@@ -1484,53 +1888,55 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </p>
               </div>
             ) : idDocumentFront ? (
-              <div className="rounded-xl border border-white/[0.22] bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
-                <div className="relative rounded-lg overflow-hidden border border-white/[0.12] bg-black/70 aspect-[16/10]">
-                  <img
-                    src={idDocumentFront}
-                    alt={`Frente do ${idDocumentType}`}
-                    className="w-full h-full object-contain bg-[#090B10]"
-                  />
-                  <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-[10px] font-semibold text-white">
-                    Frente · {idDocumentType}
+              <div className="rounded-xl border border-white/[0.2] bg-white/[0.03] p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.07] border border-white/[0.16] flex items-center justify-center text-white shrink-0">
+                      <IdCard className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs sm:text-[13px] font-semibold text-white">
+                          Documento recebido
+                        </p>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          Concluído
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        Frente · {idDocumentType} · {idDocumentFileName || `${idDocumentType}_frente.jpg`}
+                        {idDocumentApproxBytes > 0 ? ` · ${formatBytesCompact(idDocumentApproxBytes)}` : ''}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {idDocumentFileName || `${idDocumentType}_frente.jpg`}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      Validado · {formatBytesCompact(idDocumentApproxBytes)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => docCameraInputRef.current?.click()}
-                      className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.16] text-xs font-medium text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Refazer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => docFileInputRef.current?.click()}
-                      className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-xs font-medium text-zinc-200 transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Trocar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearDocument}
-                      aria-label="Remover foto do documento"
-                      className="p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/15 border border-white/[0.12] hover:border-red-400/35 text-zinc-300 hover:text-red-300 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => docCameraInputRef.current?.click()}
+                    className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.16] text-xs font-medium text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Refazer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => docFileInputRef.current?.click()}
+                    className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-xs font-medium text-zinc-200 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Trocar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearDocument}
+                    aria-label="Remover foto do documento"
+                    className="p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/15 border border-white/[0.12] hover:border-red-400/35 text-zinc-300 hover:text-red-300 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1608,7 +2014,10 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </div>
 
           {/* Final Terms & Simulation Agreement */}
-          <label className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors">
+          <label
+            ref={termsSectionRef}
+            className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors scroll-mt-4"
+          >
             <input
               type="checkbox"
               checked={confirmTerms}

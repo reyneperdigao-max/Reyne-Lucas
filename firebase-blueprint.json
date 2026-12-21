@@ -229,7 +229,7 @@
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 50 },
         "progress": {
           "type": "object",
-          "description": "Real-time step completion milestones and short clientLabel (currentStep, accessedAt, basicDataDone, pixDone, documentDone, livenessDone, submittedAt, updatedAt, clientLabel)."
+          "description": "Real-time step completion milestones and short clientLabel (currentStep, accessedAt, basicDataDone, addressDone, professionDone, incomeDone, pixDone, documentDone, livenessDone, termsAccepted, submittedAt, updatedAt, clientLabel)."
         }
       },
       "required": ["linkId", "uid", "lenderName", "active", "createdAt"]

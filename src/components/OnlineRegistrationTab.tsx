@@ -7,13 +7,7 @@ import {
   Plus,
   ExternalLink,
   CheckCircle2,
-  XCircle,
   Trash2,
-  Briefcase,
-  MapPin,
-  Phone,
-  FileText,
-  Landmark,
   DollarSign,
   Clock,
   Power,
@@ -21,20 +15,29 @@ import {
   X,
   Calendar,
   Sparkles,
-  Mail,
-  IdCard,
-  ScanFace,
   ShieldCheck,
-  Eye,
-  Share2,
-  ChevronDown
+  ChevronRight
 } from 'lucide-react';
 import { format, addMonths } from 'date-fns';
 import { cn } from '../lib/utils';
 import { ClientRegistration, IdentityVerificationRecord, RegistrationLink } from '../types/registration';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { IdentityEvidenceModal } from './IdentityEvidenceModal';
+import { RegistrationDetailModal } from './RegistrationDetailModal';
 import { formatBRL, formatCurrencyInputBRL, parseCurrencyBRL } from '../utils/brFormatters';
+import {
+  evaluateLinkFunnel,
+  FUNNEL_STEPS,
+  isIsoWithinPeriod
+} from '../utils/registrationFunnel';
+
+type PeriodDays = 7 | 30 | 90;
+
+const PERIOD_OPTIONS: { value: PeriodDays; label: string }[] = [
+  { value: 7, label: '7 dias' },
+  { value: 30, label: '30 dias' },
+  { value: 90, label: '90 dias' }
+];
 
 interface OnlineRegistrationTabProps {
   isDark: boolean;
@@ -61,25 +64,6 @@ interface OnlineRegistrationTabProps {
   onGoToClient: (clientName: string) => void;
 }
 
-type TrackerState = 'done' | 'active' | 'pending';
-
-interface TrackerStepItem {
-  id: string;
-  label: string;
-  shortLabel: string;
-  detail: string;
-  state: TrackerState;
-}
-
-function formatShortTime(iso?: string): string {
-  if (!iso) return '';
-  try {
-    return format(new Date(iso), 'HH:mm');
-  } catch {
-    return '';
-  }
-}
-
 function formatShortDateTime(iso?: string): string {
   if (!iso) return '';
   try {
@@ -87,109 +71,6 @@ function formatShortDateTime(iso?: string): string {
   } catch {
     return '';
   }
-}
-
-function buildLinkProgress(link: RegistrationLink, linkedSubmission: ClientRegistration | null) {
-  const p = link.progress;
-  const isSubmitted = Boolean(p?.submittedAt || linkedSubmission);
-  const isAccessed = Boolean(
-    p?.accessedAt ||
-      p?.basicDataDone ||
-      p?.pixDone ||
-      p?.documentDone ||
-      p?.livenessDone ||
-      p?.clientLabel ||
-      isSubmitted
-  );
-  const basicDone = Boolean(p?.basicDataDone || isSubmitted);
-  const pixDone = Boolean(p?.pixDone || isSubmitted);
-  const basicAndPixDone = basicDone && pixDone;
-  const basicOrPixPartial = (basicDone || pixDone) && !basicAndPixDone;
-  const docDone = Boolean(p?.documentDone || linkedSubmission?.idDocumentFront || isSubmitted);
-  const livenessDone = Boolean(
-    p?.livenessDone || linkedSubmission?.livenessStatus === 'verified' || isSubmitted
-  );
-
-  const steps: TrackerStepItem[] = [
-    {
-      id: 'access',
-      label: 'Acesso ao link',
-      shortLabel: 'Acesso',
-      detail: isAccessed
-        ? p?.accessedAt
-          ? `Às ${formatShortTime(p.accessedAt)}`
-          : 'Aberto'
-        : 'Aguardando',
-      state: isAccessed ? 'done' : link.active ? 'active' : 'pending'
-    },
-    {
-      id: 'data',
-      label: 'Dados básicos e PIX',
-      shortLabel: 'Dados / PIX',
-      detail: basicAndPixDone
-        ? 'Concluído'
-        : basicOrPixPartial
-        ? basicDone
-          ? 'Falta PIX'
-          : 'Faltam dados'
-        : isAccessed
-        ? 'Preenchendo'
-        : 'Aguardando',
-      state: basicAndPixDone ? 'done' : isAccessed ? 'active' : 'pending'
-    },
-    {
-      id: 'document',
-      label: 'Foto da identidade',
-      shortLabel: 'Identidade',
-      detail: docDone ? 'Enviada' : basicAndPixDone ? 'Pendente' : 'Aguardando',
-      state: docDone ? 'done' : basicAndPixDone ? 'active' : 'pending'
-    },
-    {
-      id: 'liveness',
-      label: 'Verificação facial',
-      shortLabel: 'Facial',
-      detail: livenessDone ? 'Validada' : docDone ? 'Pendente' : 'Aguardando',
-      state: livenessDone ? 'done' : docDone ? 'active' : 'pending'
-    },
-    {
-      id: 'submitted',
-      label: 'Conclusão e envio',
-      shortLabel: 'Envio',
-      detail: isSubmitted
-        ? formatShortTime(p?.submittedAt || linkedSubmission?.submittedAt) || 'Enviado'
-        : livenessDone
-        ? 'Finalizando'
-        : 'Aguardando',
-      state: isSubmitted ? 'done' : livenessDone ? 'active' : 'pending'
-    }
-  ];
-
-  const completedCount = steps.filter((s) => s.state === 'done').length;
-  const progressPercent = Math.round((completedCount / steps.length) * 100);
-
-  const statusText = isSubmitted
-    ? 'Concluído'
-    : !link.active
-    ? 'Pausado'
-    : isAccessed
-    ? 'Em andamento'
-    : 'Aguardando acesso';
-
-  const clientDisplayName =
-    linkedSubmission?.fullName || p?.clientLabel || 'Aguardando cliente';
-
-  const lastUpdate = p?.updatedAt || linkedSubmission?.submittedAt || link.createdAt;
-
-  return {
-    steps,
-    completedCount,
-    progressPercent,
-    isSubmitted,
-    isAccessed,
-    statusText,
-    clientDisplayName,
-    lastUpdate
-  };
 }
 
 export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
@@ -209,7 +90,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 }) => {
   // Only show URL / Copy / WhatsApp after the user explicitly generates a link in this session
   const [generatedLinkId, setGeneratedLinkId] = useState<string | null>(null);
-  const [expandedShareLinkId, setExpandedShareLinkId] = useState<string | null>(null);
+  const [periodDays, setPeriodDays] = useState<PeriodDays>(30);
 
   const [statusFilter, setStatusFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -223,8 +104,19 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
   const [approvalStatus, setApprovalStatus] = useState<'Pendente' | 'Agendado'>('Pendente');
   const [isApproving, setIsApproving] = useState(false);
 
-  // Identity Evidence Preview Modal State
+  // Identity Evidence Preview Modal State & Full Detail Modal State
   const [viewingEvidenceReg, setViewingEvidenceReg] = useState<ClientRegistration | null>(null);
+  const [selectedDetailReg, setSelectedDetailReg] = useState<ClientRegistration | null>(null);
+
+  const linksByLinkId = useMemo(() => {
+    const map = new Map<string, RegistrationLink>();
+    links.forEach((link) => {
+      if (link.linkId && !map.has(link.linkId)) {
+        map.set(link.linkId, link);
+      }
+    });
+    return map;
+  }, [links]);
 
   const registrationsByLinkId = useMemo(() => {
     const map = new Map<string, ClientRegistration>();
@@ -278,13 +170,45 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
     const newId = await onGenerateNewLink();
     if (newId) {
       setGeneratedLinkId(newId);
-      setExpandedShareLinkId(null);
     }
   };
 
-  const activeTrackedLinksCount = useMemo(() => {
-    return links.filter((l) => l.active && !l.progress?.submittedAt && !registrationsByLinkId.has(l.linkId)).length;
-  }, [links, registrationsByLinkId]);
+  const periodLinks = useMemo(() => {
+    return links.filter((link) => isIsoWithinPeriod(link.createdAt, periodDays));
+  }, [links, periodDays]);
+
+  const periodRegistrations = useMemo(() => {
+    return registrations.filter((reg) => isIsoWithinPeriod(reg.submittedAt, periodDays));
+  }, [registrations, periodDays]);
+
+  const summary = useMemo(() => {
+    const periodLinkIds = new Set(periodLinks.map((l) => l.linkId));
+    let inProgress = 0;
+    let completed = 0;
+
+    periodLinks.forEach((link) => {
+      const linkedSub = registrationsByLinkId.get(link.linkId) || null;
+      const info = evaluateLinkFunnel(link, linkedSub);
+      if (info.isSubmitted) {
+        completed += 1;
+      } else if (info.isAccessed) {
+        inProgress += 1;
+      }
+    });
+
+    const orphanSubmitted = periodRegistrations.filter(
+      (r) => !r.linkId || !periodLinkIds.has(r.linkId)
+    ).length;
+
+    const approved = periodRegistrations.filter((r) => r.status === 'approved').length;
+
+    return {
+      created: periodLinks.length + orphanSubmitted,
+      inProgress,
+      completed: completed + orphanSubmitted,
+      approved
+    };
+  }, [periodLinks, periodRegistrations, registrationsByLinkId]);
 
   const counts = useMemo(() => {
     return {
@@ -347,78 +271,117 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
       : 'Nenhum cadastro reprovado.';
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-6 sm:pb-4">
-      {/* Main Primary Block: Generate Exclusive Link (No URL/Copy/WhatsApp before generating) */}
+    <div className="space-y-6 pb-10 sm:pb-6">
+      {/* Top Header: Primary Generate Link Action + Period Filter */}
       <div
         className={cn(
           'rounded-2xl border overflow-hidden transition-colors',
-          isDark ? 'bg-[#090B0F] border-white/[0.14]' : 'bg-white border-slate-200 shadow-sm'
+          isDark ? 'bg-[#090B0F] border-white/[0.12]' : 'bg-white border-slate-200 shadow-sm'
         )}
       >
-        <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div
-              className={cn(
-                'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0',
-                isDark
-                  ? 'bg-white/[0.06] border-white/[0.16] text-white'
-                  : 'bg-slate-100 border-slate-200 text-slate-900'
-              )}
-            >
-              <Link2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3
+        <div className="p-4 sm:p-5 flex flex-col gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
                 className={cn(
-                  'text-sm sm:text-base font-semibold tracking-tight',
-                  isDark ? 'text-white' : 'text-slate-900'
+                  'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5',
+                  isDark
+                    ? 'bg-white/[0.06] border-white/[0.14] text-white'
+                    : 'bg-slate-100 border-slate-200 text-slate-900'
                 )}
               >
-                Novo Link de Cadastro
-              </h3>
-              <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                Cada link é exclusivo para um cliente. Gere abaixo para liberar o envio e acompanhar o progresso em tempo real.
-              </p>
+                <Link2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  className={cn(
+                    'text-sm sm:text-base font-semibold tracking-tight',
+                    isDark ? 'text-white' : 'text-slate-900'
+                  )}
+                >
+                  Cadastro Online
+                </h3>
+                <p className={cn('text-xs mt-0.5 leading-relaxed', isDark ? 'text-zinc-400' : 'text-slate-500')}>
+                  Gere links exclusivos e acompanhe o que cada cliente já concluiu.
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingLink}
+              onClick={handleGenerateClick}
+              className={cn(
+                'w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-[0.12em] transition-all flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] disabled:opacity-60',
+                isDark
+                  ? 'bg-gradient-to-r from-white via-zinc-200 to-zinc-300 text-black hover:brightness-105'
+                  : 'bg-slate-900 text-white hover:bg-slate-800'
+              )}
+            >
+              {isGeneratingLink ? (
+                <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+              ) : (
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+              )}
+              <span>
+                {isGeneratingLink
+                  ? 'Gerando...'
+                  : justGeneratedLink
+                  ? 'Gerar Outro Link'
+                  : 'Gerar Link'}
+              </span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            disabled={isGeneratingLink}
-            onClick={handleGenerateClick}
+          <div
             className={cn(
-              'w-full sm:w-auto px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-[0.12em] transition-all flex items-center justify-center gap-2 shrink-0 active:scale-[0.98] disabled:opacity-60',
-              isDark
-                ? 'bg-gradient-to-r from-white via-zinc-200 to-zinc-300 text-black hover:brightness-105'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
+              'pt-3 border-t flex items-center justify-between gap-3 flex-wrap',
+              isDark ? 'border-white/[0.07]' : 'border-slate-100'
             )}
           >
-            {isGeneratingLink ? (
-              <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-            ) : (
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-            )}
-            <span>
-              {isGeneratingLink
-                ? 'Gerando...'
-                : justGeneratedLink
-                ? 'Gerar Outro Link'
-                : 'Gerar Link Exclusivo'}
+            <span className={cn('text-[11px] font-medium', isDark ? 'text-zinc-500' : 'text-slate-400')}>
+              Período de referência
             </span>
-          </button>
+            <div
+              className={cn(
+                'inline-flex items-center p-1 rounded-xl border w-full sm:w-auto shrink-0',
+                isDark ? 'bg-black/40 border-white/[0.1]' : 'bg-slate-100 border-slate-200'
+              )}
+            >
+              {PERIOD_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setPeriodDays(opt.value)}
+                  className={cn(
+                    'flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap',
+                    periodDays === opt.value
+                      ? isDark
+                        ? 'bg-white text-black'
+                        : 'bg-slate-900 text-white'
+                      : isDark
+                      ? 'text-zinc-400 hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        {/* Share controls appear ONLY after generating a link in this action */}
+        {/* Share controls appear immediately at the top ONLY after generating a link */}
         {justGeneratedLink && (
           <div
             className={cn(
-              'border-t px-5 py-4 sm:px-6 space-y-3',
+              'border-t px-4 py-4 sm:px-5 space-y-3',
               isDark ? 'border-white/[0.1] bg-white/[0.02]' : 'border-slate-100 bg-slate-50/70'
             )}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-white shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 <span className={cn('text-xs font-semibold truncate', isDark ? 'text-white' : 'text-slate-900')}>
                   Link exclusivo #{justGeneratedLink.linkId.slice(-6).toUpperCase()} pronto para envio
                 </span>
@@ -502,61 +465,167 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
         )}
       </div>
 
-      {/* Individual Per-Link Live Tracking */}
-      {links.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h4
-              className={cn(
-                'text-xs font-semibold uppercase tracking-[0.14em]',
-                isDark ? 'text-zinc-300' : 'text-slate-700'
-              )}
-            >
-              Acompanhamento por Link
-            </h4>
-            <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
-              {activeTrackedLinksCount > 0
-                ? `${activeTrackedLinksCount} ${activeTrackedLinksCount === 1 ? 'ativo' : 'ativos'} · ${links.length} no total`
-                : `${links.length} ${links.length === 1 ? 'link' : 'links'}`}
-            </span>
-          </div>
+      {/* Essential Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div
+          className={cn(
+            'rounded-2xl border p-4 space-y-1',
+            isDark ? 'bg-[#090B0F] border-white/[0.11]' : 'bg-white border-slate-200 shadow-sm'
+          )}
+        >
+          <span className={cn('text-[11px] font-medium block', isDark ? 'text-zinc-400' : 'text-slate-500')}>
+            Links criados
+          </span>
+          <p className={cn('text-xl sm:text-2xl font-bold tabular-nums tracking-tight', isDark ? 'text-white' : 'text-slate-900')}>
+            {summary.created}
+          </p>
+        </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-            {links.map((link) => {
+        <div
+          className={cn(
+            'rounded-2xl border p-4 space-y-1',
+            isDark ? 'bg-[#090B0F] border-white/[0.11]' : 'bg-white border-slate-200 shadow-sm'
+          )}
+        >
+          <span className={cn('text-[11px] font-medium block', isDark ? 'text-zinc-400' : 'text-slate-500')}>
+            Em andamento
+          </span>
+          <p
+            className={cn(
+              'text-xl sm:text-2xl font-bold tabular-nums tracking-tight',
+              summary.inProgress > 0 ? 'text-amber-400' : isDark ? 'text-white' : 'text-slate-900'
+            )}
+          >
+            {summary.inProgress}
+          </p>
+        </div>
+
+        <div
+          className={cn(
+            'rounded-2xl border p-4 space-y-1',
+            isDark ? 'bg-[#090B0F] border-white/[0.11]' : 'bg-white border-slate-200 shadow-sm'
+          )}
+        >
+          <span className={cn('text-[11px] font-medium block', isDark ? 'text-zinc-400' : 'text-slate-500')}>
+            Concluídos
+          </span>
+          <p
+            className={cn(
+              'text-xl sm:text-2xl font-bold tabular-nums tracking-tight',
+              summary.completed > 0 ? 'text-emerald-400' : isDark ? 'text-white' : 'text-slate-900'
+            )}
+          >
+            {summary.completed}
+          </p>
+        </div>
+
+        <div
+          className={cn(
+            'rounded-2xl border p-4 space-y-1',
+            isDark ? 'bg-[#090B0F] border-white/[0.11]' : 'bg-white border-slate-200 shadow-sm'
+          )}
+        >
+          <span className={cn('text-[11px] font-medium block', isDark ? 'text-zinc-400' : 'text-slate-500')}>
+            Aprovados
+          </span>
+          <p
+            className={cn(
+              'text-xl sm:text-2xl font-bold tabular-nums tracking-tight',
+              summary.approved > 0 ? 'text-emerald-400' : isDark ? 'text-white' : 'text-slate-900'
+            )}
+          >
+            {summary.approved}
+          </p>
+        </div>
+      </div>
+
+      {/* Individual Per-Link Tracking — Executive Minimalist Summary */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h4
+            className={cn(
+              'text-[11px] font-semibold uppercase tracking-[0.16em]',
+              isDark ? 'text-zinc-400' : 'text-slate-600'
+            )}
+          >
+            Acompanhamento por Link
+          </h4>
+          <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+            {periodLinks.length} {periodLinks.length === 1 ? 'link' : 'links'} · {periodDays}d
+          </span>
+        </div>
+
+        {periodLinks.length === 0 ? (
+          <div
+            className={cn(
+              'rounded-2xl border px-5 py-6 text-center',
+              isDark ? 'bg-[#0A0C10] border-white/[0.08]' : 'bg-white border-slate-200'
+            )}
+          >
+            <p className="text-xs text-zinc-500">
+              Nenhum link criado nos últimos {periodDays} dias.
+            </p>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              'rounded-2xl border overflow-hidden divide-y',
+              isDark
+                ? 'bg-[#0A0C10] border-white/[0.1] divide-white/[0.07]'
+                : 'bg-white border-slate-200 divide-slate-100 shadow-sm'
+            )}
+          >
+            {periodLinks.map((link) => {
               const linkedSub = registrationsByLinkId.get(link.linkId) || null;
-              const info = buildLinkProgress(link, linkedSub);
+              const info = evaluateLinkFunnel(link, linkedSub);
               const shortCode = link.linkId.slice(-6).toUpperCase();
-              const isShareOpen = expandedShareLinkId === link.linkId;
+              const isClickable = Boolean(linkedSub);
 
               return (
                 <div
                   key={link.id}
+                  onClick={isClickable && linkedSub ? () => setSelectedDetailReg(linkedSub) : undefined}
+                  role={isClickable ? 'button' : undefined}
+                  tabIndex={isClickable ? 0 : undefined}
+                  onKeyDown={
+                    isClickable && linkedSub
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedDetailReg(linkedSub);
+                          }
+                        }
+                      : undefined
+                  }
                   className={cn(
-                    'rounded-2xl border overflow-hidden transition-colors',
-                    isDark
-                      ? 'bg-[#090B0F] border-white/[0.12] hover:border-white/[0.22]'
-                      : 'bg-white border-slate-200 shadow-sm'
+                    'px-4 sm:px-5 py-4 transition-colors',
+                    isClickable &&
+                      (isDark
+                        ? 'cursor-pointer hover:bg-white/[0.03] focus:outline-none focus:bg-white/[0.04]'
+                        : 'cursor-pointer hover:bg-slate-50')
                   )}
                 >
-                  {/* Card Top Header */}
-                  <div className="px-4 py-3.5 flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    {/* Left: Client Identity & Current Status */}
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex items-center gap-2.5 flex-wrap">
                         <span
                           className={cn(
-                            'w-2 h-2 rounded-full shrink-0',
+                            'w-1.5 h-1.5 rounded-full shrink-0',
                             info.isSubmitted
-                              ? 'bg-white'
+                              ? 'bg-emerald-400'
                               : link.active && info.isAccessed
-                              ? 'bg-white animate-pulse'
+                              ? 'bg-amber-400'
                               : 'bg-zinc-500'
                           )}
                         />
                         <span
                           className={cn(
-                            'text-xs sm:text-sm font-semibold truncate',
+                            'text-sm font-semibold leading-snug tracking-tight break-words',
                             info.clientDisplayName === 'Aguardando cliente'
-                              ? 'text-zinc-300'
+                              ? isDark
+                                ? 'text-zinc-300'
+                                : 'text-slate-600'
                               : isDark
                               ? 'text-white'
                               : 'text-slate-900'
@@ -564,201 +633,229 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                         >
                           {info.clientDisplayName}
                         </span>
-                        <span className="text-[11px] font-mono text-zinc-500 shrink-0">
-                          #{shortCode}
+                        <span
+                          className={cn(
+                            'text-[11px] font-medium shrink-0',
+                            info.isSubmitted
+                              ? 'text-emerald-400'
+                              : link.active && info.isAccessed
+                              ? 'text-amber-400'
+                              : 'text-zinc-500'
+                          )}
+                        >
+                          {info.statusText}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[11px] text-zinc-500 flex-wrap tabular-nums">
-                        <span className={cn(info.isSubmitted || (link.active && info.isAccessed) ? 'text-zinc-300 font-medium' : '')}>
-                          {info.statusText}
+                      <div className="flex items-center gap-x-2 gap-y-0.5 pl-4 text-[11px] text-zinc-500 tabular-nums flex-wrap">
+                        <span className={cn('font-semibold', info.isSubmitted ? 'text-emerald-400' : isDark ? 'text-zinc-300' : 'text-slate-700')}>
+                          {info.completedCount}/9 etapas
                         </span>
                         <span>·</span>
-                        <span>{info.completedCount}/5 etapas</span>
-                        {link.createdAt && (
-                          <>
-                            <span>·</span>
-                            <span>{formatShortDateTime(link.createdAt)}</span>
-                          </>
-                        )}
+                        <span className="font-mono">#{shortCode}</span>
+                        <span>·</span>
+                        <span>Atualizado {formatShortDateTime(info.lastUpdate)}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    {/* Right: Aligned Actions & Primary Cue */}
+                    <div className="flex items-center gap-2 shrink-0">
                       {!info.isSubmitted && (
                         <>
                           <button
                             type="button"
-                            onClick={() =>
-                              setExpandedShareLinkId((prev) =>
-                                prev === link.linkId ? null : link.linkId
-                              )
-                            }
-                            aria-label="Opções de envio deste link"
-                            title="Enviar ou copiar este link"
-                            className={cn(
-                              'p-1.5 rounded-lg border transition-colors flex items-center gap-1',
-                              isShareOpen
-                                ? isDark
-                                  ? 'bg-white text-black border-white'
-                                  : 'bg-slate-900 text-white border-slate-900'
-                                : isDark
-                                ? 'bg-white/[0.04] border-white/[0.1] text-zinc-300 hover:text-white hover:bg-white/[0.1]'
-                                : 'bg-slate-50 border-slate-200 text-slate-600'
-                            )}
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            <ChevronDown
-                              className={cn(
-                                'w-3 h-3 transition-transform',
-                                isShareOpen && 'rotate-180'
-                              )}
-                            />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => onToggleLinkActive(link)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleLinkActive(link);
+                            }}
                             aria-label={link.active ? 'Pausar link' : 'Ativar link'}
                             title={link.active ? 'Pausar link' : 'Ativar link'}
                             className={cn(
                               'p-1.5 rounded-lg border transition-colors',
                               isDark
-                                ? 'bg-white/[0.04] border-white/[0.1] text-zinc-400 hover:text-white hover:bg-white/[0.1]'
+                                ? 'bg-white/[0.03] border-white/[0.09] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                                 : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
                             )}
                           >
                             <Power className="w-3.5 h-3.5" />
                           </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (generatedLinkId === link.linkId || generatedLinkId === link.id) {
+                                setGeneratedLinkId(null);
+                              }
+                              onDeleteLink(link);
+                            }}
+                            aria-label="Remover link"
+                            title="Remover link"
+                            className={cn(
+                              'p-1.5 rounded-lg transition-colors',
+                              isDark
+                                ? 'text-zinc-500 hover:text-red-400 hover:bg-red-500/[0.08]'
+                                : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                            )}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (generatedLinkId === link.linkId || generatedLinkId === link.id) {
-                            setGeneratedLinkId(null);
-                          }
-                          onDeleteLink(link);
-                        }}
-                        aria-label="Remover link"
-                        title="Remover link"
-                        className={cn(
-                          'p-1.5 rounded-lg transition-colors',
-                          isDark
-                            ? 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
-                            : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'
-                        )}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isClickable && linkedSub && (
+                        <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                      )}
                     </div>
                   </div>
 
-                  {/* Optional Inline Share Drawer (Collapsed by default so screen stays clean) */}
-                  {isShareOpen && !info.isSubmitted && (
-                    <div
-                      className={cn(
-                        'px-4 pb-3 pt-1 flex items-center gap-2 border-t',
-                        isDark ? 'border-white/[0.06] bg-white/[0.02]' : 'border-slate-100 bg-slate-50'
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => copyText(buildUrl(link.linkId), `row-${link.linkId}`)}
-                        className={cn(
-                          'flex-1 py-2 px-3 rounded-lg text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5',
-                          isDark
-                            ? 'bg-white text-black hover:bg-zinc-200'
-                            : 'bg-slate-900 text-white hover:bg-slate-800'
-                        )}
-                      >
-                        {copiedId === `row-${link.linkId}` ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        {copiedId === `row-${link.linkId}` ? 'Copiado!' : 'Copiar'}
-                      </button>
-
-                      <a
-                        href={getWhatsAppInviteUrl(link)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={cn(
-                          'flex-1 py-2 px-3 rounded-lg border text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5',
-                          isDark
-                            ? 'bg-white/[0.07] border-white/[0.18] text-white hover:bg-white/[0.14]'
-                            : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100'
-                        )}
-                      >
-                        <WhatsAppIcon variant="current" className="w-3 h-3" />
-                        WhatsApp
-                      </a>
-                    </div>
-                  )}
-
-                  {/* Progress Bar + 5 Individual Milestones */}
-                  <div className={cn('px-4 pb-4 pt-2 border-t space-y-2.5', isDark ? 'border-white/[0.07]' : 'border-slate-100')}>
-                    <div className={cn('h-1 rounded-full overflow-hidden', isDark ? 'bg-white/[0.09]' : 'bg-slate-200')}>
+                  {/* Real-time 9-step Executive Checklist */}
+                  {(() => {
+                    const nextIncompleteIdx = info.reached.findIndex((done) => !done);
+                    return (
                       <div
                         className={cn(
-                          'h-full rounded-full transition-all duration-500 ease-out',
-                          isDark ? 'bg-gradient-to-r from-zinc-400 via-zinc-100 to-white' : 'bg-slate-900'
+                          'ml-4 mt-3.5 rounded-xl border px-3.5 py-3',
+                          isDark
+                            ? 'bg-white/[0.02] border-white/[0.08]'
+                            : 'bg-slate-50/80 border-slate-200/90'
                         )}
-                        style={{ width: `${info.progressPercent}%` }}
-                      />
-                    </div>
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
+                          {FUNNEL_STEPS.map((step, idx) => {
+                            const isDone = info.reached[idx];
+                            const isCurrent =
+                              !info.isSubmitted && link.active && idx === nextIncompleteIdx;
+                            const isFinalStep = idx === FUNNEL_STEPS.length - 1;
 
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {info.steps.map((step, idx) => {
-                        const isDone = step.state === 'done';
-                        const isActive = step.state === 'active';
+                            return (
+                              <div
+                                key={step.id}
+                                className="flex items-center gap-2 min-w-0"
+                              >
+                                {isDone ? (
+                                  <CheckCircle2
+                                    className={cn(
+                                      'w-3.5 h-3.5 shrink-0',
+                                      isFinalStep && info.isSubmitted
+                                        ? 'text-emerald-400'
+                                        : isDark
+                                        ? 'text-zinc-100'
+                                        : 'text-slate-900'
+                                    )}
+                                  />
+                                ) : isCurrent ? (
+                                  <span className="w-3.5 h-3.5 shrink-0 flex items-center justify-center">
+                                    <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={cn(
+                                      'w-3.5 h-3.5 rounded-full border shrink-0',
+                                      isDark ? 'border-white/[0.2]' : 'border-slate-300'
+                                    )}
+                                  />
+                                )}
+                                <span
+                                  className={cn(
+                                    'text-[11.5px] leading-tight truncate',
+                                    isDone
+                                      ? isFinalStep && info.isSubmitted
+                                        ? 'text-emerald-400 font-semibold'
+                                        : isDark
+                                        ? 'text-zinc-100 font-medium'
+                                        : 'text-slate-900 font-medium'
+                                      : isCurrent
+                                      ? 'text-amber-300 font-medium'
+                                      : 'text-zinc-500'
+                                  )}
+                                >
+                                  {step.label}
+                                </span>
+                                {isCurrent && (
+                                  <span className="text-[9px] font-semibold uppercase tracking-[0.08em] text-amber-400/90 shrink-0">
+                                    atual
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
-                        return (
-                          <div key={step.id} className="min-w-0 flex flex-col items-center text-center gap-1">
-                            <div
-                              className={cn(
-                                'w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold border transition-colors shrink-0',
-                                isDone
-                                  ? isDark
-                                    ? 'bg-white border-white text-black'
-                                    : 'bg-slate-900 border-slate-900 text-white'
-                                  : isActive
-                                  ? isDark
-                                    ? 'border-white/75 text-white bg-transparent'
-                                    : 'border-slate-700 text-slate-900 bg-transparent'
-                                  : isDark
-                                  ? 'border-white/[0.14] text-zinc-600 bg-transparent'
-                                  : 'border-slate-200 text-slate-400 bg-transparent'
-                              )}
-                              title={`${step.label}: ${step.detail}`}
-                            >
-                              {isDone ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
-                            </div>
-                            <span
-                              className={cn(
-                                'text-[9px] sm:text-[10px] font-medium leading-tight truncate w-full',
-                                isDone || isActive
-                                  ? isDark
-                                    ? 'text-zinc-200'
-                                    : 'text-slate-900'
-                                  : 'text-zinc-500'
-                              )}
-                            >
-                              {step.shortLabel}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                  {/* Subtle Footer: Amount cue on submitted OR Quick Copy/WhatsApp on pending */}
+                  <div className="pl-4 mt-3 flex items-center justify-between gap-3 flex-wrap">
+                    <span className="text-[11px] text-zinc-500">
+                      {info.isSubmitted
+                        ? 'Cadastro finalizado'
+                        : info.nextStageLabel
+                        ? `Próxima etapa: ${info.nextStageLabel}`
+                        : ''}
+                    </span>
+
+                    {isClickable && linkedSub ? (
+                      <div className="flex items-center gap-3 tabular-nums">
+                        <span
+                          className={cn(
+                            'text-xs font-semibold',
+                            isDark ? 'text-white' : 'text-slate-900'
+                          )}
+                        >
+                          {formatBRL(linkedSub.requestedAmount)}
+                        </span>
+                        <span className="text-[11px] text-zinc-400 font-medium">
+                          Abrir cadastro
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            copyText(buildUrl(link.linkId), `row-${link.linkId}`);
+                          }}
+                          className={cn(
+                            'px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors inline-flex items-center gap-1.5',
+                            isDark
+                              ? 'bg-white/[0.04] border-white/[0.12] text-zinc-200 hover:bg-white/[0.1] hover:text-white'
+                              : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
+                          )}
+                        >
+                          {copiedId === `row-${link.linkId}` ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          {copiedId === `row-${link.linkId}` ? 'Copiado' : 'Copiar'}
+                        </button>
+
+                        <a
+                          href={getWhatsAppInviteUrl(link)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className={cn(
+                            'px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center gap-1.5',
+                            isDark
+                              ? 'bg-white text-black hover:bg-zinc-200'
+                              : 'bg-slate-900 text-white hover:bg-slate-800'
+                          )}
+                        >
+                          <WhatsAppIcon variant="current" className="w-3 h-3" />
+                          WhatsApp
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Compact Status Tabs (No Search Bar, No Extra Clutter) */}
       <div className="space-y-3 pt-1">
@@ -807,11 +904,18 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
           ))}
         </div>
 
-        {/* Clean Registration List (Quiet single-line empty state) */}
+        {/* Executive Compact Registration List — click any card for full dossier */}
         {filteredRegistrations.length === 0 ? (
-          <p className="text-xs text-zinc-500 py-1 px-1">{emptyMessage}</p>
+          <div
+            className={cn(
+              'rounded-2xl border px-5 py-6 text-center',
+              isDark ? 'bg-[#0A0C10] border-white/[0.08]' : 'bg-white border-slate-200'
+            )}
+          >
+            <p className="text-xs text-zinc-500">{emptyMessage}</p>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
             {filteredRegistrations.map((reg) => {
               const submittedDateStr = (() => {
                 try {
@@ -820,25 +924,39 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                   return reg.submittedAt;
                 }
               })();
+              const hasIdentity = Boolean(reg.idDocumentFront || reg.livenessStatus === 'verified');
+              const primaryAmount =
+                reg.status === 'approved' && reg.approvedAmount
+                  ? reg.approvedAmount
+                  : reg.requestedAmount;
 
               return (
                 <div
                   key={reg.id}
+                  onClick={() => setSelectedDetailReg(reg)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDetailReg(reg);
+                    }
+                  }}
                   className={cn(
-                    'rounded-2xl border overflow-hidden transition-colors flex flex-col justify-between',
+                    'rounded-2xl border overflow-hidden transition-all flex flex-col justify-between cursor-pointer group focus:outline-none',
                     isDark
-                      ? 'bg-[#090B0F] border-white/[0.12] hover:border-white/[0.24]'
-                      : 'bg-white border-slate-200 shadow-sm'
+                      ? 'bg-[#0A0C10] border-white/[0.11] hover:border-white/[0.28] hover:bg-[#0D1016] focus:border-white/[0.3]'
+                      : 'bg-white border-slate-200 hover:border-slate-400 shadow-sm'
                   )}
                 >
                   {/* Header */}
-                  <div className="p-5 flex flex-wrap items-start justify-between gap-3">
+                  <div className="px-5 pt-5 pb-4 flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div
                         className={cn(
                           'w-10 h-10 rounded-full border flex items-center justify-center font-semibold text-sm uppercase shrink-0',
                           isDark
-                            ? 'bg-white/[0.06] border-white/[0.16] text-white'
+                            ? 'bg-white/[0.04] border-white/[0.16] text-white'
                             : 'bg-slate-100 border-slate-200 text-slate-800'
                         )}
                       >
@@ -847,7 +965,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                       <div className="min-w-0">
                         <h4
                           className={cn(
-                            'text-sm sm:text-base font-semibold tracking-tight break-words leading-snug',
+                            'text-sm sm:text-[15px] font-semibold tracking-tight break-words leading-snug',
                             isDark ? 'text-white' : 'text-slate-900'
                           )}
                         >
@@ -867,18 +985,12 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
                     <span
                       className={cn(
-                        'text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0',
+                        'text-[10px] font-semibold uppercase tracking-[0.08em] px-2 py-0.5 rounded-md border shrink-0',
                         reg.status === 'approved'
-                          ? isDark
-                            ? 'bg-white/[0.1] border-white/[0.25] text-white'
-                            : 'bg-slate-900 border-slate-900 text-white'
+                          ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-400'
                           : reg.status === 'rejected'
-                          ? isDark
-                            ? 'bg-white/[0.03] border-white/[0.1] text-zinc-400'
-                            : 'bg-slate-100 border-slate-200 text-slate-500'
-                          : isDark
-                          ? 'bg-white/[0.05] border-white/[0.16] text-zinc-200'
-                          : 'bg-slate-100 border-slate-200 text-slate-700'
+                          ? 'bg-red-500/10 border-red-400/30 text-red-400'
+                          : 'bg-amber-500/10 border-amber-400/30 text-amber-400'
                       )}
                     >
                       {reg.status === 'pending'
@@ -889,354 +1001,110 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     </span>
                   </div>
 
-                  {/* Metric Strip */}
+                  {/* Clean Aligned Financial Row */}
                   <div
                     className={cn(
-                      'border-t border-b grid grid-cols-2 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x',
-                      isDark
-                        ? 'border-white/[0.08] divide-white/[0.08]'
-                        : 'bg-slate-50/70 border-slate-100 divide-slate-200'
+                      'mx-5 py-3 border-t flex items-end justify-between gap-4 tabular-nums',
+                      isDark ? 'border-white/[0.07]' : 'border-slate-100'
                     )}
                   >
-                    <div className="px-4 py-3 min-w-0">
-                      <span className="text-[11px] text-zinc-400 block">Solicitado</span>
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-500 block">
+                        {reg.status === 'approved' && reg.approvedAmount ? 'Aprovado' : 'Solicitado'}
+                      </span>
                       <p
                         className={cn(
-                          'text-sm sm:text-base font-bold tabular-nums mt-0.5',
+                          'text-base sm:text-lg font-semibold tracking-tight mt-0.5',
                           isDark ? 'text-white' : 'text-slate-900'
                         )}
                       >
-                        {formatBRL(reg.requestedAmount)}
+                        {formatBRL(primaryAmount)}
                       </p>
                     </div>
 
-                    <div className="px-4 py-3 min-w-0">
-                      <span className="text-[11px] text-zinc-400 block">Renda</span>
+                    <div className="text-right min-w-0">
+                      <span className="text-[10px] uppercase tracking-[0.12em] text-zinc-500 block">
+                        Renda
+                      </span>
                       <p
                         className={cn(
-                          'text-sm font-semibold tabular-nums mt-0.5',
-                          isDark ? 'text-zinc-200' : 'text-slate-800'
+                          'text-sm font-medium mt-0.5',
+                          isDark ? 'text-zinc-300' : 'text-slate-700'
                         )}
                       >
                         {formatBRL(reg.monthlyIncome)}
                       </p>
                     </div>
-
-                    <div className="col-span-2 sm:col-span-1 px-4 py-3 min-w-0">
-                      <span className="text-[11px] text-zinc-400 block">CPF</span>
-                      <div className="flex items-center justify-between gap-2 mt-0.5 min-w-0">
-                        <p
-                          className={cn(
-                            'text-xs font-mono font-medium tabular-nums break-all',
-                            isDark ? 'text-zinc-200' : 'text-slate-800'
-                          )}
-                        >
-                          {reg.cpf}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => copyText(reg.cpf, `cpf-${reg.id}`)}
-                          className="text-zinc-400 hover:text-white transition-colors shrink-0"
-                          title="Copiar CPF"
-                        >
-                          {copiedId === `cpf-${reg.id}` ? (
-                            <Check className="w-3.5 h-3.5 text-white" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
                   </div>
 
-                  {/* Details */}
-                  <div className="p-5 space-y-3 text-xs flex-1">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <Briefcase className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[11px] text-zinc-500 block">Profissão</span>
-                        <span
-                          className={cn(
-                            'font-medium break-words',
-                            isDark ? 'text-zinc-200' : 'text-slate-800'
-                          )}
-                        >
-                          {reg.profession}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <Phone className="w-4 h-4 text-zinc-300 shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-[11px] text-zinc-500 block">WhatsApp</span>
-                          <span
-                            className={cn(
-                              'font-medium tabular-nums whitespace-nowrap',
-                              isDark ? 'text-zinc-200' : 'text-slate-800'
-                            )}
-                          >
-                            {reg.phone}
-                          </span>
-                        </div>
-                        <a
-                          href={getClientWhatsAppUrl(reg, reg.status === 'approved')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={cn(
-                            'px-3 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors flex items-center gap-1.5 shrink-0',
-                            isDark
-                              ? 'bg-white/[0.06] border-white/[0.16] text-white hover:bg-white/[0.12]'
-                              : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
-                          )}
-                        >
-                          <WhatsAppIcon variant="current" className="w-3.5 h-3.5" />
-                          Chamar
-                        </a>
-                      </div>
-                    </div>
-
-                    {reg.email && (
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <Mail className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-zinc-500 block">E-mail</span>
-                          <span
-                            className={cn(
-                              'font-medium break-all',
-                              isDark ? 'text-zinc-200' : 'text-slate-800'
-                            )}
-                          >
-                            {reg.email}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <MapPin className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[11px] text-zinc-500 block">Endereço</span>
-                        <span
-                          className={cn(
-                            'font-medium break-words',
-                            isDark ? 'text-zinc-200' : 'text-slate-700'
-                          )}
-                        >
-                          {reg.address}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      className={cn(
-                        'pt-3 border-t flex items-start justify-between gap-3',
-                        isDark ? 'border-white/[0.08]' : 'border-slate-100'
-                      )}
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <Landmark className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-zinc-500 block">
-                            Recebimento ({reg.receivingType === 'PIX' ? 'PIX' : 'Conta'})
-                          </span>
-                          <p
-                            className={cn(
-                              'text-xs font-medium break-words mt-0.5',
-                              isDark ? 'text-white' : 'text-slate-900'
-                            )}
-                          >
-                            {reg.receivingDetails}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyText(reg.pixKey || reg.receivingDetails, `pix-${reg.id}`)}
-                        className={cn(
-                          'px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border shrink-0 transition-colors flex items-center gap-1',
-                          copiedId === `pix-${reg.id}`
-                            ? isDark
-                              ? 'bg-white text-black border-white'
-                              : 'bg-slate-900 text-white border-slate-900'
-                            : isDark
-                            ? 'bg-white/[0.04] border-white/[0.14] text-zinc-200 hover:text-white hover:border-white/[0.28]'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        )}
-                      >
-                        {copiedId === `pix-${reg.id}` ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        {copiedId === `pix-${reg.id}` ? 'Copiado' : 'Copiar'}
-                      </button>
-                    </div>
-
-                    {reg.notes && (
-                      <div className="flex items-start gap-2.5 pt-1 min-w-0">
-                        <FileText className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <span className="text-[11px] text-zinc-500 block">Observações</span>
-                          <span className="text-xs text-zinc-300 break-words">{reg.notes}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {(reg.idDocumentFront || reg.livenessStatus === 'verified') && (
-                      <div
-                        className={cn(
-                          'pt-3 border-t space-y-2',
-                          isDark ? 'border-white/[0.08]' : 'border-slate-100'
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5">
-                            <ShieldCheck className="w-3.5 h-3.5 text-white shrink-0" />
-                            Identidade verificada
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setViewingEvidenceReg(reg)}
-                            className={cn(
-                              'px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors flex items-center gap-1 shrink-0',
-                              isDark
-                                ? 'bg-white/[0.06] border-white/[0.16] text-white hover:bg-white/[0.14]'
-                                : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
-                            )}
-                          >
-                            <Eye className="w-3 h-3" />
-                            Ver evidências
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                          {reg.idDocumentFront && (
-                            <span
-                              className={cn(
-                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border',
-                                isDark
-                                  ? 'bg-white/[0.05] border-white/[0.16] text-zinc-200'
-                                  : 'bg-slate-100 border-slate-200 text-slate-700'
-                              )}
-                            >
-                              <IdCard className="w-3.5 h-3.5" />
-                              Frente {reg.idDocumentType || 'RG/CNH'}
-                            </span>
-                          )}
-                          {reg.livenessStatus === 'verified' && (
-                            <span
-                              className={cn(
-                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border',
-                                isDark
-                                  ? 'bg-white/[0.05] border-white/[0.16] text-zinc-200'
-                                  : 'bg-slate-100 border-slate-200 text-slate-700'
-                              )}
-                            >
-                              <ScanFace className="w-3.5 h-3.5" />
-                              Prova de vida
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions */}
+                  {/* Minimal Footer */}
                   <div
                     className={cn(
-                      'px-5 py-3.5 border-t flex flex-wrap items-center gap-2',
-                      isDark ? 'border-white/[0.08] bg-black/40' : 'border-slate-100 bg-slate-50/50'
+                      'px-5 py-3.5 border-t flex items-center justify-between gap-2',
+                      isDark ? 'border-white/[0.07] bg-white/[0.015]' : 'border-slate-100 bg-slate-50/60'
                     )}
                   >
-                    {reg.status === 'pending' && (
-                      <>
+                    <div className="min-w-0 flex items-center gap-2 text-[11px] text-zinc-400">
+                      {hasIdentity ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <ShieldCheck
+                            className={cn(
+                              'w-3.5 h-3.5 shrink-0',
+                              reg.idDocumentFront && reg.livenessStatus === 'verified'
+                                ? 'text-emerald-400'
+                                : 'text-zinc-400'
+                            )}
+                          />
+                          <span className="truncate">Identidade verificada</span>
+                        </span>
+                      ) : (
+                        <span className="font-mono text-zinc-500 truncate">{reg.cpf}</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {reg.status === 'pending' && (
                         <button
                           type="button"
-                          onClick={() => openApprovalModal(reg)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openApprovalModal(reg);
+                          }}
                           className={cn(
-                            'flex-1 py-2 px-4 rounded-xl text-xs font-semibold active:scale-95 transition-all flex items-center justify-center gap-1.5',
+                            'px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all active:scale-95',
                             isDark
-                              ? 'bg-white hover:bg-zinc-200 text-black'
-                              : 'bg-slate-900 hover:bg-slate-800 text-white'
+                              ? 'bg-white text-black hover:bg-zinc-200'
+                              : 'bg-slate-900 text-white hover:bg-slate-800'
                           )}
                         >
-                          <CheckCircle2 className="w-4 h-4" />
                           Aprovar
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onRejectRegistration(reg)}
-                          className={cn(
-                            'py-2 px-3.5 rounded-xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 active:scale-95',
-                            isDark
-                              ? 'bg-white/[0.04] border-white/[0.14] text-zinc-300 hover:bg-white/[0.1] hover:text-white'
-                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                          )}
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Reprovar
-                        </button>
-                      </>
-                    )}
-
-                    {reg.status === 'approved' && (
-                      <>
-                        <div
-                          className={cn(
-                            'flex-1 text-xs font-semibold flex items-center gap-2 tabular-nums min-w-[140px]',
-                            isDark ? 'text-white' : 'text-slate-900'
-                          )}
-                        >
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>{formatBRL(reg.approvedAmount || reg.requestedAmount)}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onGoToClient(reg.fullName)}
-                          className={cn(
-                            'py-2 px-3.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 active:scale-95',
-                            isDark
-                              ? 'bg-white/[0.08] hover:bg-white/[0.15] text-white'
-                              : 'bg-slate-200 hover:bg-slate-300 text-slate-900'
-                          )}
-                        >
-                          <Users className="w-3.5 h-3.5" />
-                          Ver Cliente
-                        </button>
-                      </>
-                    )}
-
-                    {reg.status === 'rejected' && (
-                      <button
-                        type="button"
-                        onClick={() => openApprovalModal(reg)}
-                        className={cn(
-                          'flex-1 py-2 px-4 rounded-xl border text-xs font-semibold transition-colors flex items-center justify-center gap-2',
-                          isDark
-                            ? 'bg-white/[0.06] border-white/[0.18] text-white hover:bg-white/[0.14]'
-                            : 'bg-slate-100 border-slate-300 text-slate-900 hover:bg-slate-200'
-                        )}
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Reanalisar
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onDeleteRegistration(reg)}
-                      className={cn(
-                        'p-2 rounded-xl transition-colors active:scale-95',
-                        isDark
-                          ? 'text-zinc-500 hover:text-white hover:bg-white/[0.08]'
-                          : 'text-slate-400 hover:text-slate-900 hover:bg-slate-100'
                       )}
-                      title="Excluir Solicitação"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+
+                      {reg.status === 'approved' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onGoToClient(reg.fullName);
+                          }}
+                          className={cn(
+                            'px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors inline-flex items-center gap-1',
+                            isDark
+                              ? 'bg-white/[0.05] border-white/[0.14] text-zinc-200 hover:bg-white/[0.12] hover:text-white'
+                              : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
+                          )}
+                        >
+                          <Users className="w-3 h-3" />
+                          Cliente
+                        </button>
+                      )}
+
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-400 group-hover:text-white transition-colors">
+                        Detalhes
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
@@ -1244,6 +1112,23 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
           </div>
         )}
       </div>
+
+      {/* Executive Registration Dossier Modal */}
+      <RegistrationDetailModal
+        registration={selectedDetailReg}
+        linkedLink={
+          selectedDetailReg?.linkId ? linksByLinkId.get(selectedDetailReg.linkId) || null : null
+        }
+        copiedId={copiedId}
+        onCopy={copyText}
+        onClose={() => setSelectedDetailReg(null)}
+        onOpenEvidence={(reg) => setViewingEvidenceReg(reg)}
+        onApprove={(reg) => openApprovalModal(reg)}
+        onReject={(reg) => onRejectRegistration(reg)}
+        onDelete={(reg) => onDeleteRegistration(reg)}
+        onGoToClient={onGoToClient}
+        getClientWhatsAppUrl={getClientWhatsAppUrl}
+      />
 
       {/* Credit Approval Modal */}
       {approvingReg && typeof document !== 'undefined' && createPortal(

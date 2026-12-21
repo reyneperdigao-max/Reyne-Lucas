@@ -10,9 +10,13 @@ export interface RegistrationLinkProgress {
   currentStep?: RegistrationProgressStep;
   accessedAt?: string;
   basicDataDone?: boolean;
+  addressDone?: boolean;
+  professionDone?: boolean;
+  incomeDone?: boolean;
   pixDone?: boolean;
   documentDone?: boolean;
   livenessDone?: boolean;
+  termsAccepted?: boolean;
   submittedAt?: string;
   updatedAt?: string;
   clientLabel?: string;
