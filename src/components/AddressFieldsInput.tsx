@@ -6,6 +6,7 @@ import {
   formatCEP,
   lookupAddressByCEP,
 } from '../utils/brFormatters';
+import { sanitizeAddressFieldValues } from '../utils/registrationAssistantHelpers';
 
 interface AddressFieldsInputProps {
   value: StructuredAddress;
@@ -47,19 +48,36 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
     setIsSearchingCep(false);
 
     if (found) {
+      const sanitized = sanitizeAddressFieldValues(found, {
+        existingCity: value.city,
+        existingState: value.state,
+        formatCepOutput: true
+      });
+      const resolvedCity = sanitized.city || value.city;
+      const resolvedState = sanitized.state || value.state;
+      const resolvedStreet = sanitized.street || value.street;
+      const resolvedNeighborhood = sanitized.neighborhood || value.neighborhood;
+
       onChange({
         ...value,
-        cep: found.cep,
-        street: found.street || value.street,
-        neighborhood: found.neighborhood || value.neighborhood,
-        city: found.city || value.city,
-        state: found.state || value.state,
+        cep: sanitized.cep || found.cep,
+        street: resolvedStreet,
+        neighborhood: resolvedNeighborhood,
+        city: resolvedCity,
+        state: resolvedState,
       });
+
+      const missingParts: string[] = [];
+      if (!resolvedStreet) missingParts.push('rua');
+      if (!resolvedNeighborhood) missingParts.push('bairro');
+      if (!value.number.trim()) missingParts.push('número');
+
       setCepFeedback({
         type: 'success',
-        message: found.street
-          ? `Endereço localizado: ${found.city}/${found.state}`
-          : `Cidade localizada: ${found.city}/${found.state} — complete rua e bairro`,
+        message:
+          missingParts.length === 0
+            ? `Endereço localizado: ${resolvedCity}/${resolvedState}`
+            : `Cidade localizada: ${resolvedCity}/${resolvedState} — complete ${missingParts.join(', ')}`,
       });
     } else {
       setCepFeedback({

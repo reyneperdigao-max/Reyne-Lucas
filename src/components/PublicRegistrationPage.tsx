@@ -39,7 +39,6 @@ import {
   formatCurrencyInputBRL,
   parseCurrencyBRL,
   formatBRL,
-  formatCEP,
   lookupAddressByCEP,
   StructuredAddress,
   EMPTY_STRUCTURED_ADDRESS,
@@ -56,7 +55,8 @@ import {
 } from './RegistrationHelpAssistant';
 import {
   formatFilledFieldsSummary,
-  matchProfessionOption
+  matchProfessionOption,
+  sanitizeAddressFieldValues
 } from '../utils/registrationAssistantHelpers';
 import {
   LivenessEvidence,
@@ -861,37 +861,74 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       );
 
       if (hasAddressUpdate) {
-        let nextCep = fields.cep ? formatCEP(fields.cep) : structuredAddress.cep;
-        let nextStreet = fields.street ?? structuredAddress.street;
-        const nextNumber = fields.number ?? structuredAddress.number;
-        const nextComplement = fields.complement ?? structuredAddress.complement;
-        let nextNeighborhood = fields.neighborhood ?? structuredAddress.neighborhood;
-        let nextCity = fields.city ?? structuredAddress.city;
-        let nextState = fields.state ? fields.state.toUpperCase().slice(0, 2) : structuredAddress.state;
+        // First sanitize incoming address fields against themselves & existing city/state
+        const cleanIncoming = sanitizeAddressFieldValues(
+          {
+            cep: fields.cep,
+            street: fields.street,
+            number: fields.number,
+            complement: fields.complement,
+            neighborhood: fields.neighborhood,
+            city: fields.city,
+            state: fields.state
+          },
+          {
+            existingCity: fields.city ? undefined : structuredAddress.city,
+            existingState: fields.state ? undefined : structuredAddress.state,
+            formatCepOutput: true
+          }
+        );
 
-        // Immediately enrich via ViaCEP when user provides an 8-digit CEP
-        const cepDigits = (fields.cep || '').replace(/\D/g, '');
-        if (cepDigits.length === 8 && (!fields.street || !fields.city || !fields.neighborhood)) {
+        let nextCep = cleanIncoming.cep || structuredAddress.cep;
+        let nextStreet = cleanIncoming.street || structuredAddress.street;
+        const nextNumber = cleanIncoming.number || structuredAddress.number;
+        const nextComplement = cleanIncoming.complement || structuredAddress.complement;
+        let nextNeighborhood = cleanIncoming.neighborhood || structuredAddress.neighborhood;
+        let nextCity = cleanIncoming.city || structuredAddress.city;
+        let nextState = cleanIncoming.state || structuredAddress.state;
+
+        // Track ONLY the exact fields actually written/confirmed in this update for 1:1 card parity
+        const writtenAddress: ExtractedRegistrationFields = {};
+        if (cleanIncoming.cep) writtenAddress.cep = cleanIncoming.cep;
+        if (cleanIncoming.street) writtenAddress.street = cleanIncoming.street;
+        if (cleanIncoming.number) writtenAddress.number = cleanIncoming.number;
+        if (cleanIncoming.complement) writtenAddress.complement = cleanIncoming.complement;
+        if (cleanIncoming.neighborhood) writtenAddress.neighborhood = cleanIncoming.neighborhood;
+        if (cleanIncoming.city) writtenAddress.city = cleanIncoming.city;
+        if (cleanIncoming.state) writtenAddress.state = cleanIncoming.state;
+
+        // Immediately enrich via ViaCEP when user or GPS provides an 8-digit CEP
+        const cepDigits = (cleanIncoming.cep || '').replace(/\D/g, '');
+        if (cepDigits.length === 8 && (!nextStreet || !nextCity || !nextNeighborhood || !nextState)) {
           try {
             const found = await lookupAddressByCEP(cepDigits);
             if (found) {
               cepFound = true;
-              nextCep = found.cep || nextCep;
-              if (!fields.street && found.street) {
-                nextStreet = found.street;
-                mergedFields.street = found.street;
+              const sanitizedFound = sanitizeAddressFieldValues(found, {
+                existingCity: cleanIncoming.city || structuredAddress.city,
+                existingState: cleanIncoming.state || structuredAddress.state,
+                formatCepOutput: true
+              });
+
+              if (sanitizedFound.cep) {
+                nextCep = sanitizedFound.cep;
+                writtenAddress.cep = sanitizedFound.cep;
               }
-              if (!fields.neighborhood && found.neighborhood) {
-                nextNeighborhood = found.neighborhood;
-                mergedFields.neighborhood = found.neighborhood;
+              if (!cleanIncoming.street && !structuredAddress.street && sanitizedFound.street) {
+                nextStreet = sanitizedFound.street;
+                writtenAddress.street = sanitizedFound.street;
               }
-              if (!fields.city && found.city) {
-                nextCity = found.city;
-                mergedFields.city = found.city;
+              if (!cleanIncoming.neighborhood && !structuredAddress.neighborhood && sanitizedFound.neighborhood) {
+                nextNeighborhood = sanitizedFound.neighborhood;
+                writtenAddress.neighborhood = sanitizedFound.neighborhood;
               }
-              if (!fields.state && found.state) {
-                nextState = found.state;
-                mergedFields.state = found.state;
+              if (!cleanIncoming.city && !structuredAddress.city && sanitizedFound.city) {
+                nextCity = sanitizedFound.city;
+                writtenAddress.city = sanitizedFound.city;
+              }
+              if (!cleanIncoming.state && !structuredAddress.state && sanitizedFound.state) {
+                nextState = sanitizedFound.state;
+                writtenAddress.state = sanitizedFound.state;
               }
             } else {
               cepLookupFailed = true;
@@ -900,7 +937,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             console.error('[assistant-cep] Falha ao consultar ViaCEP:', err);
             cepLookupFailed = true;
           }
-        } else if (!fields.cep && nextStreet && nextCity && nextState) {
+        } else if (!nextCep && nextStreet && nextCity && nextState) {
           try {
             const res = await fetch('/api/lookup-cep-by-address', {
               method: 'POST',
@@ -912,14 +949,25 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               })
             });
             if (res.ok) {
-              const found = (await res.json()) as { cep?: string; neighborhood?: string };
-              if (found?.cep) {
+              const found = (await res.json()) as {
+                cep?: string;
+                street?: string;
+                neighborhood?: string;
+                city?: string;
+                state?: string;
+              };
+              const sanitizedFound = sanitizeAddressFieldValues(found, {
+                existingCity: nextCity,
+                existingState: nextState,
+                formatCepOutput: true
+              });
+              if (sanitizedFound.cep) {
                 cepFound = true;
-                nextCep = formatCEP(found.cep);
-                mergedFields.cep = found.cep;
-                if (!nextNeighborhood && found.neighborhood) {
-                  nextNeighborhood = found.neighborhood;
-                  mergedFields.neighborhood = found.neighborhood;
+                nextCep = sanitizedFound.cep;
+                writtenAddress.cep = sanitizedFound.cep;
+                if (!nextNeighborhood && sanitizedFound.neighborhood) {
+                  nextNeighborhood = sanitizedFound.neighborhood;
+                  writtenAddress.neighborhood = sanitizedFound.neighborhood;
                 }
               }
             }
@@ -928,23 +976,59 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           }
         }
 
-        setStructuredAddress({
-          cep: nextCep,
-          street: nextStreet,
-          number: nextNumber,
-          complement: nextComplement,
-          neighborhood: nextNeighborhood,
-          city: nextCity,
-          state: nextState
-        });
+        // Final guarantee: written values never put city/state inside neighborhood or street
+        const finalSanitized = sanitizeAddressFieldValues(
+          {
+            cep: nextCep,
+            street: nextStreet,
+            number: nextNumber,
+            complement: nextComplement,
+            neighborhood: nextNeighborhood,
+            city: nextCity,
+            state: nextState
+          },
+          { formatCepOutput: true }
+        );
+        const finalAddress: StructuredAddress = {
+          cep: finalSanitized.cep || '',
+          street: finalSanitized.street || '',
+          number: finalSanitized.number || '',
+          complement: finalSanitized.complement || '',
+          neighborhood: finalSanitized.neighborhood || '',
+          city: finalSanitized.city || '',
+          state: finalSanitized.state || ''
+        };
 
-        updatedSnapshot.cep = nextCep;
-        updatedSnapshot.street = nextStreet;
-        updatedSnapshot.number = nextNumber;
-        updatedSnapshot.complement = nextComplement;
-        updatedSnapshot.neighborhood = nextNeighborhood;
-        updatedSnapshot.city = nextCity;
-        updatedSnapshot.state = nextState;
+        // Sync mergedFields address slice strictly with what actually landed in finalAddress
+        delete mergedFields.cep;
+        delete mergedFields.street;
+        delete mergedFields.number;
+        delete mergedFields.complement;
+        delete mergedFields.neighborhood;
+        delete mergedFields.city;
+        delete mergedFields.state;
+
+        if (writtenAddress.cep && finalAddress.cep) mergedFields.cep = finalAddress.cep;
+        if (writtenAddress.street && finalAddress.street) mergedFields.street = finalAddress.street;
+        if (writtenAddress.number && finalAddress.number) mergedFields.number = finalAddress.number;
+        if (writtenAddress.complement && finalAddress.complement) {
+          mergedFields.complement = finalAddress.complement;
+        }
+        if (writtenAddress.neighborhood && finalAddress.neighborhood) {
+          mergedFields.neighborhood = finalAddress.neighborhood;
+        }
+        if (writtenAddress.city && finalAddress.city) mergedFields.city = finalAddress.city;
+        if (writtenAddress.state && finalAddress.state) mergedFields.state = finalAddress.state;
+
+        setStructuredAddress(finalAddress);
+
+        updatedSnapshot.cep = finalAddress.cep;
+        updatedSnapshot.street = finalAddress.street;
+        updatedSnapshot.number = finalAddress.number;
+        updatedSnapshot.complement = finalAddress.complement;
+        updatedSnapshot.neighborhood = finalAddress.neighborhood;
+        updatedSnapshot.city = finalAddress.city;
+        updatedSnapshot.state = finalAddress.state;
         markStage('address');
       }
 

@@ -113,12 +113,34 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return;
     }
 
+    const resolvedCity = (best.localidade || '').trim().slice(0, 100);
+    const resolvedState = normalizeBrStateToUf(best.uf) || state;
+    const normCompare = (v: string) =>
+      v
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const cityNorm = normCompare(resolvedCity);
+    const stateNorm = normCompare(resolvedState);
+
+    const rawStreet = (best.logradouro || '').trim().slice(0, 140);
+    const streetNorm = normCompare(rawStreet);
+    const resolvedStreet =
+      rawStreet && streetNorm !== cityNorm && streetNorm !== stateNorm ? rawStreet : '';
+
+    const rawNeighborhood = (best.bairro || '').trim().slice(0, 100);
+    const neighNorm = normCompare(rawNeighborhood);
+    const resolvedNeighborhood =
+      rawNeighborhood && neighNorm !== cityNorm && neighNorm !== stateNorm ? rawNeighborhood : '';
+
     res.status(200).json({
       cep: cepDigits,
-      street: (best.logradouro || '').trim().slice(0, 140),
-      neighborhood: (best.bairro || '').trim().slice(0, 100),
-      city: (best.localidade || '').trim().slice(0, 100),
-      state: normalizeBrStateToUf(best.uf) || state
+      street: resolvedStreet,
+      neighborhood: resolvedNeighborhood,
+      city: resolvedCity,
+      state: resolvedState
     });
   } catch (err: unknown) {
     console.error('[api/lookup-cep-by-address]', err instanceof Error ? err.message : 'Unknown error');

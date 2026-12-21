@@ -125,6 +125,7 @@ export interface AssistantFormContextPayload {
   totalStepsCount: number;
   isReadyToSubmit: boolean;
   firstName?: string;
+  currentCity?: string;
 }
 
 export interface StageConfig {
@@ -243,6 +244,123 @@ function normalizeText(value: string): string {
     .trim();
 }
 
+const BR_STATE_TO_UF: Record<string, string> = {
+  acre: 'AC',
+  alagoas: 'AL',
+  amapa: 'AP',
+  amazonas: 'AM',
+  bahia: 'BA',
+  ceara: 'CE',
+  'distrito federal': 'DF',
+  'espirito santo': 'ES',
+  goias: 'GO',
+  maranhao: 'MA',
+  'mato grosso': 'MT',
+  'mato grosso do sul': 'MS',
+  'minas gerais': 'MG',
+  para: 'PA',
+  paraiba: 'PB',
+  parana: 'PR',
+  pernambuco: 'PE',
+  piaui: 'PI',
+  'rio de janeiro': 'RJ',
+  'rio grande do norte': 'RN',
+  'rio grande do sul': 'RS',
+  rondonia: 'RO',
+  roraima: 'RR',
+  'santa catarina': 'SC',
+  'sao paulo': 'SP',
+  sergipe: 'SE',
+  tocantins: 'TO'
+};
+
+const VALID_BR_UFS = new Set<string>(Object.values(BR_STATE_TO_UF));
+
+export function normalizeAddressCompare(value?: string): string {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeBrStateToUf(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (/^[A-Za-z]{2}$/.test(trimmed)) {
+    const upper = trimmed.toUpperCase();
+    return VALID_BR_UFS.has(upper) ? upper : '';
+  }
+  return BR_STATE_TO_UF[normalizeAddressCompare(trimmed)] || '';
+}
+
+export function formatListPtBr(items: string[]): string {
+  if (items.length <= 1) return items[0] || '';
+  if (items.length === 2) return `${items[0]} e ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
+}
+
+export interface AddressFieldSlice {
+  cep?: string;
+  street?: string;
+  number?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+}
+
+/**
+ * Ensures strict field mapping for Brazilian addresses:
+ * - Never populates neighborhood or street with the city/state name.
+ * - Normalizes 2-letter UF and 8-digit formatted CEP.
+ */
+export function sanitizeAddressFieldValues(
+  input: AddressFieldSlice,
+  options?: { existingCity?: string; existingState?: string; formatCepOutput?: boolean }
+): AddressFieldSlice {
+  const out: AddressFieldSlice = {};
+
+  if (input.cep !== undefined) {
+    const digits = input.cep.replace(/\D/g, '');
+    if (digits.length === 8) {
+      out.cep = options?.formatCepOutput ? formatCEP(digits) : digits;
+    }
+  }
+
+  const city = (input.city || '').trim();
+  if (city) out.city = city;
+
+  const stateUf = input.state ? normalizeBrStateToUf(input.state) : '';
+  if (stateUf) out.state = stateUf;
+
+  const forbidden = new Set<string>(
+    [city, options?.existingCity, input.state, stateUf, options?.existingState]
+      .map((v) => normalizeAddressCompare(v))
+      .filter(Boolean)
+  );
+
+  const street = (input.street || '').trim();
+  if (street && !forbidden.has(normalizeAddressCompare(street))) {
+    out.street = street;
+  }
+
+  const neighborhood = (input.neighborhood || '').trim();
+  if (neighborhood && !forbidden.has(normalizeAddressCompare(neighborhood))) {
+    out.neighborhood = neighborhood;
+  }
+
+  const num = (input.number || '').trim();
+  if (num) out.number = num;
+
+  const complement = (input.complement || '').trim();
+  if (complement) out.complement = complement;
+
+  return out;
+}
+
 export function isValidEmailFormat(email: string): boolean {
   const clean = email.trim();
   if (!clean) return false;
@@ -320,7 +438,13 @@ export function inspectRegistrationProgress(
     missingItems.push({ key: 'email', label: 'E-mail' });
   }
 
-  register('street', 'Rua/Endereço', baseAddressOk);
+  if (cepDigits.length === 8) {
+    filledItems.push({ key: 'cep', label: 'CEP' });
+  }
+  register('street', 'Rua / Logradouro', streetOk);
+  register('neighborhood', 'Bairro', neighborhoodOk);
+  register('city', 'Cidade', cityOk);
+  register('state', 'Estado (UF)', stateOk);
   register('number', 'Número do endereço', numberOk);
   register('profession', 'Profissão', professionOk);
   register('monthlyIncome', 'Renda mensal', incomeOk);
@@ -331,7 +455,7 @@ export function inspectRegistrationProgress(
   register('liveness', 'Verificação facial', livenessDone);
   register('confirmTerms', 'Aceite do termo', termsAccepted);
 
-  // Ordered strictly according to the 7-step flow, asking ONE item at a time
+  // Ordered strictly according to the 7-step flow, asking ONE logical item at a time
   let nextPending: PendingStepInfo | null = null;
 
   if (!fullNameOk) {
@@ -363,23 +487,74 @@ export function inspectRegistrationProgress(
       prompt: 'Qual é o seu e-mail? (Se não tiver e-mail, pode dizer "não tenho".)'
     };
   } else if (!baseAddressOk) {
-    if (cepDigits.length === 8) {
-      nextPending = {
-        key: 'street',
-        label: 'Endereço completo',
-        stage: 'address',
-        prompt:
-          'Já tenho seu CEP, mas falta completar rua, bairro e cidade. Pode me dizer esses dados ou tocar em Usar minha localização?',
-        action: 'use_location'
-      };
-    } else {
+    const missingAddrLabels: string[] = [];
+    if (!streetOk) missingAddrLabels.push('rua / logradouro');
+    if (!neighborhoodOk) missingAddrLabels.push('bairro');
+    if (!cityOk) missingAddrLabels.push('cidade');
+    if (!stateOk) missingAddrLabels.push('estado (UF)');
+    if (!numberOk) missingAddrLabels.push('número');
+
+    const alreadyHaveLabels: string[] = [];
+    if (cepDigits.length === 8) alreadyHaveLabels.push(`CEP ${formatCEP(cepDigits)}`);
+    if (streetOk) alreadyHaveLabels.push('rua');
+    if (neighborhoodOk) alreadyHaveLabels.push('bairro');
+    if (cityOk && stateOk) {
+      alreadyHaveLabels.push(`${snapshot.city.trim()}/${snapshot.state.trim().toUpperCase()}`);
+    } else if (cityOk) {
+      alreadyHaveLabels.push(`cidade ${snapshot.city.trim()}`);
+    } else if (stateOk) {
+      alreadyHaveLabels.push(`estado ${snapshot.state.trim().toUpperCase()}`);
+    }
+    if (numberOk) alreadyHaveLabels.push(`número ${snapshot.number.trim()}`);
+
+    const hasAnyAddrInfo = alreadyHaveLabels.length > 0;
+    const missingText = formatListPtBr(missingAddrLabels);
+
+    if (!hasAnyAddrInfo) {
       nextPending = {
         key: 'cep',
         label: 'CEP e endereço',
         stage: 'address',
         prompt:
-          'Qual é o seu CEP? Se não souber, toque em Usar minha localização ou me diga sua rua, bairro e cidade.',
+          'Qual é o seu CEP? Se não souber, toque em Usar minha localização ou escreva sua rua, número, bairro e cidade.',
         action: 'use_location'
+      };
+    } else if (!streetOk) {
+      nextPending = {
+        key: 'street',
+        label: 'Rua / Logradouro',
+        stage: 'address',
+        prompt: `Para completar seu endereço, informe: ${missingText}.`,
+        action: cepDigits.length !== 8 && !cityOk ? 'use_location' : undefined
+      };
+    } else if (!neighborhoodOk) {
+      const prompt =
+        missingAddrLabels.length === 1
+          ? 'Qual é o bairro do seu endereço?'
+          : `Para completar seu endereço, informe: ${missingText}.`;
+      nextPending = {
+        key: 'neighborhood',
+        label: 'Bairro',
+        stage: 'address',
+        prompt
+      };
+    } else if (!cityOk) {
+      const prompt =
+        missingAddrLabels.length === 1
+          ? 'Qual é a sua cidade?'
+          : `Para completar seu endereço, informe: ${missingText}.`;
+      nextPending = {
+        key: 'city',
+        label: 'Cidade',
+        stage: 'address',
+        prompt
+      };
+    } else {
+      nextPending = {
+        key: 'state',
+        label: 'Estado (UF)',
+        stage: 'address',
+        prompt: 'Qual é o estado (UF com 2 letras, ex.: SP, PA, MG)?'
       };
     }
   } else if (!numberOk) {
@@ -519,7 +694,8 @@ export function buildAssistantFormContext(
     completedStepsCount: inspected.completedStepsCount,
     totalStepsCount: inspected.totalStepsCount,
     isReadyToSubmit: inspected.isReadyToSubmit,
-    firstName: inspected.firstName || undefined
+    firstName: inspected.firstName || undefined,
+    currentCity: snapshot.city.trim() || undefined
   };
 }
 
@@ -803,7 +979,7 @@ export function getGuidedFallbackResponse(
   }
 
   return {
-    text: next?.prompt || 'Pode me informar o próximo dado por texto ou áudio que eu preencho para você.',
+    text: next?.prompt || 'Pode me informar o próximo dado aqui no chat que eu preencho para você.',
     action: next?.action
   };
 }
@@ -949,20 +1125,187 @@ export function extractFieldsLocally(
     }
   }
 
-  // Address number when on number step
-  if (nextKey === 'number' && !out.cep) {
+  // Direct / partial Brazilian address parsing (works on any step, and extra-helpful on address step)
+  const isAddressStage = inspected.activeStage === 'address';
+  const streetPrefixRegex =
+    /^(?:(?:meu\s+endere[cç]o\s+[eé]|endere[cç]o|moro\s+na|moro\s+no|fica\s+na|fica\s+no)\s*[:,-]?\s*)?((?:rua|r\.|avenida|av\.?|travessa|tv\.?|alameda|al\.?|estrada|est\.?|rodovia|rod\.?|pra[çc]a|p[çc]a\.?|viela|loteamento|quadra|qd\.?|setor)\s+.+)$/i;
+
+  // Explicit "Bairro X"
+  const explicitBairroMatch = text.match(/(?:^|[,;\n])\s*(?:meu\s+)?bairro\s*[:=-]?\s*([^,;\n]+)/i);
+  if (explicitBairroMatch && !text.includes('?')) {
+    const rawBairro = explicitBairroMatch[1]
+      .replace(/\s+(?:em|cidade|cep|n[º°]?|n[úu]mero)\b.*$/i, '')
+      .trim();
+    if (rawBairro.length >= 2 && rawBairro.length <= 80) {
+      out.neighborhood = rawBairro;
+    }
+  }
+
+  // Explicit "Complemento X"
+  const explicitCompMatch = text.match(/(?:^|[,;\n])\s*complemento\s*[:=-]?\s*([^,;\n]+)/i);
+  if (explicitCompMatch && !text.includes('?')) {
+    const comp = explicitCompMatch[1].trim();
+    if (comp && comp.length <= 60) out.complement = comp;
+  }
+
+  // Explicit "Cidade X"
+  const explicitCityMatch = text.match(/(?:^|[,;\n])\s*cidade\s*[:=-]?\s*([^,;/\n-]+)/i);
+  if (explicitCityMatch && !text.includes('?')) {
+    const c = explicitCityMatch[1].trim();
+    if (c.length >= 2 && c.length <= 80) out.city = c;
+  }
+
+  // Explicit trailing "Cidade - UF" or "Cidade/UF"
+  const cityUfMatch = text.match(
+    /(?:^|[,;\n])\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s']{1,50}?)\s*[-/]\s*([A-Za-z]{2})\s*$/
+  );
+  if (cityUfMatch && !text.includes('?')) {
+    const maybeUf = normalizeBrStateToUf(cityUfMatch[2]);
+    if (maybeUf && !/^s\/n$/i.test(cityUfMatch[0].trim())) {
+      const maybeCity = cityUfMatch[1]
+        .replace(/^(?:cidade|bairro|rua|av\.?|avenida)\s*[:=-]?\s*/i, '')
+        .trim();
+      if (maybeCity.length >= 2 && !/^(?:rua|av|avenida|bairro)\b/i.test(cityUfMatch[1].trim())) {
+        out.city = out.city || maybeCity;
+        out.state = out.state || maybeUf;
+      }
+    }
+  }
+
+  // Street line with optional comma-separated parts: "Rua das Flores, 45, Centro, Cidade - SP"
+  if (!text.includes('?')) {
+    const textWithoutCep = text.replace(/\bcep\s*[:=-]?\s*\d{5}[-\s]?\d{3}\b/gi, '').replace(/\b\d{5}[-\s]?\d{3}\b/g, '').trim();
+    const streetLineMatch = textWithoutCep.match(streetPrefixRegex);
+    if (streetLineMatch) {
+      const parts = streetLineMatch[1]
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+      if (parts[0]) {
+        // Check if number is glued to street name (e.g., "Rua das Flores 45" or "Rua das Flores nº 45")
+        const inlineNum = parts[0].match(/^(.*?)\s+(?:n[º°]?|n[úu]mero)\s*(\d+[A-Za-z]?|s\/n)$/i);
+        if (inlineNum && inlineNum[1].trim().length >= 4) {
+          out.street = inlineNum[1].trim();
+          out.number = /^s\/n$/i.test(inlineNum[2]) ? 'S/N' : inlineNum[2];
+        } else {
+          out.street = parts[0].replace(/\s*[-–]\s*$/, '').trim();
+        }
+      }
+
+      for (const part of parts.slice(1)) {
+        const pNorm = normalizeAddressCompare(part);
+        if (!pNorm) continue;
+        // Skip already parsed Cidade - UF tail
+        const tailUf = part.match(/^([A-Za-zÀ-ÿ\s']{2,50}?)\s*[-/]\s*([A-Za-z]{2})$/);
+        if (tailUf && normalizeBrStateToUf(tailUf[2])) {
+          out.city = out.city || tailUf[1].trim();
+          out.state = out.state || normalizeBrStateToUf(tailUf[2]);
+          continue;
+        }
+        if (/^(?:s\/?n|sem\s+n[úu]mero)$/i.test(pNorm)) {
+          out.number = out.number || 'S/N';
+          continue;
+        }
+        const numOnly = part.match(/^(?:n[º°]?|n[úu]mero|n\.)?\s*(\d+[A-Za-z]?)$/i);
+        if (numOnly && !out.number) {
+          out.number = numOnly[1];
+          continue;
+        }
+        const bairroPart = part.match(/^(?:bairro|b\.)\s*[:=-]?\s*(.+)$/i);
+        if (bairroPart) {
+          out.neighborhood = out.neighborhood || bairroPart[1].trim();
+          continue;
+        }
+        if (/^(?:casa|apto\.?|apartamento|bloco|bl\.?|lote|lt\.?|quadra|qd\.?|fundos|sala|andar)\b/i.test(part)) {
+          out.complement = out.complement || part;
+          continue;
+        }
+        if (!out.neighborhood) {
+          out.neighborhood = part;
+        } else if (!out.city) {
+          out.city = part;
+        }
+      }
+    }
+  }
+
+  // Address number when on number step OR explicit "número X" / "S/N" in address stage
+  if (!out.number && !text.includes('?') && (nextKey === 'number' || (isAddressStage && !out.cep))) {
     if (norm.includes('sem numero') || norm === 's/n' || norm === 'sn') {
       out.number = 'S/N';
-    } else {
+    } else if (nextKey === 'number' && !out.cep) {
       const numMatch = text.match(/\b(\d+[A-Za-z]?)\b/);
       if (numMatch) {
         out.number = numMatch[1];
-        const remainder = text.replace(numMatch[0], '').replace(/^(numero|n[º°]?|casa|apto|complemento)\s*/i, '').trim();
+        const remainder = text
+          .replace(numMatch[0], '')
+          .replace(/^(numero|n[º°]?|casa|apto|complemento)\s*/i, '')
+          .trim();
         if (remainder && remainder.length <= 40 && !remainder.includes('?')) {
           out.complement = remainder;
         }
       }
+    } else {
+      const explicitNum = text.match(/(?:n[úu]mero|n[º°])\s*[:=-]?\s*(\d+[A-Za-z]?)/i);
+      if (explicitNum) out.number = explicitNum[1];
     }
+  }
+
+  // Contextual single-field capture while on address stage (prevents getting stuck on short replies)
+  if (isAddressStage && !text.includes('?') && !out.cep) {
+    const looksLikeQuestionOrHelp =
+      norm.includes('nao sei') ||
+      norm.includes('ajuda') ||
+      norm.includes('localizacao') ||
+      norm.includes('como ') ||
+      norm.includes('onde ');
+
+    if (!looksLikeQuestionOrHelp) {
+      if (nextKey === 'neighborhood' && !out.neighborhood && !out.street) {
+        const cleaned = text
+          .replace(/^(?:meu\s+bairro\s+[eé]|bairro|moro\s+no\s+bairro|moro\s+no|moro\s+na|no\s+bairro|no|na)\s*[:=-]?\s*/i, '')
+          .trim();
+        if (cleaned.length >= 2 && cleaned.length <= 80 && !/^\d+$/.test(cleaned)) {
+          out.neighborhood = cleaned;
+        }
+      } else if (nextKey === 'street' && !out.street && !out.neighborhood && !out.city) {
+        const cleaned = text
+          .replace(/^(?:minha\s+rua\s+[eé]|meu\s+endere[cç]o\s+[eé]|moro\s+na|moro\s+no)\s*[:=-]?\s*/i, '')
+          .trim();
+        if (cleaned.length >= 3 && cleaned.length <= 120 && !/^\d+$/.test(cleaned)) {
+          out.street = cleaned;
+        }
+      } else if (nextKey === 'city' && !out.city) {
+        const cleaned = text
+          .replace(/^(?:minha\s+cidade\s+[eé]|cidade|moro\s+em)\s*[:=-]?\s*/i, '')
+          .trim();
+        if (cleaned.length >= 2 && cleaned.length <= 80 && !/^\d+$/.test(cleaned)) {
+          out.city = cleaned;
+        }
+      } else if (nextKey === 'state' && !out.state) {
+        const uf = normalizeBrStateToUf(text);
+        if (uf) out.state = uf;
+      }
+    }
+  }
+
+  // Final safety guard: never map city/state into neighborhood or street
+  if (out.neighborhood || out.street || out.city || out.state) {
+    const sanitizedAddr = sanitizeAddressFieldValues({
+      cep: out.cep,
+      street: out.street,
+      number: out.number,
+      complement: out.complement,
+      neighborhood: out.neighborhood,
+      city: out.city,
+      state: out.state
+    });
+    if (out.cep && !sanitizedAddr.cep) delete out.cep;
+    if (out.street && !sanitizedAddr.street) delete out.street;
+    if (out.neighborhood && !sanitizedAddr.neighborhood) delete out.neighborhood;
+    if (out.city && !sanitizedAddr.city) delete out.city;
+    if (out.state && !sanitizedAddr.state) delete out.state;
   }
 
   // Contextual single-field capture

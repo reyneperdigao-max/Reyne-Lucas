@@ -28,10 +28,12 @@ import {
   FormSnapshot,
   formatFilledFieldsSummary,
   formatFinalReviewSummary,
+  formatListPtBr,
   formatWelcomeMessage,
   getGuidedFallbackResponse,
   inferContextualAction,
   inspectRegistrationProgress,
+  sanitizeAddressFieldValues,
   STAGE_CONFIG
 } from '../utils/registrationAssistantHelpers';
 
@@ -173,23 +175,31 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       if (nextStep) {
         const prefixLower = cleanPrefix.toLowerCase();
         const promptCore = nextStep.prompt.toLowerCase().slice(0, 24);
+        const hasQuestionMark = prefixLower.includes('?');
         const alreadyAsksNext =
           prefixLower.includes(promptCore) ||
-          (nextStep.key === 'fullName' && prefixLower.includes('nome completo')) ||
-          (nextStep.key === 'cpf' && prefixLower.includes('cpf')) ||
-          (nextStep.key === 'phone' &&
-            (prefixLower.includes('telefone') || prefixLower.includes('whatsapp'))) ||
-          (nextStep.key === 'email' && prefixLower.includes('e-mail')) ||
-          (nextStep.key === 'cep' && prefixLower.includes('cep')) ||
-          (nextStep.key === 'number' && prefixLower.includes('número')) ||
-          (nextStep.key === 'profession' && prefixLower.includes('profissão')) ||
-          (nextStep.key === 'monthlyIncome' && prefixLower.includes('renda')) ||
-          (nextStep.key === 'requestedAmount' && prefixLower.includes('valor')) ||
-          (nextStep.key === 'pixKey' && prefixLower.includes('pix')) ||
-          (nextStep.key === 'confirmSameHolder' && prefixLower.includes('titular')) ||
-          (nextStep.key === 'document' && prefixLower.includes('documento')) ||
-          (nextStep.key === 'liveness' && prefixLower.includes('facial')) ||
-          (nextStep.key === 'confirmTerms' && prefixLower.includes('termo'));
+          (hasQuestionMark &&
+            ((nextStep.key === 'fullName' && prefixLower.includes('nome completo')) ||
+              (nextStep.key === 'cpf' && prefixLower.includes('cpf')) ||
+              (nextStep.key === 'phone' &&
+                (prefixLower.includes('telefone') || prefixLower.includes('whatsapp'))) ||
+              (nextStep.key === 'email' && prefixLower.includes('e-mail')) ||
+              (nextStep.key === 'cep' && prefixLower.includes('cep')) ||
+              (nextStep.key === 'street' &&
+                (prefixLower.includes('rua') || prefixLower.includes('logradouro'))) ||
+              (nextStep.key === 'neighborhood' && prefixLower.includes('bairro')) ||
+              (nextStep.key === 'city' && prefixLower.includes('cidade')) ||
+              (nextStep.key === 'state' &&
+                (prefixLower.includes('estado') || prefixLower.includes('uf'))) ||
+              (nextStep.key === 'number' && prefixLower.includes('número')) ||
+              (nextStep.key === 'profession' && prefixLower.includes('profissão')) ||
+              (nextStep.key === 'monthlyIncome' && prefixLower.includes('renda')) ||
+              (nextStep.key === 'requestedAmount' && prefixLower.includes('valor')) ||
+              (nextStep.key === 'pixKey' && prefixLower.includes('pix')) ||
+              (nextStep.key === 'confirmSameHolder' && prefixLower.includes('titular')) ||
+              (nextStep.key === 'document' && prefixLower.includes('documento')) ||
+              (nextStep.key === 'liveness' && prefixLower.includes('facial')) ||
+              (nextStep.key === 'confirmTerms' && prefixLower.includes('termo'))));
 
         if (!alreadyAsksNext) {
           combinedText = cleanPrefix ? `${cleanPrefix}\n\n${nextStep.prompt}` : nextStep.prompt;
@@ -297,19 +307,26 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       }
 
       const applied = await onAutofillFields(extracted);
-      const replyBase = (
-        serverReply ||
-        (applied.cepFound
-          ? 'Encontrei seu endereço pelo CEP e já preenchi no formulário!'
-          : applied.filledSummary.length > 0
-          ? 'Pronto! Já preenchi no formulário para você conferir.'
-          : extracted.skipEmail
-          ? 'Sem problema! Vamos seguir sem e-mail.'
-          : 'Anotado!')
-      ).trim();
+      const filledLabelsList = applied.filledSummary.map((item) => item.label);
+      const filledSummaryText =
+        filledLabelsList.length > 0 ? formatListPtBr(filledLabelsList) : '';
+
+      let replyBase = (serverReply || '').trim();
+      if (applied.targetStage === 'address' && filledLabelsList.length > 0 && !replyBase) {
+        replyBase = applied.cepFound
+          ? `Localizei o CEP e preenchi: ${filledSummaryText}.`
+          : `Preenchi: ${filledSummaryText}.`;
+      } else if (!replyBase) {
+        replyBase =
+          applied.filledSummary.length > 0
+            ? `Pronto! Preenchi: ${filledSummaryText}.`
+            : extracted.skipEmail
+            ? 'Sem problema! Vamos seguir sem e-mail.'
+            : 'Anotado!';
+      }
 
       const cepNote = applied.cepLookupFailed
-        ? ' (Não localizei esse CEP automaticamente — se puder, escreva sua rua, bairro e cidade.)'
+        ? ' (Não localizei esse CEP automaticamente — informe sua rua, bairro e cidade.)'
         : '';
 
       pushNextStepOrReview(
@@ -394,31 +411,45 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         return;
       }
 
+      const sanitizedGeo = sanitizeAddressFieldValues({
+        cep: data.cep,
+        street: data.street,
+        neighborhood: data.neighborhood,
+        city: data.city,
+        state: data.state
+      });
+
       const foundFields: ExtractedRegistrationFields = {};
-      if (data.cep) foundFields.cep = data.cep;
-      if (data.street) foundFields.street = data.street;
-      if (data.neighborhood) foundFields.neighborhood = data.neighborhood;
-      if (data.city) foundFields.city = data.city;
-      if (data.state) foundFields.state = data.state;
+      if (sanitizedGeo.cep) foundFields.cep = sanitizedGeo.cep;
+      if (sanitizedGeo.street) foundFields.street = sanitizedGeo.street;
+      if (sanitizedGeo.neighborhood) foundFields.neighborhood = sanitizedGeo.neighborhood;
+      if (sanitizedGeo.city) foundFields.city = sanitizedGeo.city;
+      if (sanitizedGeo.state) foundFields.state = sanitizedGeo.state;
 
       const summary = formatFilledFieldsSummary(foundFields);
       if (summary.length === 0) {
         addAssistantMessage({
           id: `loc-empty-${Date.now()}`,
-          text: 'Não encontrei um endereço completo neste ponto. Escreva sua rua, bairro e cidade que eu preencho para você!'
+          text: 'Não encontrei dados de endereço neste ponto. Escreva sua rua, número, bairro e cidade que eu preencho para você!'
         });
         return;
       }
 
       const applied = await onAutofillFields(foundFields);
+      const filledLabels = applied.filledSummary.map((item) => item.label);
+      const locationPrefix =
+        filledLabels.length > 0
+          ? `Encontrei sua localização e preenchi: ${formatListPtBr(filledLabels)}.`
+          : 'Não encontrei dados novos para preencher com a localização.';
+
       pushNextStepOrReview(
         applied.updatedSnapshot,
         skippedEmail,
-        'Encontrei seu endereço pela localização e já preenchi no formulário!',
+        locationPrefix,
         {
-          filledItems: applied.filledSummary,
+          filledItems: applied.filledSummary.length > 0 ? applied.filledSummary : undefined,
           targetStage: 'address',
-          isSuccessNotice: true
+          isSuccessNotice: filledLabels.length > 0
         }
       );
     } catch (err: unknown) {
@@ -508,6 +539,16 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       }
 
       const liveInspected = inspectRegistrationProgress(formSnapshot, skippedEmail);
+
+      // If client typed a direct/partial address in the address stage and API returned no fields, parse locally
+      if (liveInspected.activeStage === 'address') {
+        const localAddrFields = extractFieldsLocally(question, liveInspected);
+        if (localAddrFields && Object.keys(localAddrFields).length > 0) {
+          await applyExtractedAndAdvance(localAddrFields);
+          return;
+        }
+      }
+
       const inferredAction =
         data.suggestedAction ||
         inferContextualAction(question, liveInspected.activeStage) ||
