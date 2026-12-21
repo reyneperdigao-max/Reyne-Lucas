@@ -854,3 +854,159 @@ export function formatFilledFieldsSummary(
   if (fields.notes) items.push({ label: 'Observações', value: fields.notes });
   return items;
 }
+
+function parseLooseBRLNumber(text: string): number | undefined {
+  const cleaned = text
+    .replace(/r\$\s*/gi, '')
+    .replace(/\s+/g, '')
+    .trim();
+  if (!cleaned) return undefined;
+
+  let normalized = cleaned;
+  if (normalized.includes(',') && normalized.includes('.')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (normalized.includes(',')) {
+    normalized = normalized.replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, '');
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000) return undefined;
+  return Math.round(parsed * 100) / 100;
+}
+
+/**
+ * Deterministic local text extractor used as seamless safety net when the API
+ * cannot be reached — guarantees the client never gets stuck while typing data.
+ */
+export function extractFieldsLocally(
+  rawText: string,
+  inspected: InspectedProgress
+): ExtractedRegistrationFields | undefined {
+  const text = rawText.trim();
+  if (!text) return undefined;
+  const norm = normalizeText(text);
+  const out: ExtractedRegistrationFields = {};
+  const nextKey = inspected.nextPending?.key || '';
+
+  // Skip email intent
+  if (
+    norm.includes('nao tenho email') ||
+    norm.includes('nao tenho e-mail') ||
+    norm.includes('sem email') ||
+    norm.includes('sem e-mail') ||
+    norm.includes('pular email') ||
+    norm.includes('pular e-mail') ||
+    (nextKey === 'email' && (norm === 'nao tenho' || norm === 'nao' || norm === 'pular'))
+  ) {
+    out.skipEmail = true;
+  }
+
+  // Confirm same holder intent
+  if (
+    nextKey === 'confirmSameHolder' &&
+    (norm.startsWith('sim') || norm.includes('meu nome') || norm.includes('e minha') || norm.includes('confirmo'))
+  ) {
+    out.confirmSameHolder = true;
+  }
+
+  // Accept terms intent
+  if (
+    nextKey === 'confirmTerms' &&
+    (norm.startsWith('sim') || norm.includes('aceito') || norm.includes('concordo') || norm.includes('de acordo'))
+  ) {
+    out.confirmTerms = true;
+  }
+
+  // Email
+  const emailMatch = text.match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+/);
+  if (emailMatch) {
+    out.email = emailMatch[0].toLowerCase().trim();
+  }
+
+  // CEP (8 digits formatted or plain)
+  const cepMatch = text.match(/\b(\d{5})[-\s]?(\d{3})\b/);
+  if (cepMatch) {
+    out.cep = `${cepMatch[1]}${cepMatch[2]}`;
+  }
+
+  // CPF (11 digits formatted or plain)
+  const cpfFormatted = text.match(/\b(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})\b/);
+  if (cpfFormatted) {
+    const digits = `${cpfFormatted[1]}${cpfFormatted[2]}${cpfFormatted[3]}${cpfFormatted[4]}`;
+    if (isValidCPF(digits)) {
+      out.cpf = digits;
+    }
+  }
+
+  // Phone / WhatsApp (10-11 digits, excluding matched CPF digits)
+  const phoneMatch = text.match(/(?:\+?55\s?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}\b/);
+  if (phoneMatch) {
+    const digits = phoneMatch[0].replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+    if (digits.length >= 10 && digits.length <= 11 && digits !== out.cpf) {
+      out.phone = digits;
+    }
+  }
+
+  // Address number when on number step
+  if (nextKey === 'number' && !out.cep) {
+    if (norm.includes('sem numero') || norm === 's/n' || norm === 'sn') {
+      out.number = 'S/N';
+    } else {
+      const numMatch = text.match(/\b(\d+[A-Za-z]?)\b/);
+      if (numMatch) {
+        out.number = numMatch[1];
+        const remainder = text.replace(numMatch[0], '').replace(/^(numero|n[º°]?|casa|apto|complemento)\s*/i, '').trim();
+        if (remainder && remainder.length <= 40 && !remainder.includes('?')) {
+          out.complement = remainder;
+        }
+      }
+    }
+  }
+
+  // Contextual single-field capture
+  if (nextKey === 'fullName' && !text.includes('?') && !/\d/.test(text)) {
+    const cleanedName = text.replace(/^(meu nome [eé]|me chamo|sou o|sou a|nome:?)\s+/i, '').trim();
+    if (isValidFullName(cleanedName)) {
+      out.fullName = cleanedName;
+    }
+  }
+
+  if (nextKey === 'profession' && !text.includes('?')) {
+    const cleanedProf = text.replace(/^(sou|trabalho como|trabalho de|minha profiss[aã]o [eé]|profiss[aã]o:?)\s+/i, '').trim();
+    if (cleanedProf.length >= 3 && cleanedProf.length <= 60) {
+      out.profession = cleanedProf;
+    }
+  }
+
+  if ((nextKey === 'monthlyIncome' || nextKey === 'requestedAmount') && !text.includes('?')) {
+    const numToken = text.match(/(?:r\$\s*)?[\d.,]+/i);
+    if (numToken) {
+      const value = parseLooseBRLNumber(numToken[0]);
+      if (value !== undefined) {
+        if (nextKey === 'monthlyIncome') out.monthlyIncome = value;
+        else out.requestedAmount = value;
+      }
+    }
+  }
+
+  if (nextKey === 'pixKey' && !text.includes('?') && text.length >= 3) {
+    if (out.email) {
+      out.pixKeyType = 'E-mail';
+      out.pixKey = out.email;
+    } else if (out.cpf) {
+      out.pixKeyType = 'CPF';
+      out.pixKey = formatCPF(out.cpf);
+    } else if (out.phone) {
+      out.pixKeyType = 'Celular';
+      out.pixKey = formatBrPhone(out.phone);
+    } else if (!norm.includes('pix')) {
+      out.pixKeyType = 'Aleatória';
+      out.pixKey = text.slice(0, 120);
+    }
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
