@@ -105,19 +105,20 @@ const ai = new GoogleGenAI({
 
 function buildSystemInstruction(stage: AssistantStage, completedCount: number): string {
   return [
-    'Você é o Assistente Guiado oficial do cadastro online do Nexus Private. Aja como um atendente humano paciente, próximo e objetivo, fazendo o cadastro junto com um cliente leigo passo a passo.',
-    'Funções: (1) tirar dúvidas simples e conduzir o cliente etapa por etapa; (2) extrair todos os dados pessoais/endereço/profissão/renda/PIX ditos ou digitados pelo cliente para preencher o formulário automaticamente; (3) acionar ações reais na tela usando "suggestedAction".',
+    'Você é o Assistente Guiado oficial do cadastro online do Nexus Private. Aja como um atendente humano paciente, acolhedor e objetivo, fazendo o cadastro junto com um cliente leigo passo a passo.',
+    'Funções: (1) tirar dúvidas simples e conduzir etapa por etapa; (2) quando receber um áudio, transcrever fielmente em "transcript" e entender o que o cliente disse/pediu; (3) extrair todos os dados pessoais/endereço/profissão/renda/PIX ditos ou digitados pelo cliente para preencher o formulário automaticamente; (4) acionar ações reais na tela usando "suggestedAction".',
     `Etapa atual do cliente na tela: ${STAGE_LABELS[stage]}.`,
     `Progresso aproximado: ${completedCount} de 9 etapas concluídas.`,
     '',
     'Formato obrigatório da resposta JSON:',
-    '- "reply": texto curto em português do Brasil simples, acolhedor e objetivo (2 a 4 frases curtas).',
+    '- "reply": texto curto em português do Brasil simples, acolhedor e natural (2 a 3 frases curtas, ótimo para ser lido em voz alta).',
+    '- "transcript": quando a entrada incluir áudio, escreva exatamente o que o cliente falou em português. Se for apenas texto, omita.',
     '- "suggestedAction": escolha UMA ação real quando fizer sentido:',
     '  * "use_location" — sempre que o cliente disser que não sabe o CEP ou endereço completo, ou pedir ajuda para localizar o endereço.',
     '  * "start_liveness" — sempre que o cliente tiver dificuldade na verificação facial/prova de vida, perguntar sobre ela ou estiver pronto para fazer a facial.',
     '  * "upload_document" — sempre que o cliente perguntar como enviar RG/CNH, tiver dificuldade com a foto do documento ou quiser enviar agora.',
     '  * "none" — para dúvidas gerais ou quando apenas extraiu campos de texto.',
-    '- "fields": extraia TODOS os campos que o cliente informou claramente nesta mensagem, MESMO que pertençam a outra etapa do formulário (ex.: se disser rua, número, bairro, cidade, CEP, profissão, renda mensal ou PIX enquanto está em Dados Pessoais, extraia todos!). Não invente nem adivinhe valores não mencionados. Se a mensagem for apenas uma dúvida, omita "fields" ou deixe vazio.',
+    '- "fields": extraia TODOS os campos que o cliente informou claramente nesta mensagem ou áudio, MESMO que pertençam a outra etapa do formulário (ex.: se disser rua, número, bairro, cidade, estado, CEP, profissão, renda mensal ou PIX enquanto está em Dados Pessoais, extraia todos!). Não invente nem adivinhe valores não mencionados. Se for apenas uma dúvida, omita "fields" ou deixe vazio.',
     '- Quando preencher algum campo em "fields", no texto de "reply" confirme brevemente quais campos foram preenchidos e peça para o cliente conferir se está tudo certo antes de avançar.',
     '- Para "monthlyIncome" e "requestedAmount", retorne número em reais (ex.: "2.500" ou "dois mil e quinhentos" -> 2500).',
     '- Para "state", retorne a sigla UF com 2 letras maiúsculas (ex.: "SP", "RJ", "MG").',
@@ -154,6 +155,7 @@ const RESPONSE_SCHEMA = {
   type: 'object',
   properties: {
     reply: { type: 'string' },
+    transcript: { type: 'string' },
     suggestedAction: {
       type: 'string',
       enum: ['none', 'use_location', 'start_liveness', 'upload_document']
@@ -509,170 +511,308 @@ async function startServer() {
     }
   });
 
-  app.post('/api/registration-assistant', async (req, res) => {
+  app.post('/api/lookup-cep-by-address', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
-      res.status(429).json({
-        code: 'RATE_LIMITED',
-        error: 'Muitas perguntas em pouco tempo. Aguarde alguns segundos e tente novamente.'
-      });
-      return;
-    }
-
-    if (!process.env.GEMINI_API_KEY) {
-      console.error('[registration-assistant] GEMINI_API_KEY ausente no ambiente do servidor.');
-      res.status(503).json({
-        code: 'MISSING_API_KEY',
-        error: 'Chave de IA não configurada no servidor.'
-      });
+      res.status(429).json({ error: 'Muitas consultas em pouco tempo.' });
       return;
     }
 
     const body = req.body;
     if (!body || typeof body !== 'object') {
-      res.status(400).json({ error: 'Requisição inválida.' });
+      res.status(400).json({ error: 'Dados de endereço inválidos.' });
       return;
     }
 
-    const rawQuestion = typeof body.question === 'string' ? body.question.trim() : '';
-    if (!rawQuestion || rawQuestion.length > 600) {
+    const state = normalizeBrStateToUf(
+      typeof body.state === 'string' ? body.state : ''
+    );
+    const city = sanitizeString(body.city, 80);
+    const street = sanitizeString(body.street, 100);
+
+    if (!state || !city || city.length < 2 || !street || street.length < 3) {
       res.status(400).json({
-        error: 'Digite uma dúvida ou informação curta (até 600 caracteres).'
+        error: 'Informe estado (UF), cidade e rua para consultar o CEP.'
       });
       return;
     }
 
-    const rawStage = typeof body.stage === 'string' ? (body.stage as AssistantStage) : 'general';
-    const stage: AssistantStage = ALLOWED_STAGES.has(rawStage) ? rawStage : 'general';
+    try {
+      const url = `https://viacep.com.br/ws/${encodeURIComponent(state)}/${encodeURIComponent(city)}/${encodeURIComponent(street)}/json/`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7000);
+      const upstream = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
 
-    const rawCompleted = Number(body.completedCount);
-    const completedCount = Number.isFinite(rawCompleted)
-      ? Math.max(0, Math.min(9, Math.round(rawCompleted)))
-      : 0;
+      if (!upstream.ok) {
+        res.status(502).json({ error: 'Consulta de CEP indisponível agora.' });
+        return;
+      }
 
-    const history = sanitizeHistory(body.history);
+      const list = (await upstream.json()) as Array<{
+        cep?: string;
+        logradouro?: string;
+        bairro?: string;
+        localidade?: string;
+        uf?: string;
+      }>;
 
-    const conversationInput =
-      history.length > 0
-        ? [
-            ...history.map((turn) =>
-              turn.role === 'user'
-                ? {
-                    type: 'user_input' as const,
-                    content: [{ type: 'text' as const, text: turn.text }]
-                  }
-                : {
-                    type: 'model_output' as const,
-                    content: [{ type: 'text' as const, text: turn.text }]
-                  }
-            ),
-            {
-              type: 'user_input' as const,
-              content: [{ type: 'text' as const, text: rawQuestion }]
-            }
-          ]
-        : rawQuestion;
+      if (!Array.isArray(list) || list.length === 0) {
+        res.status(404).json({ error: 'CEP não localizado para este endereço.' });
+        return;
+      }
 
-    let lastError = { status: 503, code: 'unavailable', message: 'No model succeeded' };
+      const best = list[0];
+      const cepDigits = (best.cep || '').replace(/\D/g, '').slice(0, 8);
+      if (cepDigits.length !== 8) {
+        res.status(404).json({ error: 'CEP não localizado.' });
+        return;
+      }
 
-    for (const model of MODELS_PRIORITY) {
-      try {
-        const interaction = await runWithTimeout(
-          ai.interactions.create({
-            model,
-            input: conversationInput,
-            system_instruction: buildSystemInstruction(stage, completedCount),
-            response_format: {
-              type: 'text',
-              mime_type: 'application/json',
-              schema: RESPONSE_SCHEMA
-            },
-            store: false
-          }),
-          24_000
-        );
+      res.json({
+        cep: cepDigits,
+        street: (best.logradouro || '').trim().slice(0, 140),
+        neighborhood: (best.bairro || '').trim().slice(0, 100),
+        city: (best.localidade || '').trim().slice(0, 100),
+        state: normalizeBrStateToUf(best.uf) || state
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message.slice(0, 160) : 'Unknown';
+      console.error(`[lookup-cep-by-address] Falha: ${msg}`);
+      res.status(502).json({ error: 'Não foi possível consultar o CEP agora.' });
+    }
+  });
 
-        const rawText = interaction.output_text?.trim();
-        if (!rawText) {
-          console.error(`[registration-assistant] Modelo ${model} retornou resposta vazia.`);
-          lastError = { status: 502, code: 'empty_output', message: 'Empty model output' };
-          continue;
-        }
+  const ALLOWED_AUDIO_MIMES = new Set([
+    'audio/webm',
+    'audio/mp4',
+    'audio/m4a',
+    'audio/x-m4a',
+    'audio/ogg',
+    'audio/wav',
+    'audio/mpeg',
+    'audio/aac'
+  ]);
+  const MAX_AUDIO_BASE64_LENGTH = 3_000_000; // ~2.2 MB raw audio max
 
-        let parsed: { reply?: unknown; suggestedAction?: unknown; fields?: unknown } = {};
-        try {
-          parsed = JSON.parse(rawText) as {
-            reply?: unknown;
-            suggestedAction?: unknown;
-            fields?: unknown;
-          };
-        } catch {
-          res.json({ answer: rawText, model });
-          return;
-        }
-
-        const answer =
-          typeof parsed.reply === 'string' && parsed.reply.trim()
-            ? parsed.reply.trim()
-            : '';
-        const fields = sanitizeExtractedFields(parsed.fields);
-        const rawAction =
-          typeof parsed.suggestedAction === 'string'
-            ? (parsed.suggestedAction.trim() as SuggestedAction)
-            : 'none';
-        const suggestedAction: SuggestedAction | undefined =
-          rawAction !== 'none' && ALLOWED_ACTIONS.has(rawAction) ? rawAction : undefined;
-
-        if (!answer && !fields && !suggestedAction) {
-          lastError = { status: 502, code: 'invalid_json', message: 'Missing reply/fields' };
-          continue;
-        }
-
-        res.json({
-          answer:
-            answer ||
-            'Preenchi os dados informados nos campos correspondentes. Confira se está tudo certo antes de continuar.',
-          fields,
-          suggestedAction,
-          model
+  app.post(
+    '/api/registration-assistant',
+    express.json({ limit: '4mb' }),
+    async (req, res) => {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      if (isRateLimited(clientIp)) {
+        res.status(429).json({
+          code: 'RATE_LIMITED',
+          error: 'Muitas perguntas em pouco tempo. Aguarde alguns segundos e tente novamente.'
         });
         return;
-      } catch (err: unknown) {
-        lastError = extractErrorDetails(err);
-        console.error(
-          `[registration-assistant] Falha no modelo ${model}: status=${lastError.status} code=${lastError.code} msg=${lastError.message}`
-        );
-        if (lastError.status === 401 || lastError.status === 403) {
-          res.status(502).json({
-            code: 'INVALID_API_KEY',
-            error: 'Chave de IA inválida ou sem permissão no servidor.'
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        console.error('[registration-assistant] GEMINI_API_KEY ausente no ambiente do servidor.');
+        res.status(503).json({
+          code: 'MISSING_API_KEY',
+          error: 'Chave de IA não configurada no servidor.'
+        });
+        return;
+      }
+
+      const body = req.body;
+      if (!body || typeof body !== 'object') {
+        res.status(400).json({ error: 'Requisição inválida.' });
+        return;
+      }
+
+      const rawQuestion = typeof body.question === 'string' ? body.question.trim() : '';
+
+      let validatedAudio: { mime_type: string; data: string } | null = null;
+      if (body.audio && typeof body.audio === 'object') {
+        const audioObj = body.audio as Record<string, unknown>;
+        const rawMime =
+          typeof audioObj.mimeType === 'string'
+            ? audioObj.mimeType.split(';')[0].trim().toLowerCase()
+            : '';
+        const rawData = typeof audioObj.data === 'string' ? audioObj.data.trim() : '';
+        if (
+          !ALLOWED_AUDIO_MIMES.has(rawMime) ||
+          !rawData ||
+          rawData.length > MAX_AUDIO_BASE64_LENGTH ||
+          !/^[A-Za-z0-9+/=]+$/.test(rawData)
+        ) {
+          res.status(400).json({
+            error: 'Formato ou tamanho de áudio inválido. Grave um áudio curto de até 45 segundos.'
           });
           return;
         }
+        validatedAudio = { mime_type: rawMime, data: rawData };
       }
-    }
 
-    if (lastError.status === 429) {
-      res.status(429).json({
-        code: 'RATE_LIMIT_UPSTREAM',
-        error: 'O assistente atingiu o limite temporário de uso.'
+      if ((!rawQuestion || rawQuestion.length > 600) && !validatedAudio) {
+        res.status(400).json({
+          error: 'Digite uma dúvida curta ou envie um áudio.'
+        });
+        return;
+      }
+
+      const rawStage = typeof body.stage === 'string' ? (body.stage as AssistantStage) : 'general';
+      const stage: AssistantStage = ALLOWED_STAGES.has(rawStage) ? rawStage : 'general';
+
+      const rawCompleted = Number(body.completedCount);
+      const completedCount = Number.isFinite(rawCompleted)
+        ? Math.max(0, Math.min(9, Math.round(rawCompleted)))
+        : 0;
+
+      const history = sanitizeHistory(body.history);
+
+      const userTurnContent = validatedAudio
+        ? [
+            {
+              type: 'audio' as const,
+              mime_type: validatedAudio.mime_type,
+              data: validatedAudio.data
+            },
+            {
+              type: 'text' as const,
+              text:
+                rawQuestion ||
+                'Ouça o áudio do cliente, transcreva fielmente em "transcript", responda em "reply", extraia todos os dados mencionados em "fields" e escolha "suggestedAction" se necessário.'
+            }
+          ]
+        : [{ type: 'text' as const, text: rawQuestion }];
+
+      const conversationInput =
+        history.length > 0
+          ? [
+              ...history.map((turn) =>
+                turn.role === 'user'
+                  ? {
+                      type: 'user_input' as const,
+                      content: [{ type: 'text' as const, text: turn.text }]
+                    }
+                  : {
+                      type: 'model_output' as const,
+                      content: [{ type: 'text' as const, text: turn.text }]
+                    }
+              ),
+              {
+                type: 'user_input' as const,
+                content: userTurnContent
+              }
+            ]
+          : validatedAudio
+          ? userTurnContent
+          : rawQuestion;
+
+      let lastError = { status: 503, code: 'unavailable', message: 'No model succeeded' };
+
+      for (const model of MODELS_PRIORITY) {
+        try {
+          const interaction = await runWithTimeout(
+            ai.interactions.create({
+              model,
+              input: conversationInput,
+              system_instruction: buildSystemInstruction(stage, completedCount),
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: RESPONSE_SCHEMA
+              },
+              store: false
+            }),
+            28_000
+          );
+
+          const rawText = interaction.output_text?.trim();
+          if (!rawText) {
+            console.error(`[registration-assistant] Modelo ${model} retornou resposta vazia.`);
+            lastError = { status: 502, code: 'empty_output', message: 'Empty model output' };
+            continue;
+          }
+
+          let parsed: {
+            reply?: unknown;
+            transcript?: unknown;
+            suggestedAction?: unknown;
+            fields?: unknown;
+          } = {};
+          try {
+            parsed = JSON.parse(rawText) as typeof parsed;
+          } catch {
+            res.json({ answer: rawText, model });
+            return;
+          }
+
+          const answer =
+            typeof parsed.reply === 'string' && parsed.reply.trim()
+              ? parsed.reply.trim()
+              : '';
+          const transcript =
+            typeof parsed.transcript === 'string' && parsed.transcript.trim()
+              ? parsed.transcript.trim().slice(0, 600)
+              : undefined;
+          const fields = sanitizeExtractedFields(parsed.fields);
+          const rawAction =
+            typeof parsed.suggestedAction === 'string'
+              ? (parsed.suggestedAction.trim() as SuggestedAction)
+              : 'none';
+          const suggestedAction: SuggestedAction | undefined =
+            rawAction !== 'none' && ALLOWED_ACTIONS.has(rawAction) ? rawAction : undefined;
+
+          if (!answer && !fields && !suggestedAction && !transcript) {
+            lastError = { status: 502, code: 'invalid_json', message: 'Missing reply/fields' };
+            continue;
+          }
+
+          res.json({
+            answer:
+              answer ||
+              'Entendi! Preenchi os dados informados nos campos correspondentes. Confira se está tudo certo antes de continuar.',
+            transcript,
+            fields,
+            suggestedAction,
+            model
+          });
+          return;
+        } catch (err: unknown) {
+          lastError = extractErrorDetails(err);
+          console.error(
+            `[registration-assistant] Falha no modelo ${model}: status=${lastError.status} code=${lastError.code} msg=${lastError.message}`
+          );
+          if (lastError.status === 401 || lastError.status === 403) {
+            res.status(502).json({
+              code: 'INVALID_API_KEY',
+              error: 'Chave de IA inválida ou sem permissão no servidor.'
+            });
+            return;
+          }
+        }
+      }
+
+      if (lastError.status === 429) {
+        res.status(429).json({
+          code: 'RATE_LIMIT_UPSTREAM',
+          error: 'O assistente atingiu o limite temporário de uso.'
+        });
+        return;
+      }
+
+      if (lastError.status === 404) {
+        res.status(502).json({
+          code: 'MODEL_NOT_FOUND',
+          error: 'Modelo de IA indisponível no momento.'
+        });
+        return;
+      }
+
+      res.status(503).json({
+        code: 'UPSTREAM_UNAVAILABLE',
+        error: 'O serviço de IA está temporariamente ocupado.'
       });
-      return;
     }
-
-    if (lastError.status === 404) {
-      res.status(502).json({
-        code: 'MODEL_NOT_FOUND',
-        error: 'Modelo de IA indisponível no momento.'
-      });
-      return;
-    }
-
-    res.status(503).json({
-      code: 'UPSTREAM_UNAVAILABLE',
-      error: 'O serviço de IA está temporariamente ocupado.'
-    });
-  });
+  );
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

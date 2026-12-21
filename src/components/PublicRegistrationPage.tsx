@@ -891,6 +891,35 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               }));
             })
             .catch(() => {});
+        } else if (!fields.cep && fields.street && fields.city && fields.state) {
+          fetch('/api/lookup-cep-by-address', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              state: fields.state,
+              city: fields.city,
+              street: fields.street
+            })
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then(
+              (
+                found: {
+                  cep?: string;
+                  neighborhood?: string;
+                } | null
+              ) => {
+                if (!found?.cep) return;
+                setStructuredAddress((prev) => ({
+                  ...prev,
+                  cep: prev.cep.replace(/\D/g, '').length === 8 ? prev.cep : formatCEP(found.cep!),
+                  neighborhood: prev.neighborhood.trim()
+                    ? prev.neighborhood
+                    : found.neighborhood || prev.neighborhood
+                }));
+              }
+            )
+            .catch(() => {});
         }
       }
 
