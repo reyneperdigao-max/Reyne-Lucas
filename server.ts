@@ -74,25 +74,31 @@ const MODELS_PRIORITY = ['gemini-3.5-flash-lite', 'gemini-helium'] as const;
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 25;
-const requestLogByIp = new Map<string, number[]>();
+const TTS_RATE_LIMIT_MAX_REQUESTS = 35;
+const requestLogByBucket = new Map<string, number[]>();
 
-function isRateLimited(ip: string): boolean {
+function isRateLimited(
+  ip: string,
+  bucket: string = 'default',
+  maxRequests: number = RATE_LIMIT_MAX_REQUESTS
+): boolean {
   const now = Date.now();
-  const timestamps = (requestLogByIp.get(ip) || []).filter(
+  const key = `${bucket}:${ip}`;
+  const timestamps = (requestLogByBucket.get(key) || []).filter(
     (ts) => now - ts < RATE_LIMIT_WINDOW_MS
   );
-  if (timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
-    requestLogByIp.set(ip, timestamps);
+  if (timestamps.length >= maxRequests) {
+    requestLogByBucket.set(key, timestamps);
     return true;
   }
   timestamps.push(now);
-  requestLogByIp.set(ip, timestamps);
+  requestLogByBucket.set(key, timestamps);
 
-  if (requestLogByIp.size > 500) {
-    for (const [key, list] of requestLogByIp.entries()) {
+  if (requestLogByBucket.size > 800) {
+    for (const [entryKey, list] of requestLogByBucket.entries()) {
       const fresh = list.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-      if (fresh.length === 0) requestLogByIp.delete(key);
-      else requestLogByIp.set(key, fresh);
+      if (fresh.length === 0) requestLogByBucket.delete(entryKey);
+      else requestLogByBucket.set(entryKey, fresh);
     }
   }
   return false;
@@ -102,6 +108,88 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
 });
+
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+});
+
+const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
+const TTS_MAX_TEXT_CHARS = 550;
+
+function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/[*_`#>\[\]]+/g, ' ')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, TTS_MAX_TEXT_CHARS);
+}
+
+const AUDIO_MIME_NORMALIZATION: Record<string, string> = {
+  'audio/webm': 'audio/webm',
+  'audio/x-webm': 'audio/webm',
+  'video/webm': 'audio/webm',
+  'audio/mp4': 'audio/mp4',
+  'audio/x-mp4': 'audio/mp4',
+  'video/mp4': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/mp4a-latm': 'audio/mp4',
+  'audio/ogg': 'audio/ogg',
+  'audio/x-ogg': 'audio/ogg',
+  'audio/opus': 'audio/ogg',
+  'audio/wav': 'audio/wav',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/vnd.wave': 'audio/wav',
+  'audio/mpeg': 'audio/mpeg',
+  'audio/x-mpeg': 'audio/mpeg',
+  'audio/mp3': 'audio/mpeg',
+  'audio/aac': 'audio/aac',
+  'audio/x-aac': 'audio/aac'
+};
+
+function normalizeAudioMime(rawMime: unknown): string {
+  if (typeof rawMime !== 'string') return '';
+  const base = rawMime.split(';')[0].trim().toLowerCase();
+  return AUDIO_MIME_NORMALIZATION[base] || '';
+}
+
+async function transcribeAudioFallback(
+  audio: { mime_type: string; data: string }
+): Promise<string | null> {
+  try {
+    const interaction = await runWithTimeout(
+      audioAi.interactions.create({
+        model: TRANSCRIBE_MODEL,
+        input: [
+          {
+            type: 'audio',
+            mime_type: audio.mime_type,
+            data: audio.data
+          },
+          {
+            type: 'text',
+            text: 'Transcreva fielmente em português do Brasil exatamente o que a pessoa falou neste áudio. Retorne apenas a transcrição, sem comentários.'
+          }
+        ],
+        store: false
+      }),
+      20_000
+    );
+    const text = interaction.output_text?.trim();
+    return text ? text.slice(0, 600) : null;
+  } catch (err: unknown) {
+    const details = extractErrorDetails(err);
+    console.error(
+      `[registration-assistant] Fallback de transcrição (${TRANSCRIBE_MODEL}) falhou: status=${details.status} code=${details.code} msg=${details.message}`
+    );
+    return null;
+  }
+}
 
 function buildSystemInstruction(stage: AssistantStage, completedCount: number): string {
   return [
@@ -391,7 +479,13 @@ async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promis
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '64kb' }));
+  const smallJsonParser = express.json({ limit: '64kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/registration-assistant' || req.path === '/api/tts') {
+      return next();
+    }
+    return smallJsonParser(req, res, next);
+  });
 
   app.post('/api/reverse-geocode', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
@@ -586,24 +680,97 @@ async function startServer() {
     }
   });
 
-  const ALLOWED_AUDIO_MIMES = new Set([
-    'audio/webm',
-    'audio/mp4',
-    'audio/m4a',
-    'audio/x-m4a',
-    'audio/ogg',
-    'audio/wav',
-    'audio/mpeg',
-    'audio/aac'
-  ]);
-  const MAX_AUDIO_BASE64_LENGTH = 3_000_000; // ~2.2 MB raw audio max
+  const MAX_AUDIO_BASE64_LENGTH = 4_800_000; // ~3.5 MB raw audio max
+
+  app.post('/api/tts', express.json({ limit: '32kb' }), async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp, 'tts', TTS_RATE_LIMIT_MAX_REQUESTS)) {
+      res.status(429).json({
+        code: 'RATE_LIMITED',
+        error: 'Muitas solicitações de voz seguidas. Aguarde alguns segundos.'
+      });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      console.error('[tts] GEMINI_API_KEY ausente no ambiente do servidor.');
+      res.status(503).json({
+        code: 'MISSING_API_KEY',
+        error: 'Serviço de voz não configurado no servidor.'
+      });
+      return;
+    }
+
+    const body = req.body;
+    if (!body || typeof body !== 'object' || typeof body.text !== 'string') {
+      res.status(400).json({ code: 'INVALID_TEXT', error: 'Texto inválido para áudio.' });
+      return;
+    }
+
+    const cleanText = cleanTextForSpeech(body.text);
+    if (!cleanText) {
+      res.status(400).json({ code: 'EMPTY_TEXT', error: 'Nenhum texto para ler em voz alta.' });
+      return;
+    }
+
+    try {
+      const interaction = await runWithTimeout(
+        audioAi.interactions.create({
+          model: TTS_MODEL,
+          input: [
+            {
+              type: 'text',
+              text: cleanText,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style:
+                    'Voz feminina brasileira acolhedora, calma, amigável e clara, ritmo natural e tranquilo de atendente humano.'
+                }
+              ]
+            }
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ language: 'pt-BR', voice: 'Kore' }]
+          },
+          store: false
+        }),
+        22_000
+      );
+
+      const audioData = interaction.output_audio?.data;
+      if (!audioData || typeof audioData !== 'string') {
+        console.error(`[tts] Modelo ${TTS_MODEL} não retornou dados de áudio.`);
+        res.status(502).json({
+          code: 'EMPTY_AUDIO',
+          error: 'Não foi possível gerar a voz natural agora.'
+        });
+        return;
+      }
+
+      res.json({
+        mimeType: interaction.output_audio?.mime_type || 'audio/wav',
+        data: audioData
+      });
+    } catch (err: unknown) {
+      const details = extractErrorDetails(err);
+      console.error(
+        `[tts] Falha ao gerar áudio (${TTS_MODEL}): status=${details.status} code=${details.code} msg=${details.message}`
+      );
+      res.status(details.status === 429 ? 429 : 502).json({
+        code: details.status === 429 ? 'RATE_LIMIT_UPSTREAM' : 'TTS_FAILED',
+        error: 'Não foi possível gerar a voz natural agora.'
+      });
+    }
+  });
 
   app.post(
     '/api/registration-assistant',
-    express.json({ limit: '4mb' }),
+    express.json({ limit: '6mb' }),
     async (req, res) => {
       const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-      if (isRateLimited(clientIp)) {
+      if (isRateLimited(clientIp, 'assistant', RATE_LIMIT_MAX_REQUESTS)) {
         res.status(429).json({
           code: 'RATE_LIMITED',
           error: 'Muitas perguntas em pouco tempo. Aguarde alguns segundos e tente novamente.'
@@ -622,7 +789,7 @@ async function startServer() {
 
       const body = req.body;
       if (!body || typeof body !== 'object') {
-        res.status(400).json({ error: 'Requisição inválida.' });
+        res.status(400).json({ code: 'INVALID_REQUEST', error: 'Requisição inválida.' });
         return;
       }
 
@@ -631,27 +798,51 @@ async function startServer() {
       let validatedAudio: { mime_type: string; data: string } | null = null;
       if (body.audio && typeof body.audio === 'object') {
         const audioObj = body.audio as Record<string, unknown>;
-        const rawMime =
-          typeof audioObj.mimeType === 'string'
-            ? audioObj.mimeType.split(';')[0].trim().toLowerCase()
-            : '';
-        const rawData = typeof audioObj.data === 'string' ? audioObj.data.trim() : '';
+        const originalMime =
+          typeof audioObj.mimeType === 'string' ? audioObj.mimeType.slice(0, 80) : '';
+        const normalizedMime = normalizeAudioMime(audioObj.mimeType);
+        const rawData =
+          typeof audioObj.data === 'string' ? audioObj.data.replace(/\s+/g, '') : '';
+
+        if (!normalizedMime) {
+          console.error(
+            `[registration-assistant] MIME de áudio não suportado: "${originalMime}"`
+          );
+          res.status(400).json({
+            code: 'AUDIO_INVALID_MIME',
+            error: 'Não foi possível ler este formato de áudio. Tente gravar novamente ou digite sua mensagem.'
+          });
+          return;
+        }
+
         if (
-          !ALLOWED_AUDIO_MIMES.has(rawMime) ||
           !rawData ||
           rawData.length > MAX_AUDIO_BASE64_LENGTH ||
           !/^[A-Za-z0-9+/=]+$/.test(rawData)
         ) {
+          console.error(
+            `[registration-assistant] Dados de áudio inválidos: mime=${normalizedMime} b64Len=${rawData.length}`
+          );
           res.status(400).json({
-            error: 'Formato ou tamanho de áudio inválido. Grave um áudio curto de até 45 segundos.'
+            code: 'AUDIO_INVALID_SIZE',
+            error:
+              rawData.length === 0
+                ? 'O áudio chegou vazio. Tente gravar novamente falando perto do microfone.'
+                : 'O áudio ficou muito grande. Grave um áudio de até 45 segundos.'
           });
           return;
         }
-        validatedAudio = { mime_type: rawMime, data: rawData };
+
+        validatedAudio = { mime_type: normalizedMime, data: rawData };
+        const approxBytes = Math.round((rawData.length * 3) / 4);
+        console.info(
+          `[registration-assistant] Áudio recebido: originalMime="${originalMime}" normalizedMime=${normalizedMime} approxBytes=${approxBytes}`
+        );
       }
 
       if ((!rawQuestion || rawQuestion.length > 600) && !validatedAudio) {
         res.status(400).json({
+          code: 'EMPTY_INPUT',
           error: 'Digite uma dúvida curta ou envie um áudio.'
         });
         return;
@@ -666,6 +857,130 @@ async function startServer() {
         : 0;
 
       const history = sanitizeHistory(body.history);
+
+      const buildConversationInput = (
+        userTurn: Array<
+          | { type: 'audio'; mime_type: string; data: string }
+          | { type: 'text'; text: string }
+        >,
+        plainFallback?: string
+      ) => {
+        if (history.length > 0) {
+          return [
+            ...history.map((turn) =>
+              turn.role === 'user'
+                ? {
+                    type: 'user_input' as const,
+                    content: [{ type: 'text' as const, text: turn.text }]
+                  }
+                : {
+                    type: 'model_output' as const,
+                    content: [{ type: 'text' as const, text: turn.text }]
+                  }
+            ),
+            {
+              type: 'user_input' as const,
+              content: userTurn
+            }
+          ];
+        }
+        return plainFallback !== undefined ? plainFallback : userTurn;
+      };
+
+      const callAssistantStructured = async (
+        inputPayload: ReturnType<typeof buildConversationInput>,
+        forcedTranscript?: string
+      ) => {
+        let localLastError = { status: 503, code: 'unavailable', message: 'No model succeeded' };
+        for (const model of MODELS_PRIORITY) {
+          try {
+            const interaction = await runWithTimeout(
+              ai.interactions.create({
+                model,
+                input: inputPayload,
+                system_instruction: buildSystemInstruction(stage, completedCount),
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: RESPONSE_SCHEMA
+                },
+                store: false
+              }),
+              28_000
+            );
+
+            const rawText = interaction.output_text?.trim();
+            if (!rawText) {
+              console.error(`[registration-assistant] Modelo ${model} retornou resposta vazia.`);
+              localLastError = { status: 502, code: 'empty_output', message: 'Empty model output' };
+              continue;
+            }
+
+            let parsed: {
+              reply?: unknown;
+              transcript?: unknown;
+              suggestedAction?: unknown;
+              fields?: unknown;
+            } = {};
+            try {
+              parsed = JSON.parse(rawText) as typeof parsed;
+            } catch {
+              return {
+                ok: true as const,
+                payload: {
+                  answer: rawText,
+                  transcript: forcedTranscript,
+                  model
+                }
+              };
+            }
+
+            const answer =
+              typeof parsed.reply === 'string' && parsed.reply.trim()
+                ? parsed.reply.trim()
+                : '';
+            const transcript =
+              forcedTranscript ||
+              (typeof parsed.transcript === 'string' && parsed.transcript.trim()
+                ? parsed.transcript.trim().slice(0, 600)
+                : undefined);
+            const fields = sanitizeExtractedFields(parsed.fields);
+            const rawAction =
+              typeof parsed.suggestedAction === 'string'
+                ? (parsed.suggestedAction.trim() as SuggestedAction)
+                : 'none';
+            const suggestedAction: SuggestedAction | undefined =
+              rawAction !== 'none' && ALLOWED_ACTIONS.has(rawAction) ? rawAction : undefined;
+
+            if (!answer && !fields && !suggestedAction && !transcript) {
+              localLastError = { status: 502, code: 'invalid_json', message: 'Missing reply/fields' };
+              continue;
+            }
+
+            return {
+              ok: true as const,
+              payload: {
+                answer:
+                  answer ||
+                  'Entendi! Preenchi os dados informados nos campos correspondentes. Confira se está tudo certo antes de continuar.',
+                transcript,
+                fields,
+                suggestedAction,
+                model
+              }
+            };
+          } catch (err: unknown) {
+            localLastError = extractErrorDetails(err);
+            console.error(
+              `[registration-assistant] Falha no modelo ${model}: status=${localLastError.status} code=${localLastError.code} msg=${localLastError.message}`
+            );
+            if (localLastError.status === 401 || localLastError.status === 403) {
+              return { ok: false as const, error: localLastError, authError: true };
+            }
+          }
+        }
+        return { ok: false as const, error: localLastError, authError: false };
+      };
 
       const userTurnContent = validatedAudio
         ? [
@@ -683,111 +998,39 @@ async function startServer() {
           ]
         : [{ type: 'text' as const, text: rawQuestion }];
 
-      const conversationInput =
-        history.length > 0
-          ? [
-              ...history.map((turn) =>
-                turn.role === 'user'
-                  ? {
-                      type: 'user_input' as const,
-                      content: [{ type: 'text' as const, text: turn.text }]
-                    }
-                  : {
-                      type: 'model_output' as const,
-                      content: [{ type: 'text' as const, text: turn.text }]
-                    }
-              ),
-              {
-                type: 'user_input' as const,
-                content: userTurnContent
-              }
-            ]
-          : validatedAudio
-          ? userTurnContent
-          : rawQuestion;
+      const primaryResult = await callAssistantStructured(
+        buildConversationInput(userTurnContent, validatedAudio ? undefined : rawQuestion)
+      );
 
-      let lastError = { status: 503, code: 'unavailable', message: 'No model succeeded' };
+      if (primaryResult.ok) {
+        res.json(primaryResult.payload);
+        return;
+      }
 
-      for (const model of MODELS_PRIORITY) {
-        try {
-          const interaction = await runWithTimeout(
-            ai.interactions.create({
-              model,
-              input: conversationInput,
-              system_instruction: buildSystemInstruction(stage, completedCount),
-              response_format: {
-                type: 'text',
-                mime_type: 'application/json',
-                schema: RESPONSE_SCHEMA
-              },
-              store: false
-            }),
-            28_000
+      if (primaryResult.authError) {
+        res.status(502).json({
+          code: 'INVALID_API_KEY',
+          error: 'Chave de IA inválida ou sem permissão no servidor.'
+        });
+        return;
+      }
+
+      // If direct multimodal audio failed, run dedicated transcription fallback and re-process as text
+      let lastError = primaryResult.error;
+      if (validatedAudio) {
+        const transcriptText = await transcribeAudioFallback(validatedAudio);
+        if (transcriptText) {
+          console.info('[registration-assistant] Fallback de transcrição concluído com sucesso.');
+          const textTurn = [{ type: 'text' as const, text: transcriptText }];
+          const fallbackResult = await callAssistantStructured(
+            buildConversationInput(textTurn, transcriptText),
+            transcriptText
           );
-
-          const rawText = interaction.output_text?.trim();
-          if (!rawText) {
-            console.error(`[registration-assistant] Modelo ${model} retornou resposta vazia.`);
-            lastError = { status: 502, code: 'empty_output', message: 'Empty model output' };
-            continue;
-          }
-
-          let parsed: {
-            reply?: unknown;
-            transcript?: unknown;
-            suggestedAction?: unknown;
-            fields?: unknown;
-          } = {};
-          try {
-            parsed = JSON.parse(rawText) as typeof parsed;
-          } catch {
-            res.json({ answer: rawText, model });
+          if (fallbackResult.ok) {
+            res.json(fallbackResult.payload);
             return;
           }
-
-          const answer =
-            typeof parsed.reply === 'string' && parsed.reply.trim()
-              ? parsed.reply.trim()
-              : '';
-          const transcript =
-            typeof parsed.transcript === 'string' && parsed.transcript.trim()
-              ? parsed.transcript.trim().slice(0, 600)
-              : undefined;
-          const fields = sanitizeExtractedFields(parsed.fields);
-          const rawAction =
-            typeof parsed.suggestedAction === 'string'
-              ? (parsed.suggestedAction.trim() as SuggestedAction)
-              : 'none';
-          const suggestedAction: SuggestedAction | undefined =
-            rawAction !== 'none' && ALLOWED_ACTIONS.has(rawAction) ? rawAction : undefined;
-
-          if (!answer && !fields && !suggestedAction && !transcript) {
-            lastError = { status: 502, code: 'invalid_json', message: 'Missing reply/fields' };
-            continue;
-          }
-
-          res.json({
-            answer:
-              answer ||
-              'Entendi! Preenchi os dados informados nos campos correspondentes. Confira se está tudo certo antes de continuar.',
-            transcript,
-            fields,
-            suggestedAction,
-            model
-          });
-          return;
-        } catch (err: unknown) {
-          lastError = extractErrorDetails(err);
-          console.error(
-            `[registration-assistant] Falha no modelo ${model}: status=${lastError.status} code=${lastError.code} msg=${lastError.message}`
-          );
-          if (lastError.status === 401 || lastError.status === 403) {
-            res.status(502).json({
-              code: 'INVALID_API_KEY',
-              error: 'Chave de IA inválida ou sem permissão no servidor.'
-            });
-            return;
-          }
+          lastError = fallbackResult.error;
         }
       }
 
@@ -807,12 +1050,32 @@ async function startServer() {
         return;
       }
 
-      res.status(503).json({
-        code: 'UPSTREAM_UNAVAILABLE',
-        error: 'O serviço de IA está temporariamente ocupado.'
+      res.status(validatedAudio ? 502 : 503).json({
+        code: validatedAudio ? 'AUDIO_PROCESSING_FAILED' : 'UPSTREAM_UNAVAILABLE',
+        error: validatedAudio
+          ? 'Não consegui ouvir seu áudio agora. Tente gravar novamente ou digite sua mensagem.'
+          : 'O serviço de IA está temporariamente ocupado.'
       });
     }
   );
+
+  app.use('/api', (err: { type?: string; status?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+      res.status(413).json({
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'O áudio ficou grande demais. Grave um áudio mais curto (até 45 segundos) e tente novamente.'
+      });
+      return;
+    }
+    if (err?.type === 'entity.parse.failed') {
+      res.status(400).json({
+        code: 'MALFORMED_JSON',
+        error: 'Não foi possível processar os dados enviados. Tente novamente.'
+      });
+      return;
+    }
+    next(err);
+  });
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');

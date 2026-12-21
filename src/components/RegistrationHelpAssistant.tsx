@@ -43,6 +43,7 @@ interface ChatMessage {
   role: 'user' | 'model';
   text: string;
   audioUrl?: string;
+  ttsAudioUrl?: string;
   transcript?: string;
   durationSec?: number;
   filledItems?: Array<{ label: string; value: string }>;
@@ -70,21 +71,66 @@ interface RegistrationHelpAssistantProps {
 
 const MAX_RECORD_SECONDS = 45;
 
+function isAppleWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/i.test(ua);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Android/i.test(ua);
+  return isIOS || isSafari;
+}
+
 function pickPreferredAudioMime(): string {
-  if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = [
-    'audio/webm;codecs=opus',
-    'audio/webm',
-    'audio/mp4',
-    'audio/ogg;codecs=opus',
-    'audio/ogg'
-  ];
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return '';
+  }
+  const candidates = isAppleWebKit()
+    ? [
+        'audio/mp4',
+        'audio/aac',
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/ogg'
+      ]
+    : [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+        'audio/mp4',
+        'audio/aac'
+      ];
   for (const mime of candidates) {
-    if (MediaRecorder.isTypeSupported(mime)) {
-      return mime;
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // Ignore browser quirks probing MIME types
     }
   }
   return '';
+}
+
+function normalizeClientAudioMime(rawMime: string): string {
+  const base = (rawMime || '').split(';')[0].trim().toLowerCase();
+  if (base === 'video/mp4' || base === 'audio/m4a' || base === 'audio/x-m4a' || base === 'audio/mp4a-latm') {
+    return 'audio/mp4';
+  }
+  if (base === 'video/webm' || base === 'audio/x-webm') {
+    return 'audio/webm';
+  }
+  if (base === 'audio/x-wav' || base === 'audio/wave') {
+    return 'audio/wav';
+  }
+  if (base === 'audio/mp3' || base === 'audio/x-mpeg') {
+    return 'audio/mpeg';
+  }
+  if (base === 'audio/opus' || base === 'audio/x-ogg') {
+    return 'audio/ogg';
+  }
+  if (base) return base;
+  return isAppleWebKit() ? 'audio/mp4' : 'audio/webm';
 }
 
 function formatDuration(sec: number): string {
@@ -111,6 +157,16 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
+  return URL.createObjectURL(blob);
+}
+
 export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps> = ({
   stage,
   completedCount,
@@ -135,9 +191,11 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
 
-  // Voice-aloud (TTS) state
+  // Neural voice-aloud (Gemini TTS) state
   const [isTtsEnabled, setIsTtsEnabled] = useState(true);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+  const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
+  const [ttsAutoplayHintId, setTtsAutoplayHintId] = useState<string | null>(null);
 
   // Real audio recording state (MediaRecorder)
   const [isRecording, setIsRecording] = useState(false);
@@ -155,54 +213,159 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const awaitingDocFromChatRef = useRef(false);
   const prevDocUploadedAtRef = useRef<string | null>(documentUploadedAt);
 
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsRequestSeqRef = useRef(0);
+  const ttsCacheRef = useRef<Map<string, string>>(new Map());
+
   const stageInfo = STAGE_CONFIG[stage] || STAGE_CONFIG.general;
 
   const stopSpeaking = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    ttsRequestSeqRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    const audioEl = ttsAudioRef.current;
+    if (audioEl) {
       try {
-        window.speechSynthesis.cancel();
+        audioEl.pause();
+        audioEl.currentTime = 0;
       } catch {
-        // Ignore TTS cancel errors
+        // Ignore pause errors on detached media elements
       }
     }
+    setTtsLoadingId(null);
     setSpeakingMessageId(null);
   }, []);
 
+  const playAudioUrl = useCallback(
+    async (url: string, messageId: string, requestSeq: number, isAutoPlay: boolean) => {
+      if (ttsRequestSeqRef.current !== requestSeq) return;
+      let audioEl = ttsAudioRef.current;
+      if (!audioEl) {
+        audioEl = new Audio();
+        audioEl.preload = 'auto';
+        audioEl.setAttribute('playsinline', 'true');
+        ttsAudioRef.current = audioEl;
+      }
+
+      audioEl.onended = () => {
+        if (ttsRequestSeqRef.current === requestSeq) {
+          setSpeakingMessageId(null);
+        }
+      };
+      audioEl.onerror = () => {
+        if (ttsRequestSeqRef.current === requestSeq) {
+          console.error('[assistant-tts] Erro ao reproduzir áudio WAV gerado.');
+          setSpeakingMessageId(null);
+          setTtsLoadingId(null);
+        }
+      };
+
+      audioEl.src = url;
+      setTtsLoadingId(null);
+      setTtsAutoplayHintId(null);
+
+      try {
+        await audioEl.play();
+        if (ttsRequestSeqRef.current === requestSeq) {
+          setSpeakingMessageId(messageId);
+        }
+      } catch (err: unknown) {
+        if (ttsRequestSeqRef.current !== requestSeq) return;
+        setSpeakingMessageId(null);
+        const errName = err instanceof DOMException ? err.name : '';
+        if (isAutoPlay || errName === 'NotAllowedError') {
+          console.info('[assistant-tts] Autoplay bloqueado pelo navegador; aguardando toque do usuário.');
+          setTtsAutoplayHintId(messageId);
+        } else {
+          console.error('[assistant-tts] Falha ao tocar áudio:', err);
+          setVoiceNotice('Não foi possível reproduzir o áudio agora. Toque novamente em "Ouvir resposta".');
+        }
+      }
+    },
+    []
+  );
+
   const speakText = useCallback(
-    (text: string, messageId?: string, force = false) => {
+    async (text: string, messageId: string, force = false) => {
       if (!force && !isTtsEnabled) return;
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
       const clean = text.trim();
       if (!clean) return;
 
+      stopSpeaking();
+      const requestSeq = ttsRequestSeqRef.current;
+      setTtsAutoplayHintId(null);
+
+      // Replay immediately from cache if already generated for this message
+      const cachedUrl = ttsCacheRef.current.get(messageId);
+      if (cachedUrl) {
+        await playAudioUrl(cachedUrl, messageId, requestSeq, !force);
+        return;
+      }
+
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+      setTtsLoadingId(messageId);
+
       try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(clean);
-        utterance.lang = 'pt-BR';
-        utterance.rate = 1.0;
-        const voices = window.speechSynthesis.getVoices();
-        const ptVoice =
-          voices.find((v) => v.lang.toLowerCase() === 'pt-br') ||
-          voices.find((v) => v.lang.toLowerCase().startsWith('pt'));
-        if (ptVoice) utterance.voice = ptVoice;
+        const response = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean }),
+          signal: controller.signal
+        });
 
-        utterance.onend = () => setSpeakingMessageId(null);
-        utterance.onerror = () => setSpeakingMessageId(null);
+        let data: { mimeType?: string; data?: string; error?: string; code?: string } = {};
+        try {
+          data = (await response.json()) as typeof data;
+        } catch {
+          data = {};
+        }
 
-        if (messageId) setSpeakingMessageId(messageId);
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        setSpeakingMessageId(null);
+        if (ttsRequestSeqRef.current !== requestSeq) return;
+
+        if (!response.ok || !data.data) {
+          console.error('[assistant-tts] Falha ao obter voz natural:', response.status, data.code, data.error);
+          setTtsLoadingId(null);
+          if (force) {
+            setVoiceNotice('Não consegui gerar a voz agora. Tente tocar em "Ouvir resposta" em instantes.');
+          }
+          return;
+        }
+
+        const blobUrl = base64ToBlobUrl(data.data, data.mimeType || 'audio/wav');
+        createdAudioUrlsRef.current.push(blobUrl);
+        ttsCacheRef.current.set(messageId, blobUrl);
+
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, ttsAudioUrl: blobUrl } : m))
+        );
+
+        await playAudioUrl(blobUrl, messageId, requestSeq, !force);
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (ttsRequestSeqRef.current !== requestSeq) return;
+        console.error('[assistant-tts] Erro de rede ao buscar voz natural:', err);
+        setTtsLoadingId(null);
+        if (force) {
+          setVoiceNotice('Falha de conexão ao carregar o áudio. Tente novamente em instantes.');
+        }
+      } finally {
+        if (ttsAbortRef.current === controller) {
+          ttsAbortRef.current = null;
+        }
       }
     },
-    [isTtsEnabled]
+    [isTtsEnabled, stopSpeaking, playAudioUrl]
   );
 
   const addAssistantMessage = useCallback(
     (msg: Omit<ChatMessage, 'role'>) => {
       const fullMsg: ChatMessage = { ...msg, role: 'model' };
       setMessages((prev) => [...prev, fullMsg]);
-      speakText(fullMsg.text, fullMsg.id);
+      void speakText(fullMsg.text, fullMsg.id, false);
     },
     [speakText]
   );
@@ -327,13 +490,32 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   );
 
   const sendAudioBlob = useCallback(
-    async (blob: Blob, durationSec: number) => {
-      if (blob.size < 400) {
-        setVoiceNotice('O áudio ficou muito curto. Segure ou fale por alguns segundos e tente novamente.');
+    async (blob: Blob, rawDurationSec: number, recorderMime: string) => {
+      const normalizedMime = normalizeClientAudioMime(blob.type || recorderMime);
+      const displayDurationSec = Math.max(1, Math.round(rawDurationSec));
+
+      console.info('[assistant-audio] Enviando áudio capturado:', {
+        blobType: blob.type,
+        recorderMime,
+        normalizedMime,
+        sizeBytes: blob.size,
+        durationSec: Number(rawDurationSec.toFixed(2))
+      });
+
+      if (blob.size === 0 || (rawDurationSec < 0.35 && blob.size < 64)) {
+        console.error('[assistant-audio] Áudio realmente vazio ou instantâneo:', {
+          sizeBytes: blob.size,
+          durationSec: Number(rawDurationSec.toFixed(2))
+        });
+        setVoiceNotice(
+          'Não consegui captar nenhum áudio. Toque no microfone, fale sua mensagem e depois toque em Enviar áudio.'
+        );
         return;
       }
 
-      const audioUrl = URL.createObjectURL(blob);
+      const playableBlob =
+        blob.type && blob.type.trim() ? blob : new Blob([blob], { type: normalizedMime });
+      const audioUrl = URL.createObjectURL(playableBlob);
       createdAudioUrlsRef.current.push(audioUrl);
       const userMsgId = `ua-${Date.now()}`;
 
@@ -344,7 +526,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           role: 'user',
           text: 'Áudio enviado',
           audioUrl,
-          durationSec
+          durationSec: displayDurationSec
         }
       ]);
       setIsLoading(true);
@@ -352,15 +534,20 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       setVoiceNotice(null);
 
       try {
-        const base64Data = await blobToBase64(blob);
-        const cleanMime = (blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+        const base64Data = await blobToBase64(playableBlob);
+
+        if (!base64Data) {
+          console.error('[assistant-audio] Base64 vazio após leitura do Blob.');
+          setVoiceNotice('O arquivo de áudio ficou vazio. Tente gravar novamente ou digite abaixo.');
+          return;
+        }
 
         const response = await fetch('/api/registration-assistant', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             audio: {
-              mimeType: cleanMime || 'audio/webm',
+              mimeType: normalizedMime,
               data: base64Data
             },
             stage,
@@ -378,6 +565,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           fields?: ExtractedRegistrationFields;
           suggestedAction?: AssistantAction;
           error?: string;
+          code?: string;
         } = {};
         try {
           data = (await response.json()) as typeof data;
@@ -386,17 +574,25 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         }
 
         if (!response.ok || (!data.answer && !data.fields && !data.transcript)) {
+          console.error('[assistant-audio] Erro na resposta do servidor:', {
+            status: response.status,
+            code: data.code,
+            error: data.error,
+            normalizedMime,
+            sizeBytes: playableBlob.size
+          });
           addAssistantMessage({
             id: `m-aerr-${Date.now()}`,
             text:
               data.error ||
-              'Não consegui entender o áudio agora. Pode tentar falar mais perto do microfone ou escrever aqui mesmo.'
+              'Não consegui ouvir o áudio agora. Pode tentar falar mais perto do microfone ou escrever aqui mesmo.'
           });
           return;
         }
 
         processServerResponse(data, userMsgId);
-      } catch {
+      } catch (err: unknown) {
+        console.error('[assistant-audio] Falha de conexão ao enviar áudio:', err);
         addAssistantMessage({
           id: `m-acatch-${Date.now()}`,
           text: 'Tive uma falha de conexão ao enviar seu áudio. Verifique sua internet ou digite sua mensagem abaixo.'
@@ -425,11 +621,30 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+      } catch (constraintErr) {
+        console.info('[assistant-audio] Fallback para getUserMedia({ audio: true }):', constraintErr);
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
       const preferredMime = pickPreferredAudioMime();
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+      } catch (mimeErr) {
+        console.info('[assistant-audio] Fallback para MediaRecorder sem mimeType:', mimeErr);
+        recorder = new MediaRecorder(stream);
+      }
 
       mediaStreamRef.current = stream;
       mediaRecorderRef.current = recorder;
@@ -443,19 +658,61 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         }
       };
 
+      recorder.onerror = (event) => {
+        console.error('[assistant-audio] Erro no MediaRecorder:', event);
+        releaseRecordingResources();
+        setVoiceNotice('Ocorreu um problema na gravação. Tente gravar novamente ou digite sua mensagem.');
+      };
+
       recorder.onstop = () => {
         const wasCanceled = cancelRecordingRef.current;
-        const durationSec = Math.max(1, (Date.now() - recordStartMsRef.current) / 1000);
-        const mimeType = recorder.mimeType || preferredMime || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        audioChunksRef.current = [];
-        releaseRecordingResources();
-        if (!wasCanceled) {
-          sendAudioBlob(blob, durationSec);
+        const rawDurationSec = (Date.now() - recordStartMsRef.current) / 1000;
+        const resolvedMime = recorder.mimeType || preferredMime || '';
+
+        const finalize = () => {
+          const chunks = audioChunksRef.current.slice();
+          audioChunksRef.current = [];
+          const totalBytes = chunks.reduce((sum, c) => sum + c.size, 0);
+          const firstChunkType = chunks.find((c) => c.type)?.type || '';
+          const finalMime = resolvedMime || firstChunkType || (isAppleWebKit() ? 'audio/mp4' : 'audio/webm');
+          const blob = new Blob(chunks, { type: finalMime });
+
+          console.info('[assistant-audio] Gravação finalizada:', {
+            chunksCount: chunks.length,
+            totalBytes,
+            blobSize: blob.size,
+            finalMime,
+            durationSec: Number(rawDurationSec.toFixed(2)),
+            wasCanceled
+          });
+
+          releaseRecordingResources();
+          if (!wasCanceled) {
+            void sendAudioBlob(blob, rawDurationSec, finalMime);
+          }
+        };
+
+        // Some mobile browsers (iOS Safari / WhatsApp WebView) flush the final audio chunk a few ms after onstop fires
+        if (audioChunksRef.current.length === 0 && !wasCanceled) {
+          window.setTimeout(finalize, 120);
+        } else {
+          finalize();
         }
       };
 
-      recorder.start(250);
+      // Avoid short timeslices on iOS Safari / WebKit, which can fragment or drop MP4 audio frames
+      if (isAppleWebKit()) {
+        recorder.start();
+      } else {
+        recorder.start(1000);
+      }
+
+      console.info('[assistant-audio] Gravação iniciada:', {
+        preferredMime,
+        recorderMime: recorder.mimeType,
+        appleWebKit: isAppleWebKit()
+      });
+
       setIsRecording(true);
       setRecordingSeconds(0);
 
@@ -465,8 +722,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         if (elapsed >= MAX_RECORD_SECONDS && mediaRecorderRef.current?.state === 'recording') {
           mediaRecorderRef.current.stop();
         }
-      }, 400);
+      }, 300);
     } catch (err: unknown) {
+      console.error('[assistant-audio] Falha ao iniciar gravação:', err);
       releaseRecordingResources();
       const isDenied =
         err instanceof DOMException &&
@@ -480,16 +738,25 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   };
 
   const finishRecordingAndSend = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
       cancelRecordingRef.current = false;
-      mediaRecorderRef.current.stop();
+      try {
+        if (recorder.state === 'recording' && typeof recorder.requestData === 'function' && !isAppleWebKit()) {
+          recorder.requestData();
+        }
+      } catch {
+        // Ignore browsers that throw on requestData right before stop
+      }
+      recorder.stop();
     }
   };
 
   const cancelRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
       cancelRecordingRef.current = true;
-      mediaRecorderRef.current.stop();
+      recorder.stop();
     } else {
       releaseRecordingResources();
     }
@@ -753,6 +1020,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     cancelRecording();
     createdAudioUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     createdAudioUrlsRef.current = [];
+    ttsCacheRef.current.clear();
+    setTtsAutoplayHintId(null);
     setMessages([]);
     setShowDocChoices(false);
     setErrorMsg(null);
@@ -1007,6 +1276,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                           </div>
                           <audio
                             controls
+                            playsInline
                             preload="metadata"
                             src={msg.audioUrl}
                             className="w-full h-9 rounded-lg"
@@ -1034,21 +1304,35 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                           <span>{msg.text}</span>
 
                           {msg.role === 'model' && (
-                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center">
+                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
+                                disabled={ttsLoadingId === msg.id}
                                 onClick={() => {
                                   if (speakingMessageId === msg.id) {
                                     stopSpeaking();
                                   } else {
-                                    speakText(msg.text, msg.id, true);
+                                    void speakText(msg.text, msg.id, true);
                                   }
                                 }}
-                                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-slate-900 transition-colors"
+                                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 transition-colors disabled:opacity-60"
                               >
-                                <Volume2 className="w-3.5 h-3.5" />
-                                {speakingMessageId === msg.id ? 'Parar áudio' : 'Ouvir resposta'}
+                                {ttsLoadingId === msg.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                )}
+                                {ttsLoadingId === msg.id
+                                  ? 'Gerando voz...'
+                                  : speakingMessageId === msg.id
+                                  ? 'Parar áudio'
+                                  : 'Ouvir resposta'}
                               </button>
+                              {ttsAutoplayHintId === msg.id && speakingMessageId !== msg.id && (
+                                <span className="text-[11px] text-slate-400">
+                                  Toque para reproduzir
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
