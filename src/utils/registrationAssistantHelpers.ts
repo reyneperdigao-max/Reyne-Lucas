@@ -578,7 +578,7 @@ export function inspectRegistrationProgress(
 
   const pixTypeSelected =
     snapshot.receivingType === 'PIX'
-      ? Boolean(snapshot.pixKeyTypeSelected || isValidPixKeyByType(snapshot.pixKeyType, snapshot.pixKey))
+      ? Boolean(snapshot.pixKeyTypeSelected)
       : true;
 
   const pixOk =
@@ -628,7 +628,11 @@ export function inspectRegistrationProgress(
   }
   register(
     'receiving',
-    snapshot.receivingType === 'PIX' ? `PIX (${snapshot.pixKeyType})` : 'Conta bancária',
+    snapshot.receivingType === 'PIX'
+      ? pixTypeSelected
+        ? `PIX (${snapshot.pixKeyType})`
+        : 'Tipo de chave PIX'
+      : 'Conta bancária',
     pixOk
   );
   if (snapshot.bankName.trim()) {
@@ -784,7 +788,7 @@ export function inspectRegistrationProgress(
       key: 'pixKeyType',
       label: 'Tipo de chave PIX',
       stage: 'receiving',
-      prompt: 'Qual tipo de chave PIX você quer usar para receber? Escolha entre Celular, CPF ou E-mail.'
+      prompt: 'Primeiro, qual é o tipo da sua chave PIX? Escolha abaixo entre Celular, CPF ou E-mail.'
     };
   } else if (!pixOk) {
     nextPending =
@@ -969,7 +973,7 @@ export function formatFinalReviewSummary(
     items.push({ label: 'Valor solicitado', value: formatBRL(snapshot.requestedAmount) });
   }
 
-  if (snapshot.receivingType === 'PIX' && snapshot.pixKey.trim()) {
+  if (snapshot.receivingType === 'PIX' && snapshot.pixKeyTypeSelected && snapshot.pixKey.trim()) {
     items.push({
       label: `Recebimento (PIX ${snapshot.pixKeyType})`,
       value: snapshot.pixKey.trim()

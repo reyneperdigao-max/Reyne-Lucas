@@ -245,7 +245,7 @@ function detectInvalidCpfInText(text: string, nextFieldKey?: string): boolean {
 function sanitizeExtractedFields(
   raw: unknown,
   existingCity?: string,
-  options?: { allowCpfValidation?: boolean; isPhoneStep?: boolean }
+  options?: { allowCpfValidation?: boolean; isPhoneStep?: boolean; isPixTypeStep?: boolean }
 ): { fields?: Record<string, unknown>; droppedNeighborhoodCity?: string; invalidCpf?: boolean } {
   if (!raw || typeof raw !== 'object') return {};
   const obj = raw as Record<string, unknown>;
@@ -254,6 +254,7 @@ function sanitizeExtractedFields(
   let invalidCpf = false;
   const allowCpfValidation = options?.allowCpfValidation === true;
   const isPhoneStep = options?.isPhoneStep === true;
+  const isPixTypeStep = options?.isPixTypeStep === true;
 
   const fullName = sanitizeString(obj.fullName, 120);
   if (fullName) out.fullName = fullName;
@@ -348,7 +349,9 @@ function sanitizeExtractedFields(
   }
 
   const pixKey = sanitizeString(obj.pixKey, 160);
-  if (pixKey) out.pixKey = pixKey;
+  if (pixKey && (!isPixTypeStep || Boolean(out.pixKeyType))) {
+    out.pixKey = pixKey;
+  }
 
   const bankName = sanitizeString(obj.bankName, 80);
   if (bankName) out.bankName = bankName;
@@ -470,7 +473,7 @@ function buildSystemInstruction(
     '4. Quando extrair algum campo em "fields", confirme em "reply" APENAS o que acabou de preencher em 1 frase curta e NÃO peça novamente nenhum campo que já veio nessa mesma mensagem (o sistema já exibe automaticamente o próximo campo realmente pendente logo abaixo).',
     '5. Formatos de "fields": "monthlyIncome" e "requestedAmount" como números em reais (ex.: "4.200" ou "quatro mil" -> 4200); "state" como UF com 2 letras maiúsculas (ex.: "SP", "PA"); "number" como "S/N" se disser "sem número"; "accountType" em ["Corrente","Poupança"].',
     '   - CPF vs. TELEFONE: quando o PRÓXIMO campo pendente for Telefone/WhatsApp, qualquer número de 10 ou 11 dígitos (ex.: 91993805974) é "phone" e NUNCA "cpf". Não altere nem valide o CPF nessa etapa.',
-    '   - CHAVE PIX: NUNCA assuma "pixKeyType": "CPF" automaticamente para qualquer sequência de números. Só preencha "pixKeyType" em ["Celular","CPF","E-mail","Aleatória"] se o cliente disser explicitamente qual é o tipo.',
+    '   - CHAVE PIX: NUNCA assuma "pixKeyType": "Celular" nem "CPF" automaticamente. Quando o PRÓXIMO campo pendente for "Tipo de chave PIX", pergunte primeiro qual é o tipo (Celular, CPF ou E-mail) e NÃO peça o número de telefone/celular nem salve "pixKey" antes de o cliente escolher o tipo.',
     '   - BANCO / INSTITUIÇÃO: quando o cliente informar o banco da conta/PIX, preencha "bankName". Nunca marque o banco como obrigatório nem peça para digitar o nome completo novamente na titularidade.',
     '   - VALOR DO EMPRÉSTIMO: ao receber "requestedAmount", confirme o valor e NÃO pule para a etapa de PIX ainda — o sistema exibirá as formas de pagamento com o botão "Aceito".',
     '6. Se disser que não tem e-mail, marque "skipEmail": true.',
@@ -591,11 +594,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       const rawAnswer = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
       const isCpfStep = formContext?.nextFieldKey === 'cpf';
       const isPhoneStep = formContext?.nextFieldKey === 'phone';
+      const isPixTypeStep = formContext?.nextFieldKey === 'pixKeyType';
       const allowCpfValidation = isCpfStep || hasExplicitCpfIntent(question);
       const { fields, droppedNeighborhoodCity, invalidCpf } = sanitizeExtractedFields(
         parsed.fields,
         formContext?.currentCity,
-        { allowCpfValidation, isPhoneStep }
+        { allowCpfValidation, isPhoneStep, isPixTypeStep }
       );
       if (invalidCpf && allowCpfValidation) {
         res.status(200).json({

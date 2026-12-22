@@ -1583,15 +1583,27 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       type="text"
                       value={inputValue}
                       onChange={(e) => setInputValue(e.target.value)}
-                      placeholder="Digite aqui..."
+                      placeholder={
+                        inspected.nextPending?.key === 'pixKeyType'
+                          ? 'Escolha Celular, CPF ou E-mail acima...'
+                          : inspected.nextPending?.key === 'pixKey'
+                          ? formSnapshot.pixKeyType === 'Celular'
+                            ? 'Digite seu celular com DDD...'
+                            : formSnapshot.pixKeyType === 'CPF'
+                            ? 'Digite o CPF da sua chave PIX...'
+                            : formSnapshot.pixKeyType === 'E-mail'
+                            ? 'Digite o e-mail da sua chave PIX...'
+                            : 'Cole sua chave aleatória...'
+                          : 'Digite aqui...'
+                      }
                       maxLength={600}
-                      disabled={isLoading}
-                      className="flex-1 min-w-0 rounded-2xl bg-slate-100 border border-slate-200 focus:border-slate-500 focus:bg-white px-4 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none transition-colors disabled:opacity-60"
+                      disabled={isLoading || inspected.nextPending?.key === 'pixKeyType'}
+                      className="flex-1 min-w-0 rounded-2xl bg-slate-100 border border-slate-200 focus:border-slate-500 focus:bg-white px-4 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                     />
 
                     <button
                       type="submit"
-                      disabled={isLoading || !inputValue.trim()}
+                      disabled={isLoading || inspected.nextPending?.key === 'pixKeyType' || !inputValue.trim()}
                       aria-label="Enviar mensagem"
                       className="p-3 rounded-2xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0"
                     >

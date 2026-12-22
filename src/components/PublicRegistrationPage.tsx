@@ -301,15 +301,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           }
           if (typeof savedDraft.pixKeyTypeSelected === 'boolean') {
             setPixKeyTypeSelected(savedDraft.pixKeyTypeSelected);
-          } else if (
-            savedDraft.pixKey &&
-            (savedDraft.pixKeyType === 'CPF' ||
-              savedDraft.pixKeyType === 'Celular' ||
-              savedDraft.pixKeyType === 'E-mail' ||
-              savedDraft.pixKeyType === 'Aleatória') &&
-            isValidPixKeyByType(savedDraft.pixKeyType, savedDraft.pixKey)
-          ) {
-            setPixKeyTypeSelected(true);
           }
           if (typeof savedDraft.pixKey === 'string') setPixKey(savedDraft.pixKey);
           if (typeof savedDraft.bankName === 'string') setBankName(savedDraft.bankName);
@@ -1121,30 +1112,32 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       }
 
       if (fields.pixKey || fields.pixKeyType) {
-        const targetType = fields.pixKeyType || pixKeyType;
-        setReceivingType('PIX');
-        updatedSnapshot.receivingType = 'PIX';
-        if (fields.pixKeyType) {
-          setPixKeyType(fields.pixKeyType);
-          setPixKeyTypeSelected(true);
-          updatedSnapshot.pixKeyType = fields.pixKeyType;
-          updatedSnapshot.pixKeyTypeSelected = true;
-        }
-        if (fields.pixKey) {
-          const formattedKey = formatPixKeyByType(targetType, fields.pixKey);
-          if (isValidPixKeyByType(targetType, formattedKey)) {
-            setPixKey(formattedKey);
-            updatedSnapshot.pixKey = formattedKey;
-            mergedFields.pixKey = formattedKey;
-            if (!fields.pixKeyType) {
-              setPixKeyTypeSelected(true);
-              updatedSnapshot.pixKeyTypeSelected = true;
-            }
-          } else {
-            delete mergedFields.pixKey;
+        const hasExplicitType = Boolean(fields.pixKeyType || pixKeyTypeSelected);
+        if (!hasExplicitType) {
+          // Never assume Celular (or any type) before the client explicitly chooses a PIX key type
+          delete mergedFields.pixKey;
+        } else {
+          const targetType = fields.pixKeyType || pixKeyType;
+          setReceivingType('PIX');
+          updatedSnapshot.receivingType = 'PIX';
+          if (fields.pixKeyType) {
+            setPixKeyType(fields.pixKeyType);
+            setPixKeyTypeSelected(true);
+            updatedSnapshot.pixKeyType = fields.pixKeyType;
+            updatedSnapshot.pixKeyTypeSelected = true;
           }
+          if (fields.pixKey) {
+            const formattedKey = formatPixKeyByType(targetType, fields.pixKey);
+            if (isValidPixKeyByType(targetType, formattedKey)) {
+              setPixKey(formattedKey);
+              updatedSnapshot.pixKey = formattedKey;
+              mergedFields.pixKey = formattedKey;
+            } else {
+              delete mergedFields.pixKey;
+            }
+          }
+          markStage('receiving');
         }
-        markStage('receiving');
       }
 
       if (fields.bankName) {
@@ -1201,7 +1194,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         cepFound
       };
     },
-    [liveFormSnapshot, structuredAddress, pixKeyType]
+    [liveFormSnapshot, structuredAddress, pixKeyType, pixKeyTypeSelected]
   );
 
   const handleJumpToPendingStep = () => {
@@ -2196,14 +2189,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-semibold text-slate-700">
-                        Chave PIX ({pixKeyTypeSelected ? pixKeyType : 'selecione o tipo acima'}) *
-                      </label>
-                      {pixKeyTypeSelected &&
-                        ((pixKeyType === 'CPF' && cpf) ||
+                {pixKeyTypeSelected ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Chave PIX ({pixKeyType}) *
+                        </label>
+                        {((pixKeyType === 'CPF' && cpf) ||
                           (pixKeyType === 'Celular' && phone) ||
                           (pixKeyType === 'E-mail' && email)) && (
                           <button
@@ -2219,50 +2212,52 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                             Usar meu {pixKeyType}
                           </button>
                         )}
-                    </div>
-                    <input
-                      type={pixKeyType === 'E-mail' ? 'email' : 'text'}
-                      inputMode={
-                        pixKeyType === 'CPF' || pixKeyType === 'Celular'
-                          ? 'numeric'
-                          : pixKeyType === 'E-mail'
-                          ? 'email'
-                          : 'text'
-                      }
-                      required
-                      disabled={!pixKeyTypeSelected}
-                      value={pixKey}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        if (pixKeyType === 'CPF') setPixKey(formatCPF(raw));
-                        else if (pixKeyType === 'Celular') setPixKey(formatBrPhone(raw));
-                        else setPixKey(raw);
-                      }}
-                      placeholder={
-                        !pixKeyTypeSelected
-                          ? 'Primeiro escolha Celular, CPF ou E-mail acima'
-                          : pixKeyType === 'Celular'
-                          ? '(00) 00000-0000'
-                          : pixKeyType === 'CPF'
-                          ? '000.000.000-00'
-                          : pixKeyType === 'E-mail'
-                          ? 'seuemail@exemplo.com'
-                          : 'Cole sua chave aleatória'
-                      }
-                      className={cn(
-                        'w-full rounded-xl bg-slate-50/80 border focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors disabled:opacity-55 disabled:bg-slate-100',
-                        pixKeyTypeSelected && pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey)
-                          ? 'border-red-400 focus:border-red-500 bg-red-50/20'
-                          : 'border-slate-300/90 focus:border-slate-900'
+                      </div>
+                      <input
+                        type={pixKeyType === 'E-mail' ? 'email' : 'text'}
+                        inputMode={
+                          pixKeyType === 'CPF' || pixKeyType === 'Celular'
+                            ? 'numeric'
+                            : pixKeyType === 'E-mail'
+                            ? 'email'
+                            : 'text'
+                        }
+                        required
+                        value={pixKey}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (pixKeyType === 'CPF') setPixKey(formatCPF(raw));
+                          else if (pixKeyType === 'Celular') setPixKey(formatBrPhone(raw));
+                          else setPixKey(raw);
+                        }}
+                        placeholder={
+                          pixKeyType === 'Celular'
+                            ? '(00) 00000-0000'
+                            : pixKeyType === 'CPF'
+                            ? '000.000.000-00'
+                            : pixKeyType === 'E-mail'
+                            ? 'seuemail@exemplo.com'
+                            : 'Cole sua chave aleatória'
+                        }
+                        className={cn(
+                          'w-full rounded-xl bg-slate-50/80 border focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors',
+                          pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey)
+                            ? 'border-red-400 focus:border-red-500 bg-red-50/20'
+                            : 'border-slate-300/90 focus:border-slate-900'
+                        )}
+                      />
+                      {pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey) && (
+                        <p className="text-[11px] text-red-600 font-medium">
+                          {getPixKeyValidationError(pixKeyType, pixKey)}
+                        </p>
                       )}
-                    />
-                    {pixKeyTypeSelected && pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey) && (
-                      <p className="text-[11px] text-red-600 font-medium">
-                        {getPixKeyValidationError(pixKeyType, pixKey)}
-                      </p>
-                    )}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl bg-slate-50 border border-dashed border-slate-300 px-3.5 py-3 text-xs text-slate-600">
+                    Escolha acima entre <strong className="text-slate-900">Celular</strong>, <strong className="text-slate-900">CPF</strong> ou <strong className="text-slate-900">E-mail</strong> para liberar o campo da chave PIX.
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                   <div className="space-y-1.5">
