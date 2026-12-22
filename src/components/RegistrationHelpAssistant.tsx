@@ -40,6 +40,8 @@ import {
   inferContextualAction,
   inspectRegistrationProgress,
   isValidPixKeyByType,
+  matchBankName,
+  POPULAR_BANKS,
   sanitizeAddressFieldValues,
   STAGE_CONFIG
 } from '../utils/registrationAssistantHelpers';
@@ -69,6 +71,7 @@ interface ChatMessage {
   showPaymentRulesCard?: boolean;
   paymentRulesAmount?: number;
   showPixTypeSelector?: boolean;
+  showBankSelector?: boolean;
   showAmountQuickChips?: boolean;
 }
 
@@ -125,6 +128,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [skippedEmail, setSkippedEmail] = useState(false);
+  const [skippedBank, setSkippedBank] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isLivenessEmbeddedOpen, setIsLivenessEmbeddedOpen] = useState(false);
@@ -140,8 +144,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
   // Always inspect live form state in real time
   const inspected = useMemo(
-    () => inspectRegistrationProgress(formSnapshot, skippedEmail),
-    [formSnapshot, skippedEmail]
+    () => inspectRegistrationProgress(formSnapshot, skippedEmail, skippedBank),
+    [formSnapshot, skippedEmail, skippedBank]
   );
   const stageInfo = STAGE_CONFIG[inspected.activeStage] || STAGE_CONFIG.general;
   const progressPct = Math.round(
@@ -161,9 +165,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         filledItems?: Array<{ label: string; value: string }>;
         targetStage?: AssistantStage;
         isSuccessNotice?: boolean;
+        effectiveSkipBank?: boolean;
       }
     ) => {
-      const nextInspected = inspectRegistrationProgress(snapshot, effectiveSkipEmail);
+      const nextInspected = inspectRegistrationProgress(
+        snapshot,
+        effectiveSkipEmail,
+        options?.effectiveSkipBank ?? skippedBank
+      );
       const cleanPrefix = prefixText.trim();
 
       if (nextInspected.isReadyToSubmit) {
@@ -213,6 +222,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
               (nextStep.key === 'monthlyIncome' && prefixLower.includes('renda')) ||
               (nextStep.key === 'requestedAmount' && prefixLower.includes('valor')) ||
               (nextStep.key === 'pixKey' && prefixLower.includes('pix')) ||
+              (nextStep.key === 'bankName' && prefixLower.includes('banco')) ||
               (nextStep.key === 'confirmSameHolder' && prefixLower.includes('titular')) ||
               (nextStep.key === 'document' && prefixLower.includes('documento')) ||
               (nextStep.key === 'liveness' && prefixLower.includes('facial')) ||
@@ -234,10 +244,11 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         paymentRulesAmount:
           nextStep?.key === 'acceptPaymentRules' ? snapshot.requestedAmount : undefined,
         showPixTypeSelector: nextStep?.key === 'pixKeyType',
+        showBankSelector: nextStep?.key === 'bankName',
         showAmountQuickChips: nextStep?.key === 'requestedAmount'
       });
     },
-    [addAssistantMessage]
+    [addAssistantMessage, skippedBank]
   );
 
   // Seed state-aware welcome message on first open
@@ -263,6 +274,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             ? formSnapshot.requestedAmount
             : undefined,
         showPixTypeSelector: inspected.nextPending?.key === 'pixKeyType',
+        showBankSelector: inspected.nextPending?.key === 'bankName',
         showAmountQuickChips: inspected.nextPending?.key === 'requestedAmount'
       }
     ]);
@@ -335,6 +347,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         setSkippedEmail(true);
       }
 
+      let effectiveSkipBank = skippedBank;
+      if (extracted.skipBank) {
+        effectiveSkipBank = true;
+        setSkippedBank(true);
+      }
+
       const applied = await onAutofillFields(extracted);
       const filledLabelsList = applied.filledSummary.map((item) => item.label);
       const filledSummaryText =
@@ -351,6 +369,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             ? `Pronto! Preenchi: ${filledSummaryText}.`
             : extracted.skipEmail
             ? 'Sem problema! Vamos seguir sem e-mail.'
+            : extracted.skipBank
+            ? 'Sem problema! Seguimos para confirmar a titularidade.'
             : 'Anotado!';
       }
 
@@ -364,11 +384,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         `${replyBase}${cepNote}`,
         {
           filledItems: applied.filledSummary.length > 0 ? applied.filledSummary : undefined,
-          targetStage: applied.targetStage || undefined
+          targetStage: applied.targetStage || undefined,
+          effectiveSkipBank
         }
       );
     },
-    [skippedEmail, onAutofillFields, pushNextStepOrReview]
+    [skippedEmail, skippedBank, onAutofillFields, pushNextStepOrReview]
   );
 
   const handleLocalFallback = useCallback(
@@ -545,7 +566,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     setMessages((prev) => [...prev, userMessage]);
 
     // Immediate client-side CPF check ONLY when CPF is active or explicitly referenced
-    const preCheckInspected = inspectRegistrationProgress(formSnapshot, skippedEmail);
+    const preCheckInspected = inspectRegistrationProgress(formSnapshot, skippedEmail, skippedBank);
     const isCpfStepNow = preCheckInspected.nextPending?.key === 'cpf';
     const isExplicitCpf = hasExplicitCpfIntent(question);
     if (detectInvalidCpfAttempt(question, preCheckInspected.nextPending?.key)) {
@@ -651,10 +672,42 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       }
     }
 
+    // Immediate bank capture when on bankName step (never marked mandatory)
+    if (preCheckInspected.nextPending?.key === 'bankName' && !question.includes('?')) {
+      const norm = question
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+      if (
+        norm === 'pular' ||
+        norm.includes('nao sei') ||
+        norm.includes('nao informar') ||
+        norm.includes('prefiro nao') ||
+        norm === 'depois'
+      ) {
+        handleSkipBank();
+        return;
+      }
+      const matchedBank = matchBankName(question);
+      if (matchedBank) {
+        setIsLoading(true);
+        try {
+          await applyExtractedAndAdvance(
+            { bankName: matchedBank },
+            `Perfeito! Banco registrado: ${matchedBank}.`
+          );
+        } finally {
+          setIsLoading(false);
+        }
+        return;
+      }
+    }
+
     setIsLoading(true);
 
     try {
-      const liveContext = buildAssistantFormContext(formSnapshot, skippedEmail);
+      const liveContext = buildAssistantFormContext(formSnapshot, skippedEmail, skippedBank);
       const response = await fetch('/api/registration-assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -706,7 +759,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         return;
       }
 
-      const liveInspected = inspectRegistrationProgress(formSnapshot, skippedEmail);
+      const liveInspected = inspectRegistrationProgress(formSnapshot, skippedEmail, skippedBank);
 
       // If client typed a direct/partial address in the address stage and API returned no fields, parse locally
       if (liveInspected.activeStage === 'address') {
@@ -761,6 +814,44 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       isSuccessNotice: true
     });
     setTimeout(() => inputRef.current?.focus(), 40);
+  };
+
+  const handleSelectBank = async (bank: string) => {
+    if (bank === 'Outro Banco') {
+      inputRef.current?.focus();
+      addAssistantMessage({
+        id: `bank-other-${Date.now()}`,
+        text: 'Sem problema! Digite o nome do seu banco ou instituição aqui embaixo.'
+      });
+      return;
+    }
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-bank-${Date.now()}`, role: 'user', text: bank }
+    ]);
+    setIsLoading(true);
+    try {
+      await applyExtractedAndAdvance(
+        { bankName: bank },
+        `Perfeito! Banco selecionado: ${bank}.`
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSkipBank = () => {
+    setSkippedBank(true);
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-bankskip-${Date.now()}`, role: 'user', text: 'Continuar sem informar o banco' }
+    ]);
+    pushNextStepOrReview(
+      formSnapshot,
+      skippedEmail,
+      'Tudo bem! Vamos seguir para confirmar a titularidade.',
+      { effectiveSkipBank: true }
+    );
   };
 
   const handleSelectQuickAmount = async (amount: number) => {
@@ -868,6 +959,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             ? formSnapshot.requestedAmount
             : undefined,
         showPixTypeSelector: inspected.nextPending?.key === 'pixKeyType',
+        showBankSelector: inspected.nextPending?.key === 'bankName',
         showAmountQuickChips: inspected.nextPending?.key === 'requestedAmount'
       }
     ]);
@@ -1235,6 +1327,52 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                           >
                             Usar chave aleatória
                           </button>
+                        </div>
+                      )}
+
+                      {/* Bank / Institution Selector (invited, never marked mandatory) */}
+                      {msg.showBankSelector && inspected.nextPending?.key === 'bankName' && (
+                        <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+                          <span className="text-xs font-bold text-slate-900 block">
+                            Banco / Instituição
+                          </span>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            {POPULAR_BANKS.filter((b) => b !== 'Outro Banco').map((bank) => {
+                              const isSelected = formSnapshot.bankName === bank;
+                              return (
+                                <button
+                                  key={bank}
+                                  type="button"
+                                  disabled={isLoading}
+                                  onClick={() => void handleSelectBank(bank)}
+                                  className={cn(
+                                    'py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all text-center truncate disabled:opacity-50',
+                                    isSelected
+                                      ? 'bg-slate-900 text-white border-slate-900'
+                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
+                                  )}
+                                >
+                                  {bank}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectBank('Outro Banco')}
+                              className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline underline-offset-2"
+                            >
+                              Outro banco (digitar)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSkipBank}
+                              className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
+                            >
+                              Continuar sem informar
+                            </button>
+                          </div>
                         </div>
                       )}
 

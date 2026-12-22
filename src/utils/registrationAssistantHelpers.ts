@@ -48,12 +48,53 @@ export interface ExtractedRegistrationFields {
   pixKeyType?: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória';
   pixKey?: string;
   bankName?: string;
+  skipBank?: boolean;
   bankAgency?: string;
   bankAccount?: string;
   accountType?: 'Corrente' | 'Poupança';
   confirmSameHolder?: boolean;
   confirmTerms?: boolean;
   notes?: string;
+}
+
+export const POPULAR_BANKS = [
+  'Nubank',
+  'Itaú',
+  'Banco do Brasil',
+  'Caixa Econômica',
+  'Bradesco',
+  'Santander',
+  'Inter',
+  'C6 Bank',
+  'PicPay',
+  'Mercado Pago',
+  'PagBank',
+  'Sicredi',
+  'Sicoob',
+  'Outro Banco'
+] as const;
+
+export function matchBankName(raw: string): string | undefined {
+  const cleaned = raw.trim().replace(/^(?:meu\s+banco\s+[eé]|banco\s*[:=-]?|uso\s+o|no\s+|na\s+|do\s+|da\s+)\s*/i, '').trim();
+  if (!cleaned || cleaned.length < 2) return undefined;
+  const norm = normalizeText(cleaned);
+
+  if (norm === 'bb' || norm.includes('banco do brasil')) return 'Banco do Brasil';
+  if (norm === 'cef' || norm.includes('caixa')) return 'Caixa Econômica';
+  if (norm === 'nu' || norm.includes('nubank') || norm.includes('nu bank')) return 'Nubank';
+  if (norm.includes('itau')) return 'Itaú';
+  if (norm.includes('bradesco')) return 'Bradesco';
+  if (norm.includes('santander')) return 'Santander';
+  if (norm === 'inter' || norm.includes('banco inter')) return 'Inter';
+  if (norm === 'c6' || norm.includes('c6 bank') || norm.includes('c6bank')) return 'C6 Bank';
+  if (norm.includes('picpay') || norm.includes('pic pay')) return 'PicPay';
+  if (norm.includes('mercado pago') || norm.includes('mercadopago')) return 'Mercado Pago';
+  if (norm.includes('pagbank') || norm.includes('pagseguro') || norm.includes('pag bank')) return 'PagBank';
+  if (norm.includes('sicredi')) return 'Sicredi';
+  if (norm.includes('sicoob')) return 'Sicoob';
+  if (norm.includes('outro')) return 'Outro Banco';
+
+  return cleaned.slice(0, 60);
 }
 
 export interface FormSnapshot {
@@ -512,7 +553,8 @@ export function formatPaymentRulesSummary(amount: number): {
  */
 export function inspectRegistrationProgress(
   snapshot: FormSnapshot,
-  skippedEmail = false
+  skippedEmail = false,
+  skippedBank = false
 ): InspectedProgress {
   const fullNameOk = isValidFullName(snapshot.fullName);
   const cpfOk = isValidCPF(snapshot.cpf);
@@ -589,6 +631,9 @@ export function inspectRegistrationProgress(
     snapshot.receivingType === 'PIX' ? `PIX (${snapshot.pixKeyType})` : 'Conta bancária',
     pixOk
   );
+  if (snapshot.bankName.trim()) {
+    filledItems.push({ key: 'bankName', label: 'Banco / Instituição' });
+  }
   register('confirmSameHolder', 'Confirmação de titularidade', snapshot.confirmSameHolder);
   register('document', `Documento (${snapshot.documentType})`, documentDone);
   register('liveness', 'Verificação facial', livenessDone);
@@ -764,6 +809,18 @@ export function inspectRegistrationProgress(
             prompt:
               'Informe o banco, agência e conta (corrente ou poupança) no seu próprio nome para recebimento.'
           };
+  } else if (
+    snapshot.receivingType === 'PIX' &&
+    !snapshot.bankName.trim() &&
+    !skippedBank
+  ) {
+    nextPending = {
+      key: 'bankName',
+      label: 'Banco / Instituição',
+      stage: 'receiving',
+      prompt:
+        'Qual é o banco ou instituição da sua chave PIX? Escolha na lista abaixo ou digite o nome.'
+    };
   } else if (!snapshot.confirmSameHolder) {
     nextPending = {
       key: 'confirmSameHolder',
@@ -843,9 +900,10 @@ export function inspectRegistrationProgress(
 
 export function buildAssistantFormContext(
   snapshot: FormSnapshot,
-  skippedEmail = false
+  skippedEmail = false,
+  skippedBank = false
 ): AssistantFormContextPayload {
-  const inspected = inspectRegistrationProgress(snapshot, skippedEmail);
+  const inspected = inspectRegistrationProgress(snapshot, skippedEmail, skippedBank);
   return {
     activeStage: inspected.activeStage,
     nextFieldKey: inspected.nextPending?.key || 'review',
@@ -916,6 +974,12 @@ export function formatFinalReviewSummary(
       label: `Recebimento (PIX ${snapshot.pixKeyType})`,
       value: snapshot.pixKey.trim()
     });
+    if (snapshot.bankName.trim()) {
+      items.push({
+        label: 'Banco / Instituição',
+        value: snapshot.bankName.trim()
+      });
+    }
   } else if (snapshot.bankName.trim()) {
     items.push({
       label: `Conta ${snapshot.accountType}`,
@@ -1530,6 +1594,24 @@ export function extractFieldsLocally(
       if (isValidPixKeyByType(selectedPixKeyType, formatted)) {
         out.pixKeyType = selectedPixKeyType;
         out.pixKey = formatted;
+      }
+    }
+  }
+
+  // Bank / Institution capture on bankName step (never marked mandatory)
+  if (nextKey === 'bankName' && !text.includes('?')) {
+    if (
+      norm === 'pular' ||
+      norm.includes('nao sei') ||
+      norm.includes('nao informar') ||
+      norm.includes('prefiro nao') ||
+      norm === 'depois'
+    ) {
+      out.skipBank = true;
+    } else {
+      const matchedBank = matchBankName(text);
+      if (matchedBank) {
+        out.bankName = matchedBank;
       }
     }
   }

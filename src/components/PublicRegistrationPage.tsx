@@ -2274,7 +2274,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                       onChange={(e) => setBankName(e.target.value)}
                       className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 outline-none transition-colors"
                     >
-                      <option value="">Selecione o banco (opcional)</option>
+                      <option value="">Selecione o banco</option>
                       {POPULAR_BANKS.map((bank) => (
                         <option key={bank} value={bank}>
                           {bank}
@@ -2315,7 +2315,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-700 block">
-                    Banco *
+                    Banco / Instituição
                   </label>
                   <input
                     type="text"
