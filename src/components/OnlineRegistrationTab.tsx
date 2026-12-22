@@ -107,6 +107,43 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
   // Identity Evidence Preview Modal State & Full Detail Modal State
   const [viewingEvidenceReg, setViewingEvidenceReg] = useState<ClientRegistration | null>(null);
   const [selectedDetailReg, setSelectedDetailReg] = useState<ClientRegistration | null>(null);
+  const [deletingTarget, setDeletingTarget] = useState<
+    | { type: 'registration'; reg: ClientRegistration }
+    | { type: 'link'; link: RegistrationLink; linkedReg?: ClientRegistration | null }
+    | null
+  >(null);
+  const [isDeletingTarget, setIsDeletingTarget] = useState(false);
+
+  const handleConfirmDeleteTarget = async () => {
+    if (!deletingTarget || isDeletingTarget) return;
+    setIsDeletingTarget(true);
+    try {
+      if (deletingTarget.type === 'registration') {
+        await Promise.resolve(onDeleteRegistration(deletingTarget.reg));
+        if (selectedDetailReg?.id === deletingTarget.reg.id) {
+          setSelectedDetailReg(null);
+        }
+      } else {
+        if (
+          generatedLinkId === deletingTarget.link.linkId ||
+          generatedLinkId === deletingTarget.link.id
+        ) {
+          setGeneratedLinkId(null);
+        }
+        if (deletingTarget.linkedReg) {
+          await Promise.resolve(onDeleteRegistration(deletingTarget.linkedReg));
+          if (selectedDetailReg?.id === deletingTarget.linkedReg.id) {
+            setSelectedDetailReg(null);
+          }
+        } else {
+          await Promise.resolve(onDeleteLink(deletingTarget.link));
+        }
+      }
+      setDeletingTarget(null);
+    } finally {
+      setIsDeletingTarget(false);
+    }
+  };
 
   const linksByLinkId = useMemo(() => {
     const map = new Map<string, RegistrationLink>();
@@ -661,47 +698,53 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     {/* Right: Aligned Actions & Primary Cue */}
                     <div className="flex items-center gap-2 shrink-0">
                       {!info.isSubmitted && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleLinkActive(link);
-                            }}
-                            aria-label={link.active ? 'Pausar link' : 'Ativar link'}
-                            title={link.active ? 'Pausar link' : 'Ativar link'}
-                            className={cn(
-                              'p-1.5 rounded-lg border transition-colors',
-                              isDark
-                                ? 'bg-white/[0.03] border-white/[0.09] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
-                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
-                            )}
-                          >
-                            <Power className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (generatedLinkId === link.linkId || generatedLinkId === link.id) {
-                                setGeneratedLinkId(null);
-                              }
-                              onDeleteLink(link);
-                            }}
-                            aria-label="Remover link"
-                            title="Remover link"
-                            className={cn(
-                              'p-1.5 rounded-lg transition-colors',
-                              isDark
-                                ? 'text-zinc-500 hover:text-red-400 hover:bg-red-500/[0.08]'
-                                : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
-                            )}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleLinkActive(link);
+                          }}
+                          aria-label={link.active ? 'Pausar link' : 'Ativar link'}
+                          title={link.active ? 'Pausar link' : 'Ativar link'}
+                          className={cn(
+                            'p-1.5 rounded-lg border transition-colors',
+                            isDark
+                              ? 'bg-white/[0.03] border-white/[0.09] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
+                          )}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (info.isSubmitted) {
+                            setDeletingTarget({
+                              type: 'link',
+                              link,
+                              linkedReg: linkedSub || null
+                            });
+                          } else {
+                            if (generatedLinkId === link.linkId || generatedLinkId === link.id) {
+                              setGeneratedLinkId(null);
+                            }
+                            onDeleteLink(link);
+                          }
+                        }}
+                        aria-label={info.isSubmitted ? 'Excluir cadastro' : 'Remover link'}
+                        title={info.isSubmitted ? 'Excluir cadastro' : 'Remover link'}
+                        className={cn(
+                          'p-1.5 rounded-lg transition-colors',
+                          isDark
+                            ? 'text-zinc-500 hover:text-red-400 hover:bg-red-500/[0.08]'
+                            : 'text-slate-400 hover:text-red-600 hover:bg-red-50'
+                        )}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
 
                       {isClickable && linkedSub && (
                         <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
@@ -1100,6 +1143,24 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                         </button>
                       )}
 
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeletingTarget({ type: 'registration', reg });
+                        }}
+                        aria-label="Excluir cadastro"
+                        title="Excluir cadastro"
+                        className={cn(
+                          'p-1.5 rounded-lg border transition-colors',
+                          isDark
+                            ? 'border-white/[0.08] text-zinc-500 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/[0.08]'
+                            : 'border-slate-200 text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50'
+                        )}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+
                       <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-400 group-hover:text-white transition-colors">
                         Detalhes
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -1125,7 +1186,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
         onOpenEvidence={(reg) => setViewingEvidenceReg(reg)}
         onApprove={(reg) => openApprovalModal(reg)}
         onReject={(reg) => onRejectRegistration(reg)}
-        onDelete={(reg) => onDeleteRegistration(reg)}
+        onDelete={(reg) => setDeletingTarget({ type: 'registration', reg })}
         onGoToClient={onGoToClient}
         getClientWhatsAppUrl={getClientWhatsAppUrl}
       />
@@ -1356,6 +1417,79 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
         }
         onClose={() => setViewingEvidenceReg(null)}
       />
+
+      {/* Delete Registration Confirmation Modal */}
+      {deletingTarget && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[260] flex items-center justify-center p-4">
+          <div
+            onClick={() => {
+              if (!isDeletingTarget) setDeletingTarget(null);
+            }}
+            className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-reg-title"
+            className="relative w-full max-w-sm rounded-2xl bg-[#0D0F14] border border-white/[0.14] shadow-2xl p-6 space-y-5"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-500/[0.1] border border-red-500/25 flex items-center justify-center text-red-400 shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3
+                  id="delete-reg-title"
+                  className="text-sm sm:text-base font-bold text-white leading-tight"
+                >
+                  Excluir cadastro
+                </h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Tem certeza que deseja excluir este cadastro? Ele será removido da lista.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] px-3.5 py-2.5 text-xs space-y-0.5">
+              <p className="font-semibold text-white truncate">
+                {deletingTarget.type === 'registration'
+                  ? deletingTarget.reg.fullName
+                  : deletingTarget.linkedReg?.fullName ||
+                    deletingTarget.link.progress?.clientLabel ||
+                    `Cadastro #${(deletingTarget.link.linkId || deletingTarget.link.id).slice(-6).toUpperCase()}`}
+              </p>
+              <p className="text-zinc-400 font-mono">
+                {deletingTarget.type === 'registration'
+                  ? `${formatBRL(deletingTarget.reg.requestedAmount)} · ${deletingTarget.reg.cpf}`
+                  : deletingTarget.linkedReg
+                  ? `${formatBRL(deletingTarget.linkedReg.requestedAmount)} · ${deletingTarget.linkedReg.cpf}`
+                  : `Link #${(deletingTarget.link.linkId || deletingTarget.link.id).slice(-6).toUpperCase()}`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={isDeletingTarget}
+                onClick={() => setDeletingTarget(null)}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] text-xs font-semibold text-zinc-200 transition-colors disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingTarget}
+                onClick={() => void handleConfirmDeleteTarget()}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {isDeletingTarget ? 'Excluindo...' : 'Excluir cadastro'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

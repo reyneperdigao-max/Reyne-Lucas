@@ -23,6 +23,7 @@ export type AssistantStage =
 
 export type AssistantAction =
   | 'use_location'
+  | 'accept_payment_rules'
   | 'start_liveness'
   | 'upload_document'
   | 'confirm_holder'
@@ -72,12 +73,14 @@ export interface FormSnapshot {
   requestedAmount: number;
   receivingType: 'PIX' | 'CONTA_BANCARIA';
   pixKeyType: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória';
+  pixKeyTypeSelected?: boolean;
   pixKey: string;
   bankName: string;
   bankAgency: string;
   bankAccount: string;
   accountType: 'Corrente' | 'Poupança';
   confirmSameHolder: boolean;
+  paymentRulesAccepted?: boolean;
   confirmTerms: boolean;
   documentType: 'RG' | 'CNH';
   documentDone: boolean;
@@ -173,7 +176,7 @@ export const STAGE_CONFIG: Record<AssistantStage, StageConfig> = {
   },
   amount: {
     label: 'Valor solicitado',
-    greeting: 'Qual valor de empréstimo você gostaria de solicitar?',
+    greeting: 'Qual valor de empréstimo você quer solicitar?',
     suggestions: [
       'Como funciona o juros de 10%?',
       'Enviar já aprova o empréstimo?',
@@ -380,6 +383,84 @@ export function extractFirstName(fullName: string): string {
   return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
 }
 
+export function formatPixKeyByType(
+  type: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória',
+  rawValue: string
+): string {
+  const clean = rawValue.trim();
+  if (type === 'CPF') return formatCPF(clean);
+  if (type === 'Celular') return formatBrPhone(clean);
+  if (type === 'E-mail') return clean.toLowerCase();
+  return clean;
+}
+
+export function isValidPixKeyByType(
+  type: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória',
+  rawValue: string
+): boolean {
+  const clean = rawValue.trim();
+  if (!clean) return false;
+  if (type === 'CPF') return isValidCPF(clean);
+  if (type === 'Celular') {
+    const digits = clean.replace(/\D/g, '');
+    return digits.length >= 10 && digits.length <= 11;
+  }
+  if (type === 'E-mail') return isValidEmailFormat(clean);
+  return clean.length >= 8;
+}
+
+export function getPixKeyValidationError(
+  type: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória',
+  rawValue: string
+): string | null {
+  const clean = rawValue.trim();
+  if (!clean) return `Informe sua chave PIX do tipo ${type}.`;
+  if (type === 'CPF' && !isValidCPF(clean)) {
+    return 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.';
+  }
+  if (type === 'Celular') {
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 11) {
+      return 'Informe um número de celular válido com DDD (10 ou 11 dígitos).';
+    }
+  }
+  if (type === 'E-mail' && !isValidEmailFormat(clean)) {
+    return 'Esse e-mail parece inválido. Confira e digite novamente (ex.: nome@email.com).';
+  }
+  if (type === 'Aleatória' && clean.length < 8) {
+    return 'Chave aleatória inválida. Confira e cole a chave completa.';
+  }
+  return null;
+}
+
+export function detectInvalidCpfAttempt(rawText: string, nextKey?: string): boolean {
+  const text = rawText.trim();
+  if (!text) return false;
+  const formattedMatch = text.match(/\b(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/);
+  const explicitMatch = text.match(/\bcpf\s*[:=-]?\s*([\d.\-\s]{11,16})/i);
+  const candidate = explicitMatch?.[1] || formattedMatch?.[1];
+  if (candidate) {
+    const digits = candidate.replace(/\D/g, '');
+    if (digits.length === 11 && !isValidCPF(digits)) return true;
+  }
+  if (nextKey === 'cpf') {
+    const onlyDigits = text.replace(/[\s.\-/]/g, '');
+    if (/^\d{11}$/.test(onlyDigits) && !isValidCPF(onlyDigits)) return true;
+  }
+  return false;
+}
+
+export function formatPaymentRulesSummary(amount: number): {
+  amount: number;
+  interest: number;
+  total30Days: number;
+} {
+  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0;
+  const interest = Math.round(safeAmount * 0.1 * 100) / 100;
+  const total30Days = Math.round((safeAmount + interest) * 100) / 100;
+  return { amount: safeAmount, interest, total30Days };
+}
+
 /**
  * Inspects the live form state field by field in the exact required registration order.
  * Never asks for a field that is already validly filled!
@@ -406,10 +487,16 @@ export function inspectRegistrationProgress(
   const professionOk = snapshot.profession.trim().length > 0;
   const incomeOk = snapshot.monthlyIncome > 0;
   const amountOk = snapshot.requestedAmount > 0;
+  const paymentRulesAccepted = amountOk && Boolean(snapshot.paymentRulesAccepted);
+
+  const pixTypeSelected =
+    snapshot.receivingType === 'PIX'
+      ? Boolean(snapshot.pixKeyTypeSelected || isValidPixKeyByType(snapshot.pixKeyType, snapshot.pixKey))
+      : true;
 
   const pixOk =
     snapshot.receivingType === 'PIX'
-      ? snapshot.pixKey.trim().length >= 3
+      ? pixTypeSelected && isValidPixKeyByType(snapshot.pixKeyType, snapshot.pixKey)
       : snapshot.bankName.trim().length >= 2 &&
         snapshot.bankAgency.trim().length >= 2 &&
         snapshot.bankAccount.trim().length >= 3;
@@ -449,7 +536,14 @@ export function inspectRegistrationProgress(
   register('profession', 'Profissão', professionOk);
   register('monthlyIncome', 'Renda mensal', incomeOk);
   register('requestedAmount', 'Valor solicitado', amountOk);
-  register('receiving', snapshot.receivingType === 'PIX' ? 'Chave PIX' : 'Conta bancária', pixOk);
+  if (amountOk) {
+    register('acceptPaymentRules', 'Formas de pagamento', paymentRulesAccepted);
+  }
+  register(
+    'receiving',
+    snapshot.receivingType === 'PIX' ? `PIX (${snapshot.pixKeyType})` : 'Conta bancária',
+    pixOk
+  );
   register('confirmSameHolder', 'Confirmação de titularidade', snapshot.confirmSameHolder);
   register('document', `Documento (${snapshot.documentType})`, documentDone);
   register('liveness', 'Verificação facial', livenessDone);
@@ -584,17 +678,39 @@ export function inspectRegistrationProgress(
       key: 'requestedAmount',
       label: 'Valor solicitado',
       stage: 'amount',
-      prompt: 'Qual valor de empréstimo você gostaria de solicitar?'
+      prompt: 'Qual valor de empréstimo você quer solicitar?'
+    };
+  } else if (!paymentRulesAccepted) {
+    const sim = formatPaymentRulesSummary(snapshot.requestedAmount);
+    nextPending = {
+      key: 'acceptPaymentRules',
+      label: 'Formas de pagamento',
+      stage: 'amount',
+      prompt: `Para o valor de ${formatBRL(sim.amount)}, a taxa é de 10% ao mês (${formatBRL(sim.interest)}) com vencimento em 30 dias. No vencimento você pode quitar o total (${formatBRL(sim.total30Days)}) ou renovar pagando apenas os juros de ${formatBRL(sim.interest)} por mais 30 dias. Se estiver de acordo, toque em Aceito para continuar.`,
+      action: 'accept_payment_rules'
+    };
+  } else if (snapshot.receivingType === 'PIX' && !pixTypeSelected) {
+    nextPending = {
+      key: 'pixKeyType',
+      label: 'Tipo de chave PIX',
+      stage: 'receiving',
+      prompt: 'Qual tipo de chave PIX você quer usar para receber? Escolha entre Celular, CPF ou E-mail.'
     };
   } else if (!pixOk) {
     nextPending =
       snapshot.receivingType === 'PIX'
         ? {
             key: 'pixKey',
-            label: 'Chave PIX',
+            label: `Chave PIX (${snapshot.pixKeyType})`,
             stage: 'receiving',
             prompt:
-              'Qual chave PIX você prefere para receber? (CPF, celular, e-mail ou chave aleatória, no seu próprio nome.)'
+              snapshot.pixKeyType === 'Celular'
+                ? 'Agora digite o número do seu celular (com DDD) cadastrado como chave PIX.'
+                : snapshot.pixKeyType === 'CPF'
+                ? 'Agora digite o CPF cadastrado como chave PIX.'
+                : snapshot.pixKeyType === 'E-mail'
+                ? 'Agora digite o e-mail cadastrado como chave PIX.'
+                : 'Agora digite ou cole sua chave aleatória do PIX.'
           }
         : {
             key: 'bankDetails',
@@ -651,7 +767,7 @@ export function inspectRegistrationProgress(
     (personalDone ? 1 : 0) +
     (addressOk ? 1 : 0) +
     (professionOk && incomeOk ? 1 : 0) +
-    (amountOk && receivingDone ? 1 : 0) +
+    (paymentRulesAccepted && receivingDone ? 1 : 0) +
     (documentDone ? 1 : 0) +
     (livenessDone ? 1 : 0) +
     (termsAccepted ? 1 : 0);
@@ -1058,7 +1174,8 @@ function parseLooseBRLNumber(text: string): number | undefined {
  */
 export function extractFieldsLocally(
   rawText: string,
-  inspected: InspectedProgress
+  inspected: InspectedProgress,
+  selectedPixKeyType?: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória'
 ): ExtractedRegistrationFields | undefined {
   const text = rawText.trim();
   if (!text) return undefined;
@@ -1334,19 +1451,26 @@ export function extractFieldsLocally(
     }
   }
 
-  if (nextKey === 'pixKey' && !text.includes('?') && text.length >= 3) {
-    if (out.email) {
-      out.pixKeyType = 'E-mail';
-      out.pixKey = out.email;
-    } else if (out.cpf) {
-      out.pixKeyType = 'CPF';
-      out.pixKey = formatCPF(out.cpf);
-    } else if (out.phone) {
+  if (nextKey === 'pixKeyType' && !text.includes('?')) {
+    if (norm === 'celular' || norm.includes('telefone') || norm.includes('whats')) {
       out.pixKeyType = 'Celular';
-      out.pixKey = formatBrPhone(out.phone);
-    } else if (!norm.includes('pix')) {
+    } else if (norm === 'cpf') {
+      out.pixKeyType = 'CPF';
+    } else if (norm === 'email' || norm === 'e-mail') {
+      out.pixKeyType = 'E-mail';
+    } else if (norm.includes('aleatoria')) {
       out.pixKeyType = 'Aleatória';
-      out.pixKey = text.slice(0, 120);
+    }
+  }
+
+  // Strictly respect the explicitly selected PIX key type (NEVER auto-assume CPF for digits!)
+  if (nextKey === 'pixKey' && !text.includes('?') && selectedPixKeyType && text.length >= 3) {
+    if (!norm.includes('pix')) {
+      const formatted = formatPixKeyByType(selectedPixKeyType, text);
+      if (isValidPixKeyByType(selectedPixKeyType, formatted)) {
+        out.pixKeyType = selectedPixKeyType;
+        out.pixKey = formatted;
+      }
     }
   }
 

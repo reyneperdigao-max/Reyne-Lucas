@@ -3138,7 +3138,15 @@ export default function App() {
     if (!user) return;
     try {
       await deleteDoc(doc(db, 'registration_links', link.id));
-      setAddSuccess('Link removido.');
+      const matchedRegs = clientRegistrations.filter(
+        (r) => r.linkId && (r.linkId === link.linkId || r.linkId === link.id)
+      );
+      await Promise.all(
+        matchedRegs.map((r) => deleteDoc(doc(db, 'client_registrations', r.id)).catch(() => {}))
+      );
+      setAddSuccess(
+        matchedRegs.length > 0 ? 'Cadastro excluído da lista.' : 'Link removido.'
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `registration_links/${link.id}`);
     }
@@ -3900,6 +3908,16 @@ export default function App() {
       void _unusedId;
 
       await deleteDoc(doc(db, 'client_registrations', reg.id));
+
+      // Also remove the linked registration_links document so Acompanhamento por Link and summary counts update immediately
+      if (reg.linkId) {
+        const matchedLink = registrationLinks.find(
+          (l) => l.linkId === reg.linkId || l.id === reg.linkId
+        );
+        const targetLinkDocId = matchedLink?.id || reg.linkId;
+        await deleteDoc(doc(db, 'registration_links', targetLinkDocId)).catch(() => {});
+      }
+
       await recordUndoEntry({
         actionType: 'registration_deleted',
         title: 'Solicitação Excluída',
@@ -3910,7 +3928,7 @@ export default function App() {
           restoredRegistration: regPayload
         }
       });
-      setAddSuccess(`Solicitação de ${reg.fullName} removida.`);
+      setAddSuccess(`Cadastro de ${reg.fullName} excluído.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `client_registrations/${reg.id}`);
     }

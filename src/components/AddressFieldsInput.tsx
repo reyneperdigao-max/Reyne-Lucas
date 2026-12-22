@@ -105,12 +105,12 @@ export const AddressFieldsInput: React.FC<AddressFieldsInputProps> = ({
     compact ? 'px-3.5 py-2.5' : 'px-3.5 py-3',
     isDark
       ? 'bg-white/[0.035] border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] text-white placeholder:text-zinc-500'
-      : 'bg-slate-50 border-slate-200 focus:border-slate-900 text-slate-900 placeholder:text-slate-400'
+      : 'bg-slate-50/80 border-slate-300/90 focus:bg-white focus:border-slate-900 text-slate-900 placeholder:text-slate-400'
   );
 
   const labelClass = cn(
     'text-[11px] font-semibold tracking-[0.01em] block',
-    isDark ? 'text-zinc-300' : 'text-slate-600'
+    isDark ? 'text-zinc-300' : 'text-slate-700'
   );
 
   return (

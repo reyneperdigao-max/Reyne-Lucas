@@ -13,6 +13,7 @@ export interface RegistrationDraftData {
   requestedAmountStr: string;
   receivingType: 'PIX' | 'CONTA_BANCARIA';
   pixKeyType: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória';
+  pixKeyTypeSelected?: boolean;
   pixKey: string;
   bankName: string;
   bankAgency: string;
@@ -20,6 +21,7 @@ export interface RegistrationDraftData {
   accountType: 'Corrente' | 'Poupança';
   accountHolder: string;
   confirmSameHolder: boolean;
+  paymentRulesAccepted?: boolean;
   confirmTerms: boolean;
   notes: string;
   idDocumentType: 'RG' | 'CNH';

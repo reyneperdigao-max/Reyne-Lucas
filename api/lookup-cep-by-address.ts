@@ -72,14 +72,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const state = normalizeBrStateToUf(typeof body.state === 'string' ? body.state : '');
   const city = typeof body.city === 'string' ? body.city.trim().slice(0, 80) : '';
   const street = typeof body.street === 'string' ? body.street.trim().slice(0, 100) : '';
+  const neighborhood =
+    typeof body.neighborhood === 'string' ? body.neighborhood.trim().slice(0, 80) : '';
 
-  if (!state || city.length < 2 || street.length < 3) {
-    res.status(400).json({ error: 'Informe estado (UF), cidade e rua para consultar o CEP.' });
+  if (!state || city.length < 2) {
+    res.status(400).json({ error: 'Informe estado (UF) e cidade para consultar o CEP.' });
     return;
   }
 
+  const queryTerm = street.length >= 3 ? street : neighborhood.length >= 3 ? neighborhood : city;
+  const queryMode: 'street' | 'neighborhood' | 'city' =
+    street.length >= 3 ? 'street' : neighborhood.length >= 3 ? 'neighborhood' : 'city';
+
   try {
-    const url = `https://viacep.com.br/ws/${encodeURIComponent(state)}/${encodeURIComponent(city)}/${encodeURIComponent(street)}/json/`;
+    const url = `https://viacep.com.br/ws/${encodeURIComponent(state)}/${encodeURIComponent(city)}/${encodeURIComponent(queryTerm)}/json/`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 7000);
     const upstream = await fetch(url, {
@@ -106,8 +112,30 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       return;
     }
 
-    const best = list[0];
-    const cepDigits = (best.cep || '').replace(/\D/g, '').slice(0, 8);
+    const cleanDigits = (v?: string) => (v || '').replace(/\D/g, '').slice(0, 8);
+    let best: (typeof list)[number] | null = null;
+    if (queryMode === 'street') {
+      best = list[0];
+    } else if (queryMode === 'neighborhood') {
+      const valid = list.filter((item) => cleanDigits(item.cep).length === 8);
+      best = valid.length === 1 ? valid[0] : null;
+    } else {
+      const cityOnly = list.filter(
+        (item) =>
+          cleanDigits(item.cep).length === 8 &&
+          !(item.logradouro || '').trim() &&
+          !(item.bairro || '').trim()
+      );
+      if (cityOnly.length === 1) best = cityOnly[0];
+      else if (list.length === 1 && !(list[0].logradouro || '').trim()) best = list[0];
+    }
+
+    if (!best) {
+      res.status(404).json({ error: 'Não foi possível determinar o CEP exato sem a rua.' });
+      return;
+    }
+
+    const cepDigits = cleanDigits(best.cep);
     if (cepDigits.length !== 8) {
       res.status(404).json({ error: 'CEP não localizado.' });
       return;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import {
   User,
@@ -12,6 +13,7 @@ import {
   AlertCircle,
   Search,
   ChevronDown,
+  ChevronLeft,
   ShieldCheck,
   Sparkles,
   FileText,
@@ -55,6 +57,9 @@ import {
 } from './RegistrationHelpAssistant';
 import {
   formatFilledFieldsSummary,
+  formatPixKeyByType,
+  getPixKeyValidationError,
+  isValidPixKeyByType,
   matchProfessionOption,
   sanitizeAddressFieldValues
 } from '../utils/registrationAssistantHelpers';
@@ -119,7 +124,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   const [requestedAmountStr, setRequestedAmountStr] = useState('');
 
   const [receivingType, setReceivingType] = useState<'PIX' | 'CONTA_BANCARIA'>('PIX');
-  const [pixKeyType, setPixKeyType] = useState<'CPF' | 'Celular' | 'E-mail' | 'Aleatória'>('CPF');
+  const [pixKeyType, setPixKeyType] = useState<'CPF' | 'Celular' | 'E-mail' | 'Aleatória'>('Celular');
+  const [pixKeyTypeSelected, setPixKeyTypeSelected] = useState(false);
   const [pixKey, setPixKey] = useState('');
   const [bankName, setBankName] = useState('');
   const [bankAgency, setBankAgency] = useState('');
@@ -127,6 +133,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   const [accountType, setAccountType] = useState<'Corrente' | 'Poupança'>('Corrente');
   const [accountHolder, setAccountHolder] = useState('');
   const [confirmSameHolder, setConfirmSameHolder] = useState(false);
+  const [paymentRulesAccepted, setPaymentRulesAccepted] = useState(false);
   const [confirmTerms, setConfirmTerms] = useState(false);
   const [notes, setNotes] = useState('');
 
@@ -152,6 +159,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isLivenessModalOpen, setIsLivenessModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isLivenessModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isLivenessModalOpen]);
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
@@ -282,6 +299,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           ) {
             setPixKeyType(savedDraft.pixKeyType);
           }
+          if (typeof savedDraft.pixKeyTypeSelected === 'boolean') {
+            setPixKeyTypeSelected(savedDraft.pixKeyTypeSelected);
+          } else if (
+            savedDraft.pixKey &&
+            (savedDraft.pixKeyType === 'CPF' ||
+              savedDraft.pixKeyType === 'Celular' ||
+              savedDraft.pixKeyType === 'E-mail' ||
+              savedDraft.pixKeyType === 'Aleatória') &&
+            isValidPixKeyByType(savedDraft.pixKeyType, savedDraft.pixKey)
+          ) {
+            setPixKeyTypeSelected(true);
+          }
           if (typeof savedDraft.pixKey === 'string') setPixKey(savedDraft.pixKey);
           if (typeof savedDraft.bankName === 'string') setBankName(savedDraft.bankName);
           if (typeof savedDraft.bankAgency === 'string') setBankAgency(savedDraft.bankAgency);
@@ -294,6 +323,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           }
           if (typeof savedDraft.confirmSameHolder === 'boolean') {
             setConfirmSameHolder(savedDraft.confirmSameHolder);
+          }
+          if (typeof savedDraft.paymentRulesAccepted === 'boolean') {
+            setPaymentRulesAccepted(savedDraft.paymentRulesAccepted);
           }
           if (typeof savedDraft.confirmTerms === 'boolean') {
             setConfirmTerms(savedDraft.confirmTerms);
@@ -391,14 +423,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const livePixDone = useMemo(() => {
     if (receivingType === 'PIX') {
-      return pixKey.trim().length >= 3;
+      return isValidPixKeyByType(pixKeyType, pixKey);
     }
     return (
       bankName.trim().length >= 2 &&
       bankAgency.trim().length >= 2 &&
       bankAccount.trim().length >= 3
     );
-  }, [receivingType, pixKey, bankName, bankAgency, bankAccount]);
+  }, [receivingType, pixKeyType, pixKey, bankName, bankAgency, bankAccount]);
 
   const liveAddressDone = useMemo(() => {
     return (
@@ -457,12 +489,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       requestedAmount: parseCurrencyBRL(requestedAmountStr),
       receivingType,
       pixKeyType,
+      pixKeyTypeSelected,
       pixKey,
       bankName,
       bankAgency,
       bankAccount,
       accountType,
       confirmSameHolder,
+      paymentRulesAccepted,
       confirmTerms,
       documentType: idDocumentType,
       documentDone: liveDocumentDone,
@@ -480,12 +514,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       requestedAmountStr,
       receivingType,
       pixKeyType,
+      pixKeyTypeSelected,
       pixKey,
       bankName,
       bankAgency,
       bankAccount,
       accountType,
       confirmSameHolder,
+      paymentRulesAccepted,
       confirmTerms,
       idDocumentType,
       liveDocumentDone,
@@ -511,6 +547,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       requestedAmountStr,
       receivingType,
       pixKeyType,
+      pixKeyTypeSelected,
       pixKey,
       bankName,
       bankAgency,
@@ -518,6 +555,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       accountType,
       accountHolder,
       confirmSameHolder,
+      paymentRulesAccepted,
       confirmTerms,
       notes,
       idDocumentType,
@@ -547,6 +585,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     requestedAmountStr,
     receivingType,
     pixKeyType,
+    pixKeyTypeSelected,
     pixKey,
     bankName,
     bankAgency,
@@ -554,6 +593,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     accountType,
     accountHolder,
     confirmSameHolder,
+    paymentRulesAccepted,
     confirmTerms,
     notes,
     idDocumentType,
@@ -776,7 +816,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     setMonthlyIncomeStr('');
     setRequestedAmountStr('');
     setReceivingType('PIX');
-    setPixKeyType('CPF');
+    setPixKeyType('Celular');
+    setPixKeyTypeSelected(false);
     setPixKey('');
     setBankName('');
     setBankAgency('');
@@ -784,6 +825,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     setAccountType('Corrente');
     setAccountHolder('');
     setConfirmSameHolder(false);
+    setPaymentRulesAccepted(false);
     setConfirmTerms(false);
     setNotes('');
     setIdDocumentType('RG');
@@ -832,10 +874,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         markStage('personal');
       }
       if (fields.cpf) {
-        const formatted = formatCPF(fields.cpf);
-        setCpf(formatted);
-        updatedSnapshot.cpf = formatted;
-        markStage('personal');
+        if (isValidCPF(fields.cpf)) {
+          const formatted = formatCPF(fields.cpf);
+          setCpf(formatted);
+          updatedSnapshot.cpf = formatted;
+          mergedFields.cpf = formatted;
+          markStage('personal');
+        } else {
+          delete mergedFields.cpf;
+        }
       }
       if (fields.phone) {
         const formatted = formatBrPhone(fields.phone);
@@ -937,7 +984,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             console.error('[assistant-cep] Falha ao consultar ViaCEP:', err);
             cepLookupFailed = true;
           }
-        } else if (!nextCep && nextStreet && nextCity && nextState) {
+        } else if (!nextCep && nextCity && nextState) {
           try {
             const res = await fetch('/api/lookup-cep-by-address', {
               method: 'POST',
@@ -945,7 +992,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               body: JSON.stringify({
                 state: nextState,
                 city: nextCity,
-                street: nextStreet
+                street: nextStreet,
+                neighborhood: nextNeighborhood
               })
             });
             if (res.ok) {
@@ -1057,6 +1105,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       }
 
       if (typeof fields.requestedAmount === 'number' && fields.requestedAmount > 0) {
+        const prevAmount = liveFormSnapshot.requestedAmount;
         setRequestedAmountStr(
           fields.requestedAmount.toLocaleString('pt-BR', {
             minimumFractionDigits: 2,
@@ -1064,19 +1113,36 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           })
         );
         updatedSnapshot.requestedAmount = fields.requestedAmount;
+        if (Math.abs(fields.requestedAmount - prevAmount) > 0.009) {
+          setPaymentRulesAccepted(false);
+          updatedSnapshot.paymentRulesAccepted = false;
+        }
         markStage('amount');
       }
 
       if (fields.pixKey || fields.pixKeyType) {
+        const targetType = fields.pixKeyType || pixKeyType;
         setReceivingType('PIX');
         updatedSnapshot.receivingType = 'PIX';
         if (fields.pixKeyType) {
           setPixKeyType(fields.pixKeyType);
+          setPixKeyTypeSelected(true);
           updatedSnapshot.pixKeyType = fields.pixKeyType;
+          updatedSnapshot.pixKeyTypeSelected = true;
         }
         if (fields.pixKey) {
-          setPixKey(fields.pixKey);
-          updatedSnapshot.pixKey = fields.pixKey;
+          const formattedKey = formatPixKeyByType(targetType, fields.pixKey);
+          if (isValidPixKeyByType(targetType, formattedKey)) {
+            setPixKey(formattedKey);
+            updatedSnapshot.pixKey = formattedKey;
+            mergedFields.pixKey = formattedKey;
+            if (!fields.pixKeyType) {
+              setPixKeyTypeSelected(true);
+              updatedSnapshot.pixKeyTypeSelected = true;
+            }
+          } else {
+            delete mergedFields.pixKey;
+          }
         }
         markStage('receiving');
       }
@@ -1135,7 +1201,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         cepFound
       };
     },
-    [liveFormSnapshot, structuredAddress]
+    [liveFormSnapshot, structuredAddress, pixKeyType]
   );
 
   const handleJumpToPendingStep = () => {
@@ -1226,11 +1292,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     let receivingDetails = '';
 
     if (receivingType === 'PIX') {
-      if (!pixKey.trim()) {
-        setErrorMsg('Informe sua Chave PIX para recebimento.');
+      const pixErr = getPixKeyValidationError(pixKeyType, pixKey);
+      if (pixErr) {
+        setErrorMsg(pixErr);
+        receivingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return false;
       }
-      receivingDetails = `PIX (${pixKeyType}): ${pixKey.trim()}${bankName.trim() ? ` | Banco: ${bankName.trim()}` : ''} | Titular: ${holder}`;
+      const formattedPixKey = formatPixKeyByType(pixKeyType, pixKey);
+      receivingDetails = `PIX (${pixKeyType}): ${formattedPixKey}${bankName.trim() ? ` | Banco: ${bankName.trim()}` : ''} | Titular: ${holder}`;
     } else {
       if (!bankName.trim() || !bankAgency.trim() || !bankAccount.trim()) {
         setErrorMsg('Preencha banco, agência e conta para recebimento.');
@@ -1299,7 +1368,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
       if (receivingType === 'PIX') {
         payload.pixKeyType = pixKeyType;
-        payload.pixKey = pixKey.trim().slice(0, 200);
+        payload.pixKey = formatPixKeyByType(pixKeyType, pixKey).slice(0, 200);
         if (bankName.trim()) payload.bankName = bankName.trim().slice(0, 100);
       } else {
         payload.bankName = bankName.trim().slice(0, 100);
@@ -1362,10 +1431,12 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'loading') {
     return (
-      <div className="min-h-dvh w-full bg-[#06070A] text-white flex flex-col items-center justify-center p-6 gap-4">
-        <NexusLogo className="w-12 h-12" />
-        <div className="w-7 h-7 border-2 border-white/15 border-t-white rounded-full animate-spin" />
-        <p className="text-xs font-medium tracking-[0.04em] text-zinc-400">
+      <div className="min-h-dvh w-full bg-[#F1F3F6] text-slate-900 flex flex-col items-center justify-center p-6 gap-4">
+        <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center shadow-lg">
+          <NexusLogo className="w-9 h-9" />
+        </div>
+        <div className="w-7 h-7 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
+        <p className="text-xs font-medium tracking-[0.03em] text-slate-600">
           Carregando cadastro seguro...
         </p>
       </div>
@@ -1374,19 +1445,21 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'already_submitted') {
     return (
-      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-5">
-        <div className="max-w-md w-full bg-[#0D0F14] border border-white/[0.14] rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-2xl">
+      <div className="min-h-dvh w-full bg-[#F1F3F6] text-slate-900 flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-white border border-slate-200/90 rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
           <div className="flex justify-center">
-            <NexusLogo className="w-12 h-12" />
+            <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center shadow-md">
+              <NexusLogo className="w-9 h-9" />
+            </div>
           </div>
-          <div className="w-12 h-12 mx-auto rounded-full bg-white/[0.08] border border-white/[0.2] flex items-center justify-center text-white">
+          <div className="w-12 h-12 mx-auto rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-lg font-bold tracking-tight text-white">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900">
               Cadastro já concluído
             </h1>
-            <p className="text-xs text-zinc-400 leading-relaxed">
+            <p className="text-xs text-slate-600 leading-relaxed">
               Este link exclusivo já foi utilizado e seu cadastro foi enviado para análise. Caso precise de um novo link, solicite ao seu consultor.
             </p>
           </div>
@@ -1397,19 +1470,21 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (linkStatus === 'invalid') {
     return (
-      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-5">
-        <div className="max-w-md w-full bg-[#0D0F14] border border-white/[0.12] rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-2xl">
+      <div className="min-h-dvh w-full bg-[#F1F3F6] text-slate-900 flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-white border border-slate-200/90 rounded-2xl p-7 sm:p-8 text-center space-y-5 shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
           <div className="flex justify-center">
-            <NexusLogo className="w-12 h-12" />
+            <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center shadow-md">
+              <NexusLogo className="w-9 h-9" />
+            </div>
           </div>
-          <div className="w-12 h-12 mx-auto rounded-full bg-white/[0.06] border border-white/[0.18] flex items-center justify-center text-zinc-200">
+          <div className="w-12 h-12 mx-auto rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
             <AlertCircle className="w-6 h-6" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-lg font-bold tracking-tight text-white">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900">
               Link indisponível
             </h1>
-            <p className="text-xs text-zinc-400 leading-relaxed">
+            <p className="text-xs text-slate-600 leading-relaxed">
               Este link de cadastro online está pausado, expirado ou não foi encontrado. Entre em contato com seu consultor para receber um novo link.
             </p>
           </div>
@@ -1420,70 +1495,72 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   if (submittedProtocol && submittedSummary) {
     return (
-      <div className="min-h-dvh w-full bg-[#06070A] text-white flex items-center justify-center p-4 sm:p-8">
-        <div className="max-w-lg w-full bg-[#0D0F14] border border-white/[0.16] rounded-2xl p-6 sm:p-8 text-center space-y-6 shadow-2xl relative overflow-hidden">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_rgba(255,255,255,0.08)_0%,_transparent_60%)] pointer-events-none" />
+      <div className="min-h-dvh w-full bg-[#F1F3F6] text-slate-900 flex items-center justify-center p-4 sm:p-8">
+        <div className="max-w-lg w-full bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 text-center space-y-6 shadow-[0_14px_44px_rgba(15,23,42,0.08)] relative overflow-hidden">
+          <div className="absolute inset-x-0 top-0 h-32 bg-[radial-gradient(ellipse_at_top,_rgba(226,232,240,0.65)_0%,_transparent_70%)] pointer-events-none" />
 
           <div className="relative z-10 flex flex-col items-center space-y-4">
             <div className="flex items-center gap-3">
-              <NexusLogo className="w-10 h-10" />
+              <div className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shadow-sm">
+                <NexusLogo className="w-7 h-7" />
+              </div>
               <div className="text-left">
-                <p className="text-sm font-bold tracking-[0.06em] uppercase text-white leading-tight">
+                <p className="text-sm font-bold tracking-[0.06em] uppercase text-slate-900 leading-tight">
                   Nexus Private
                 </p>
                 {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private' && (
-                  <p className="text-[11px] text-zinc-400 leading-tight">
-                    Credor: <span className="text-zinc-200 font-medium">{linkData.lenderName}</span>
+                  <p className="text-[11px] text-slate-500 leading-tight">
+                    Credor: <span className="text-slate-900 font-semibold">{linkData.lenderName}</span>
                   </p>
                 )}
               </div>
             </div>
 
-            <div className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.2)]">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
               <CheckCircle2 className="w-7 h-7" />
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-[11px] font-medium tracking-[0.08em] uppercase text-zinc-400 tabular-nums">
+              <p className="text-[11px] font-semibold tracking-[0.08em] uppercase text-slate-500 tabular-nums">
                 Protocolo {submittedProtocol}
               </p>
-              <h1 className="text-xl font-bold tracking-tight text-white">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900">
                 Solicitação enviada
               </h1>
-              <p className="text-xs text-zinc-400 leading-relaxed max-w-sm mx-auto">
-                Recebemos seu cadastro com sucesso, <span className="text-white font-semibold">{submittedSummary.name}</span>. Seus dados já estão em análise.
+              <p className="text-xs text-slate-600 leading-relaxed max-w-sm mx-auto">
+                Recebemos seu cadastro com sucesso, <span className="text-slate-900 font-semibold">{submittedSummary.name}</span>. Seus dados já estão em análise.
               </p>
             </div>
 
-            <div className="w-full bg-white/[0.03] border border-white/[0.1] rounded-xl p-4 text-left space-y-3">
-              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-                <span className="text-xs text-zinc-400">Valor solicitado</span>
-                <span className="text-base font-bold text-white font-mono tabular-nums">
+            <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-left space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <span className="text-xs text-slate-500 font-medium">Valor solicitado</span>
+                <span className="text-base font-bold text-slate-900 font-mono tabular-nums">
                   {formatBRL(submittedSummary.amount)}
                 </span>
               </div>
               <div>
-                <span className="text-[11px] text-zinc-400 block mb-0.5">
+                <span className="text-[11px] text-slate-500 block mb-0.5 font-medium">
                   Dados para recebimento
                 </span>
-                <p className="text-xs font-medium text-zinc-200 break-words">
+                <p className="text-xs font-semibold text-slate-900 break-words">
                   {submittedSummary.receiving}
                 </p>
               </div>
-              <div className="pt-3 border-t border-white/[0.08] grid grid-cols-2 gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
+              <div className="pt-3 border-t border-slate-200 grid grid-cols-2 gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span>Frente {submittedSummary.documentType}</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-100">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Prova de vida</span>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Verificação facial</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-zinc-300">
-              <ShieldCheck className="w-4 h-4 text-white shrink-0" />
+            <div className="flex items-center gap-2 text-xs text-slate-600 font-medium">
+              <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0" />
               <span>Em breve retornaremos com a aprovação.</span>
             </div>
           </div>
@@ -1493,61 +1570,69 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   }
 
   return (
-    <div className="min-h-dvh w-full bg-[#06070A] text-white py-3.5 px-3 sm:py-8 sm:px-6 relative overflow-x-clip">
-      {/* Subtle monochrome silver ambient light */}
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(circle_at_15%_0%,_rgba(255,255,255,0.06)_0%,_transparent_45%),radial-gradient(circle_at_85%_100%,_rgba(255,255,255,0.03)_0%,_transparent_45%)]" />
+    <div className="min-h-dvh w-full bg-[#F1F3F6] text-slate-900 py-4 px-3 sm:py-9 sm:px-6 relative overflow-x-clip">
+      {/* Subtle platinum/white top illumination */}
+      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top,_rgba(255,255,255,0.95)_0%,_rgba(241,243,246,0)_62%),radial-gradient(circle_at_90%_100%,_rgba(226,232,240,0.45)_0%,_transparent_45%)]" />
 
-      <div className="max-w-2xl mx-auto relative z-10 space-y-3.5 sm:space-y-4">
-        {/* Compact Executive Header */}
-        <header className="bg-[#0D0F14]/95 border border-white/[0.13] rounded-2xl px-4 py-3.5 sm:px-6 sm:py-4 shadow-xl">
+      <div className="max-w-2xl mx-auto relative z-10 space-y-4 sm:space-y-5">
+        {/* Executive Light Silver-and-White Header */}
+        <header className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-6 shadow-[0_8px_30px_rgba(15,23,42,0.06)] space-y-3.5">
           <div className="flex items-center gap-3.5">
-            <NexusLogo className="w-10 h-10 sm:w-11 sm:h-11 shrink-0" />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                <h1 className="text-base sm:text-lg font-bold tracking-[0.04em] uppercase text-white leading-tight whitespace-nowrap">
-                  Nexus <span className="text-zinc-300 font-semibold">Private</span>
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0 shadow-[0_4px_14px_rgba(15,23,42,0.18)]">
+              <NexusLogo className="w-7 h-7 sm:w-8 sm:h-8" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-[0.05em] uppercase text-slate-900 leading-tight whitespace-nowrap">
+                  Nexus <span className="text-slate-500 font-semibold">Private</span>
                 </h1>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap">
-                  <Lock className="w-3 h-3 text-zinc-300 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                  <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   Cadastro seguro
                 </span>
               </div>
-              <p className="text-xs text-zinc-300 leading-snug truncate">
-                <span className="text-zinc-500">Credor:</span>{' '}
-                <span className="font-medium text-zinc-100">
-                  {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private'
-                    ? linkData.lenderName
-                    : 'Credor Autorizado'}
-                </span>
+              <p className="text-[11px] sm:text-xs text-slate-500 leading-snug mt-0.5">
+                Formulário oficial para análise de crédito. Suas informações são confidenciais.
               </p>
             </div>
           </div>
-          <p className="mt-2.5 pt-2.5 border-t border-white/[0.07] text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
-            Preencha os dados abaixo para análise de crédito. Todas as informações são confidenciais.
-          </p>
+
+          <div className="rounded-xl bg-gradient-to-r from-slate-50 via-slate-100/90 to-slate-50 border border-slate-200/90 px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500 block leading-tight">
+                Credor responsável
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-slate-900 tracking-[0.015em] block truncate mt-0.5">
+                {linkData?.lenderName && linkData.lenderName.trim().toLowerCase() !== 'nexus private'
+                  ? linkData.lenderName
+                  : 'Credor Autorizado'}
+              </span>
+            </div>
+            <ShieldCheck className="w-5 h-5 text-slate-400 shrink-0" />
+          </div>
         </header>
 
         {/* Registration Form */}
         <form
           onSubmit={handleSubmit}
-          className="bg-[#0D0F14]/95 border border-white/[0.1] rounded-2xl p-4 sm:p-7 shadow-xl space-y-7"
+          className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-7 md:p-8 shadow-[0_10px_36px_rgba(15,23,42,0.05)] space-y-8"
         >
           {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-red-500/[0.08] border border-red-400/30 text-red-300 text-xs font-medium flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
               <span className="leading-relaxed">{errorMsg}</span>
             </div>
           )}
 
           {hasRestoredDraft && (
-            <div className="rounded-xl bg-white/[0.03] border border-white/[0.14] px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-zinc-200 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white leading-tight">
+                  <p className="text-xs font-semibold text-slate-900 leading-tight">
                     Progresso retomado automaticamente
                   </p>
-                  <p className="text-[11px] text-zinc-400 leading-snug">
+                  <p className="text-[11px] text-slate-500 leading-snug">
                     Seus dados salvos neste link foram restaurados.
                   </p>
                 </div>
@@ -1556,14 +1641,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 <button
                   type="button"
                   onClick={handleJumpToPendingStep}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.16] text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-[11px] font-semibold text-white transition-colors whitespace-nowrap"
                 >
                   Ir para etapa pendente
                 </button>
                 <button
                   type="button"
                   onClick={handleResetLocalDraft}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-zinc-400 hover:text-white transition-colors whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors whitespace-nowrap"
                 >
                   Limpar
                 </button>
@@ -1573,15 +1658,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 1: Dados Pessoais */}
           <div ref={personalSectionRef} className="space-y-4 scroll-mt-4">
-            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/90">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                 <User className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                   1. Dados Pessoais
                 </h2>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] sm:text-xs text-slate-500">
                   Identificação e contato do solicitante
                 </p>
               </div>
@@ -1589,7 +1674,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   Nome completo *
                 </label>
                 <input
@@ -1598,16 +1683,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Ex: João da Silva Santos"
-                  className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                  className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   CPF *
                 </label>
                 <div className="relative">
-                  <FileText className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <FileText className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1617,26 +1702,26 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     placeholder="000.000.000-00"
                     maxLength={14}
                     className={cn(
-                      "w-full rounded-xl bg-white/[0.035] border pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums",
+                      "w-full rounded-xl bg-slate-50/80 border pl-10 pr-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono tabular-nums",
                       cpf.replace(/\D/g, '').length === 11
                         ? isValidCPF(cpf)
-                          ? "border-white/45 focus:border-white/70"
-                          : "border-red-400/60"
-                        : "border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05]"
+                          ? "border-emerald-500/70 bg-emerald-50/20 focus:border-emerald-600 focus:bg-white"
+                          : "border-red-400 bg-red-50/20 focus:border-red-500"
+                        : "border-slate-300/90 focus:border-slate-900 focus:bg-white"
                     )}
                   />
                 </div>
                 {cpf.replace(/\D/g, '').length === 11 && !isValidCPF(cpf) && (
-                  <p className="text-[11px] text-red-400 font-medium">CPF inválido</p>
+                  <p className="text-[11px] text-red-600 font-medium">CPF inválido</p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   Telefone / WhatsApp *
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="tel"
                     inputMode="tel"
@@ -1645,47 +1730,44 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     onChange={(e) => setPhone(formatBrPhone(e.target.value))}
                     placeholder="(00) 00000-0000"
                     maxLength={15}
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white pl-10 pr-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   E-mail *
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seuemail@exemplo.com"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white pl-10 pr-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
                   />
                 </div>
-                <p className="text-[11px] text-zinc-500 leading-snug">
-                  Para acesso ao Portal do Cliente e envio de cobranças.
-                </p>
               </div>
 
-              <div className="sm:col-span-2 pt-1.5">
+              <div className="sm:col-span-2 pt-1">
                 <div
                   ref={addressSectionRef}
-                  className="rounded-xl border border-white/[0.09] bg-white/[0.018] p-3.5 sm:p-4 space-y-3 scroll-mt-4"
+                  className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 sm:p-4 space-y-3 scroll-mt-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-[11px] font-semibold text-zinc-200">
-                      <MapPin className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                      <MapPin className="w-4 h-4 text-slate-600 shrink-0" />
                       <span>Endereço residencial *</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setIsHelpOpen(true)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors shrink-0"
                     >
-                      <HelpCircle className="w-3 h-3" />
+                      <HelpCircle className="w-3.5 h-3.5" />
                       Dúvida?
                     </button>
                   </div>
@@ -1693,7 +1775,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={structuredAddress}
                     onChange={setStructuredAddress}
                     required
-                    isDark
+                    isDark={false}
                   />
                 </div>
               </div>
@@ -1702,16 +1784,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 2: Profissão e Renda */}
           <div ref={professionSectionRef} className="space-y-4 scroll-mt-4">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/90">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                   <Briefcase className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                  <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                     2. Profissão e Renda
                   </h2>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-[11px] sm:text-xs text-slate-500">
                     Atividade profissional e ganho mensal
                   </p>
                 </div>
@@ -1719,9 +1801,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               <button
                 type="button"
                 onClick={() => setIsHelpOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors shrink-0"
               >
-                <HelpCircle className="w-3 h-3" />
+                <HelpCircle className="w-3.5 h-3.5" />
                 Dúvida?
               </button>
             </div>
@@ -1732,49 +1814,49 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 className="space-y-1.5 relative"
                 ref={professionDropdownRef}
               >
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   Profissão *
                 </label>
                 <button
                   type="button"
                   onClick={() => setIsProfessionDropdownOpen((o) => !o)}
                   className={cn(
-                    "w-full rounded-xl bg-white/[0.035] border px-3.5 py-3 text-base sm:text-sm text-left flex items-center justify-between gap-2 transition-colors",
+                    "w-full rounded-xl bg-slate-50/80 border px-3.5 py-3 text-base sm:text-sm text-left flex items-center justify-between gap-2 transition-colors",
                     isProfessionDropdownOpen
-                      ? "border-white/55 bg-white/[0.05]"
-                      : "border-white/[0.12] hover:border-white/25"
+                      ? "border-slate-900 bg-white"
+                      : "border-slate-300/90 hover:border-slate-400"
                   )}
                 >
-                  <span className={profession ? "text-white font-medium truncate" : "text-zinc-500 truncate"}>
+                  <span className={profession ? "text-slate-900 font-medium truncate" : "text-slate-400 truncate"}>
                     {profession || 'Selecione sua profissão'}
                   </span>
                   <ChevronDown
                     className={cn(
-                      "w-4 h-4 text-zinc-400 shrink-0 transition-transform",
-                      isProfessionDropdownOpen && "rotate-180 text-white"
+                      "w-4 h-4 text-slate-500 shrink-0 transition-transform",
+                      isProfessionDropdownOpen && "rotate-180 text-slate-900"
                     )}
                   />
                 </button>
 
                 {isProfessionDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#12151C] border border-white/20 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.9)] overflow-hidden">
-                    <div className="p-2.5 border-b border-white/[0.08] bg-black/40">
+                  <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-white border border-slate-200 rounded-xl shadow-[0_20px_50px_rgba(15,23,42,0.16)] overflow-hidden">
+                    <div className="p-2.5 border-b border-slate-200 bg-slate-50">
                       <div className="relative">
-                        <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={professionSearch}
                           onChange={(e) => setProfessionSearch(e.target.value)}
                           placeholder="Buscar profissão..."
                           autoFocus
-                          className="w-full rounded-lg bg-white/[0.04] border border-white/[0.12] focus:border-white/50 pl-9 pr-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 outline-none"
+                          className="w-full rounded-lg bg-white border border-slate-300 focus:border-slate-900 pl-9 pr-3 py-2 text-base sm:text-xs text-slate-900 placeholder:text-slate-400 outline-none"
                         />
                       </div>
                     </div>
                     <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
                       {Object.keys(groupedProfessions).length === 0 ? (
                         <div className="p-4 text-center space-y-2">
-                          <p className="text-xs text-zinc-400">Profissão não encontrada na lista.</p>
+                          <p className="text-xs text-slate-500">Profissão não encontrada na lista.</p>
                           <button
                             type="button"
                             onClick={() => {
@@ -1782,7 +1864,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                               setCustomProfession(professionSearch);
                               setIsProfessionDropdownOpen(false);
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-white text-black text-[11px] font-semibold"
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
                           >
                             Usar &quot;{professionSearch}&quot;
                           </button>
@@ -1790,7 +1872,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                       ) : (
                         (Object.entries(groupedProfessions) as [string, string[]][]).map(([category, items]) => (
                           <div key={category}>
-                            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
+                            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                               {category}
                             </div>
                             {items.map((item) => (
@@ -1804,8 +1886,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                                 className={cn(
                                   "w-full text-left px-3 py-2 rounded-lg text-xs transition-colors flex items-center justify-between",
                                   profession === item
-                                    ? "bg-white text-black font-semibold"
-                                    : "text-zinc-200 hover:bg-white/[0.08]"
+                                    ? "bg-slate-900 text-white font-semibold"
+                                    : "text-slate-700 hover:bg-slate-100"
                                 )}
                               >
                                 <span>{item}</span>
@@ -1826,7 +1908,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={customProfession}
                     onChange={(e) => setCustomProfession(e.target.value)}
                     placeholder="Digite sua profissão..."
-                    className="mt-2 w-full rounded-xl bg-white/[0.035] border border-white/25 px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-white/55"
+                    className="mt-2 w-full rounded-xl bg-slate-50/80 border border-slate-300/90 px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-900 focus:bg-white"
                   />
                 )}
               </div>
@@ -1835,11 +1917,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 ref={incomeFieldRef}
                 className="space-y-1.5 scroll-mt-4"
               >
-                <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                <label className="text-xs font-semibold text-slate-700 block">
                   Renda mensal *
                 </label>
                 <div className="relative">
-                  <span className="text-xs font-semibold text-zinc-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                  <span className="text-xs font-semibold text-slate-600 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">
                     R$
                   </span>
                   <input
@@ -1849,7 +1931,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={monthlyIncomeStr}
                     onChange={(e) => setMonthlyIncomeStr(formatCurrencyInputBRL(e.target.value))}
                     placeholder="0,00"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] pl-10 pr-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono font-semibold tabular-nums"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white pl-10 pr-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono font-semibold tabular-nums"
                   />
                 </div>
               </div>
@@ -1858,15 +1940,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 3: Valor do Empréstimo */}
           <div ref={amountSectionRef} className="space-y-4 scroll-mt-4">
-            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/90">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                 <DollarSign className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                   3. Valor do Empréstimo
                 </h2>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] sm:text-xs text-slate-500">
                   Quanto você precisa solicitar?
                 </p>
               </div>
@@ -1874,7 +1956,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
             <div className="space-y-3">
               <div className="relative">
-                <span className="text-sm font-semibold text-zinc-300 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">
+                <span className="text-sm font-semibold text-slate-600 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none">
                   R$
                 </span>
                 <input
@@ -1882,9 +1964,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   inputMode="numeric"
                   required
                   value={requestedAmountStr}
-                  onChange={(e) => setRequestedAmountStr(formatCurrencyInputBRL(e.target.value))}
+                  onChange={(e) => {
+                    const nextVal = formatCurrencyInputBRL(e.target.value);
+                    if (nextVal !== requestedAmountStr) {
+                      setPaymentRulesAccepted(false);
+                    }
+                    setRequestedAmountStr(nextVal);
+                  }}
                   placeholder="0,00"
-                  className="w-full rounded-xl bg-white/[0.045] border border-white/[0.2] focus:border-white/65 pl-11 pr-4 py-3.5 text-lg sm:text-xl text-white placeholder:text-zinc-500 outline-none transition-colors font-mono font-bold tabular-nums"
+                  className="w-full rounded-xl bg-slate-50/90 border border-slate-300 focus:border-slate-900 focus:bg-white pl-11 pr-4 py-3.5 text-lg sm:text-xl text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono font-bold tabular-nums"
                 />
               </div>
 
@@ -1893,15 +1981,17 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   <button
                     key={val}
                     type="button"
-                    onClick={() =>
-                      setRequestedAmountStr(
-                        val.toLocaleString('pt-BR', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        })
-                      )
-                    }
-                    className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] hover:border-white/35 text-xs font-medium text-zinc-300 hover:text-white transition-colors font-mono tabular-nums"
+                    onClick={() => {
+                      const nextVal = val.toLocaleString('pt-BR', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      });
+                      if (nextVal !== requestedAmountStr) {
+                        setPaymentRulesAccepted(false);
+                      }
+                      setRequestedAmountStr(nextVal);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 hover:border-slate-400 text-xs font-semibold text-slate-700 hover:text-slate-900 transition-colors font-mono tabular-nums"
                   >
                     R$ {val.toLocaleString('pt-BR')}
                   </button>
@@ -1910,38 +2000,38 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
               {/* Simulação de Juros (10% ao mês) */}
               {simulatedAmount > 0 ? (
-                <div className="rounded-xl bg-white/[0.03] border border-white/[0.15] p-4 space-y-3.5">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/90 p-4 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Calculator className="w-4 h-4 text-zinc-200 shrink-0" />
-                      <span className="text-xs font-semibold text-white">
+                      <Calculator className="w-4 h-4 text-slate-700 shrink-0" />
+                      <span className="text-xs font-bold text-slate-900">
                         Simulação do empréstimo
                       </span>
                     </div>
-                    <span className="text-[11px] font-medium text-zinc-300">
+                    <span className="text-[11px] font-semibold text-slate-600">
                       Juros: 10% ao mês
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="rounded-lg bg-black/35 border border-white/[0.09] p-3">
-                      <span className="text-[11px] text-zinc-400 block">
+                    <div className="rounded-lg bg-white border border-slate-200 p-3">
+                      <span className="text-[11px] text-slate-500 block font-medium">
                         Valor solicitado
                       </span>
-                      <span className="text-sm sm:text-base font-bold text-white font-mono tabular-nums mt-0.5 block">
+                      <span className="text-sm sm:text-base font-bold text-slate-900 font-mono tabular-nums mt-0.5 block">
                         {formatBRL(simulatedAmount)}
                       </span>
                     </div>
-                    <div className="rounded-lg bg-black/35 border border-white/[0.09] p-3">
-                      <span className="text-[11px] text-zinc-400 block">
+                    <div className="rounded-lg bg-white border border-slate-200 p-3">
+                      <span className="text-[11px] text-slate-500 block font-medium">
                         Juros (10% ao mês)
                       </span>
-                      <span className="text-sm sm:text-base font-bold text-zinc-100 font-mono tabular-nums mt-0.5 block">
+                      <span className="text-sm sm:text-base font-bold text-slate-800 font-mono tabular-nums mt-0.5 block">
                         {formatBRL(simulatedInterest)}
                       </span>
                     </div>
-                    <div className="rounded-lg bg-white/[0.06] border border-white/[0.28] p-3">
-                      <span className="text-[11px] text-zinc-200 block">
+                    <div className="rounded-lg bg-slate-900 border border-slate-900 p-3">
+                      <span className="text-[11px] text-slate-300 block font-medium">
                         Total em 30 dias
                       </span>
                       <span className="text-sm sm:text-base font-bold text-white font-mono tabular-nums mt-0.5 block">
@@ -1950,25 +2040,25 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-white/[0.07] space-y-1 text-xs text-zinc-300 leading-relaxed">
-                    <p className="text-[11px] font-semibold text-zinc-200">
+                  <div className="pt-2.5 border-t border-slate-200 space-y-1 text-xs text-slate-600 leading-relaxed">
+                    <p className="text-[11px] font-bold text-slate-800">
                       Como funciona após 30 dias:
                     </p>
                     <p>
-                      · <strong className="text-white">Quitação total:</strong> Pague{' '}
-                      <strong className="text-white font-mono tabular-nums">{formatBRL(simulatedTotal)}</strong> (valor emprestado + 10% de juros) e encerre o contrato.
+                      · <strong className="text-slate-900">Quitação total:</strong> Pague{' '}
+                      <strong className="text-slate-900 font-mono tabular-nums">{formatBRL(simulatedTotal)}</strong> (valor emprestado + 10% de juros) e encerre o contrato.
                     </p>
                     <p>
-                      · <strong className="text-white">Renovação mensal:</strong> Pague apenas os juros de{' '}
-                      <strong className="text-white font-mono tabular-nums">{formatBRL(simulatedInterest)}</strong> para renovar por mais 30 dias.
+                      · <strong className="text-slate-900">Renovação mensal:</strong> Pague apenas os juros de{' '}
+                      <strong className="text-slate-900 font-mono tabular-nums">{formatBRL(simulatedInterest)}</strong> para renovar por mais 30 dias.
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl bg-white/[0.02] border border-white/[0.09] px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-zinc-400">
-                  <Calculator className="w-4 h-4 text-zinc-300 shrink-0" />
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-slate-600">
+                  <Calculator className="w-4 h-4 text-slate-500 shrink-0" />
                   <span>
-                    Taxa da Nexus Private: <strong className="text-zinc-100">10% ao mês</strong>. Informe um valor acima para ver a simulação.
+                    Taxa da Nexus Private: <strong className="text-slate-900">10% ao mês</strong>. Informe um valor acima para ver a simulação.
                   </span>
                 </div>
               )}
@@ -1977,41 +2067,41 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 4: Dados para Recebimento */}
           <div ref={receivingSectionRef} className="space-y-4 scroll-mt-4">
-            <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/[0.08]">
-              <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-3 pb-3 border-b border-slate-200/90">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                 <Landmark className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                   4. Dados para Recebimento
                 </h2>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] sm:text-xs text-slate-500">
                   Conta ou chave PIX em nome e CPF do solicitante
                 </p>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.14] flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-zinc-100 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-slate-700 shrink-0 mt-0.5" />
               <div className="space-y-0.5 min-w-0">
-                <p className="text-xs font-semibold text-white">
+                <p className="text-xs font-bold text-slate-900">
                   Titularidade obrigatória do solicitante
                 </p>
-                <p className="text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
-                  A conta bancária ou chave PIX informada <strong className="text-zinc-200">deve estar no mesmo nome e CPF deste cadastro</strong>. Não transferimos para terceiros.
+                <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed">
+                  A conta bancária ou chave PIX informada <strong className="text-slate-900">deve estar no mesmo nome e CPF deste cadastro</strong>. Não transferimos para terceiros.
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white/[0.03] rounded-xl border border-white/[0.1]">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/90">
               <button
                 type="button"
                 onClick={() => setReceivingType('PIX')}
                 className={cn(
                   "py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                   receivingType === 'PIX'
-                    ? "bg-white text-black shadow-sm"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 )}
               >
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -2023,8 +2113,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 className={cn(
                   "py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap",
                   receivingType === 'CONTA_BANCARIA'
-                    ? "bg-white text-black shadow-sm"
-                    : "text-zinc-400 hover:text-white"
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 )}
               >
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
@@ -2032,122 +2122,199 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               </button>
             </div>
 
-            <div className="rounded-xl bg-white/[0.02] border border-white/[0.08] px-3.5 py-2.5 flex items-start gap-2 text-[11px] sm:text-xs text-zinc-400 leading-relaxed">
-              <Info className="w-3.5 h-3.5 text-zinc-300 shrink-0 mt-0.5" />
+            <div className="rounded-xl bg-slate-50/70 border border-slate-200/80 px-3.5 py-2.5 flex items-start gap-2 text-[11px] sm:text-xs text-slate-600 leading-relaxed">
+              <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
               {receivingType === 'PIX' ? (
                 <span>
-                  <strong className="text-zinc-200">Via PIX:</strong> após a aprovação, o valor será transferido para a chave vinculada ao seu CPF.
+                  <strong className="text-slate-900">Via PIX:</strong> após a aprovação, o valor será transferido para a chave vinculada ao seu CPF.
                 </span>
               ) : (
                 <span>
-                  <strong className="text-zinc-200">Via Conta Bancária:</strong> após a aprovação, o depósito será feito na conta corrente ou poupança em seu nome e CPF.
+                  <strong className="text-slate-900">Via Conta Bancária:</strong> após a aprovação, o depósito será feito na conta corrente ou poupança em seu nome e CPF.
                 </span>
               )}
             </div>
 
             {receivingType === 'PIX' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
-                    Tipo de chave PIX *
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-700 block">
+                    Escolha o tipo de chave PIX *
                   </label>
-                  <select
-                    value={pixKeyType}
-                    onChange={(e) =>
-                      setPixKeyType(
-                        e.target.value as 'CPF' | 'Celular' | 'E-mail' | 'Aleatória'
-                      )
-                    }
-                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
-                  >
-                    <option value="CPF">CPF</option>
-                    <option value="Celular">Celular / WhatsApp</option>
-                    <option value="E-mail">E-mail</option>
-                    <option value="Aleatória">Chave Aleatória</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['Celular', 'CPF', 'E-mail'] as const).map((typeOption) => {
+                      const isActive = pixKeyTypeSelected && pixKeyType === typeOption;
+                      return (
+                        <button
+                          key={typeOption}
+                          type="button"
+                          onClick={() => {
+                            if (pixKeyType !== typeOption) {
+                              setPixKey('');
+                            }
+                            setPixKeyType(typeOption);
+                            setPixKeyTypeSelected(true);
+                            setErrorMsg(null);
+                          }}
+                          className={cn(
+                            'py-2.5 px-3 rounded-xl border text-xs font-bold transition-all text-center',
+                            isActive
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50'
+                          )}
+                        >
+                          {typeOption}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
-                      Chave PIX *
-                    </label>
-                    {(cpf || phone) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (pixKeyType === 'CPF' && cpf) setPixKey(cpf);
-                          else if (pixKeyType === 'Celular' && phone) setPixKey(phone);
-                          else if (cpf) {
-                            setPixKeyType('CPF');
-                            setPixKey(cpf);
-                          }
-                        }}
-                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
-                      >
-                        Preencher
-                      </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (pixKeyType !== 'Aleatória') {
+                          setPixKey('');
+                        }
+                        setPixKeyType('Aleatória');
+                        setPixKeyTypeSelected(true);
+                        setErrorMsg(null);
+                      }}
+                      className={cn(
+                        'text-[11px] font-medium transition-colors underline underline-offset-2',
+                        pixKeyTypeSelected && pixKeyType === 'Aleatória'
+                          ? 'text-slate-900 font-semibold'
+                          : 'text-slate-500 hover:text-slate-900'
+                      )}
+                    >
+                      Usar chave aleatória
+                    </button>
+                    {pixKeyTypeSelected && (
+                      <span className="text-[11px] text-slate-500">
+                        Selecionado: <strong className="text-slate-900">{pixKeyType}</strong>
+                      </span>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    required
-                    value={pixKey}
-                    onChange={(e) => setPixKey(e.target.value)}
-                    placeholder="Informe sua chave PIX"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
-                  />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
-                    Banco / Instituição
-                  </label>
-                  <select
-                    value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
-                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
-                  >
-                    <option value="">Selecione o banco (opcional)</option>
-                    {POPULAR_BANKS.map((bank) => (
-                      <option key={bank} value={bank}>
-                        {bank}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
-                      Titular da conta
-                    </label>
-                    {fullName.trim() && accountHolder !== fullName && (
-                      <button
-                        type="button"
-                        onClick={() => setAccountHolder(fullName)}
-                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
-                      >
-                        Usar meu nome
-                      </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Chave PIX ({pixKeyTypeSelected ? pixKeyType : 'selecione o tipo acima'}) *
+                      </label>
+                      {pixKeyTypeSelected &&
+                        ((pixKeyType === 'CPF' && cpf) ||
+                          (pixKeyType === 'Celular' && phone) ||
+                          (pixKeyType === 'E-mail' && email)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pixKeyType === 'CPF' && cpf) setPixKey(formatCPF(cpf));
+                              else if (pixKeyType === 'Celular' && phone) setPixKey(formatBrPhone(phone));
+                              else if (pixKeyType === 'E-mail' && email) setPixKey(email.trim().toLowerCase());
+                              setErrorMsg(null);
+                            }}
+                            className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 hover:underline whitespace-nowrap shrink-0"
+                          >
+                            Usar meu {pixKeyType}
+                          </button>
+                        )}
+                    </div>
+                    <input
+                      type={pixKeyType === 'E-mail' ? 'email' : 'text'}
+                      inputMode={
+                        pixKeyType === 'CPF' || pixKeyType === 'Celular'
+                          ? 'numeric'
+                          : pixKeyType === 'E-mail'
+                          ? 'email'
+                          : 'text'
+                      }
+                      required
+                      disabled={!pixKeyTypeSelected}
+                      value={pixKey}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (pixKeyType === 'CPF') setPixKey(formatCPF(raw));
+                        else if (pixKeyType === 'Celular') setPixKey(formatBrPhone(raw));
+                        else setPixKey(raw);
+                      }}
+                      placeholder={
+                        !pixKeyTypeSelected
+                          ? 'Primeiro escolha Celular, CPF ou E-mail acima'
+                          : pixKeyType === 'Celular'
+                          ? '(00) 00000-0000'
+                          : pixKeyType === 'CPF'
+                          ? '000.000.000-00'
+                          : pixKeyType === 'E-mail'
+                          ? 'seuemail@exemplo.com'
+                          : 'Cole sua chave aleatória'
+                      }
+                      className={cn(
+                        'w-full rounded-xl bg-slate-50/80 border focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors disabled:opacity-55 disabled:bg-slate-100',
+                        pixKeyTypeSelected && pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey)
+                          ? 'border-red-400 focus:border-red-500 bg-red-50/20'
+                          : 'border-slate-300/90 focus:border-slate-900'
+                      )}
+                    />
+                    {pixKeyTypeSelected && pixKey.trim() && getPixKeyValidationError(pixKeyType, pixKey) && (
+                      <p className="text-[11px] text-red-600 font-medium">
+                        {getPixKeyValidationError(pixKeyType, pixKey)}
+                      </p>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    value={accountHolder}
-                    onChange={(e) => setAccountHolder(e.target.value)}
-                    placeholder={fullName || 'Nome do solicitante'}
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
-                  />
-                  <p className="text-[11px] text-zinc-500 leading-snug">
-                    Mesma titularidade e CPF do solicitante.
-                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Banco / Instituição
+                    </label>
+                    <select
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 outline-none transition-colors"
+                    >
+                      <option value="">Selecione o banco (opcional)</option>
+                      {POPULAR_BANKS.map((bank) => (
+                        <option key={bank} value={bank}>
+                          {bank}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Titular da conta
+                      </label>
+                      {fullName.trim() && accountHolder !== fullName && (
+                        <button
+                          type="button"
+                          onClick={() => setAccountHolder(fullName)}
+                          className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 hover:underline whitespace-nowrap shrink-0"
+                        >
+                          Usar meu nome
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={accountHolder}
+                      onChange={(e) => setAccountHolder(e.target.value)}
+                      placeholder={fullName || 'Nome do solicitante'}
+                      className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
+                    />
+                    <p className="text-[11px] text-slate-500 leading-snug">
+                      Mesma titularidade e CPF do solicitante.
+                    </p>
+                  </div>
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  <label className="text-xs font-semibold text-slate-700 block">
                     Banco *
                   </label>
                   <input
@@ -2156,18 +2323,18 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankName}
                     onChange={(e) => setBankName(e.target.value)}
                     placeholder="Ex: Nubank, Itaú, Bradesco"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  <label className="text-xs font-semibold text-slate-700 block">
                     Tipo de conta *
                   </label>
                   <select
                     value={accountType}
                     onChange={(e) => setAccountType(e.target.value as 'Corrente' | 'Poupança')}
-                    className="w-full rounded-xl bg-[#12151C] border border-white/[0.12] focus:border-white/55 px-3.5 py-3 text-base sm:text-sm text-white outline-none transition-colors"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 outline-none transition-colors"
                   >
                     <option value="Corrente">Conta Corrente</option>
                     <option value="Poupança">Conta Poupança</option>
@@ -2175,7 +2342,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  <label className="text-xs font-semibold text-slate-700 block">
                     Agência *
                   </label>
                   <input
@@ -2184,12 +2351,12 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankAgency}
                     onChange={(e) => setBankAgency(e.target.value)}
                     placeholder="0001"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+                  <label className="text-xs font-semibold text-slate-700 block">
                     Conta com dígito *
                   </label>
                   <input
@@ -2198,20 +2365,20 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={bankAccount}
                     onChange={(e) => setBankAccount(e.target.value)}
                     placeholder="123456-7"
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors font-mono tabular-nums"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors font-mono tabular-nums"
                   />
                 </div>
 
                 <div className="sm:col-span-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300">
+                    <label className="text-xs font-semibold text-slate-700">
                       Nome do titular
                     </label>
                     {fullName.trim() && accountHolder !== fullName && (
                       <button
                         type="button"
                         onClick={() => setAccountHolder(fullName)}
-                        className="text-[11px] font-medium text-zinc-300 hover:text-white hover:underline whitespace-nowrap shrink-0"
+                        className="text-[11px] font-semibold text-slate-700 hover:text-slate-900 hover:underline whitespace-nowrap shrink-0"
                       >
                         Usar meu nome
                       </button>
@@ -2222,29 +2389,29 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     value={accountHolder}
                     onChange={(e) => setAccountHolder(e.target.value)}
                     placeholder={fullName || 'Nome completo do solicitante'}
-                    className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                    className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
                   />
-                  <p className="text-[11px] text-zinc-500 leading-snug">
+                  <p className="text-[11px] text-slate-500 leading-snug">
                     A conta deve estar obrigatoriamente no nome e CPF do solicitante.
                   </p>
                 </div>
               </div>
             )}
 
-            <label className="flex items-start gap-3 p-3.5 rounded-xl bg-white/[0.025] border border-white/[0.1] hover:border-white/30 cursor-pointer transition-colors">
+            <label className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-400 cursor-pointer transition-colors">
               <input
                 type="checkbox"
                 checked={confirmSameHolder}
                 onChange={(e) => setConfirmSameHolder(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded accent-white shrink-0 cursor-pointer"
+                className="mt-0.5 w-4 h-4 rounded accent-slate-900 shrink-0 cursor-pointer"
               />
-              <span className="text-xs text-zinc-300 leading-relaxed">
-                Declaro que a conta bancária ou chave PIX informada acima é de <strong className="text-white">minha própria titularidade</strong> (mesmo nome e CPF deste cadastro).
+              <span className="text-xs text-slate-700 leading-relaxed">
+                Declaro que a conta bancária ou chave PIX informada acima é de <strong className="text-slate-900">minha própria titularidade</strong> (mesmo nome e CPF deste cadastro).
               </span>
             </label>
 
             <div className="space-y-1.5 pt-1">
-              <label className="text-[11px] font-semibold tracking-[0.01em] text-zinc-300 block">
+              <label className="text-xs font-semibold text-slate-700 block">
                 Observações
               </label>
               <input
@@ -2252,9 +2419,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Alguma informação adicional..."
-                className="w-full rounded-xl bg-white/[0.035] border border-white/[0.12] focus:border-white/55 focus:bg-white/[0.05] px-3.5 py-3 text-base sm:text-sm text-white placeholder:text-zinc-500 outline-none transition-colors"
+                className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white px-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
               />
-              <p className="text-[11px] text-zinc-500 leading-snug">
+              <p className="text-[11px] text-slate-500 leading-snug">
                 Campo opcional.
               </p>
             </div>
@@ -2262,23 +2429,23 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
           {/* Section 5: Documento de Identidade (Frente RG/CNH) */}
           <div ref={docSectionRef} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/90">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                   <IdCard className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                  <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                     5. Documento de Identidade *
                   </h2>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="text-[11px] sm:text-xs text-slate-500">
                     Foto nítida da frente do seu RG ou CNH
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 {idDocumentFront && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Anexado
                   </span>
@@ -2286,16 +2453,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 <button
                   type="button"
                   onClick={() => setIsHelpOpen(true)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors shrink-0"
                 >
-                  <HelpCircle className="w-3 h-3" />
+                  <HelpCircle className="w-3.5 h-3.5" />
                   Dúvida?
                 </button>
               </div>
             </div>
 
             {/* Document type selector */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white/[0.03] rounded-xl border border-white/[0.1]">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/90">
               {(['RG', 'CNH'] as const).map((type) => (
                 <button
                   key={type}
@@ -2304,8 +2471,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   className={cn(
                     'py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap',
                     idDocumentType === type
-                      ? 'bg-white text-black shadow-sm'
-                      : 'text-zinc-400 hover:text-white'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
                   )}
                 >
                   <IdCard className="w-3.5 h-3.5 shrink-0" />
@@ -2332,37 +2499,37 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             />
 
             {docErrorMsg && (
-              <div className="p-3.5 rounded-xl bg-red-500/[0.08] border border-red-400/30 text-red-300 text-xs font-medium flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
                 <span>{docErrorMsg}</span>
               </div>
             )}
 
             {isProcessingDoc ? (
-              <div className="rounded-xl border border-white/[0.12] bg-white/[0.025] p-7 flex flex-col items-center justify-center gap-3 text-center">
-                <div className="w-7 h-7 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                <p className="text-xs font-medium text-zinc-300">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-7 flex flex-col items-center justify-center gap-3 text-center">
+                <div className="w-7 h-7 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
+                <p className="text-xs font-medium text-slate-600">
                   Otimizando e validando imagem do documento...
                 </p>
               </div>
             ) : idDocumentFront ? (
-              <div className="rounded-xl border border-white/[0.2] bg-white/[0.03] p-4 space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-white/[0.07] border border-white/[0.16] flex items-center justify-center text-white shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-800 shrink-0 shadow-xs">
                       <IdCard className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-xs sm:text-[13px] font-semibold text-white">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900">
                           Documento recebido
                         </p>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                           Concluído
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
                         Frente · {idDocumentType} · {idDocumentFileName || `${idDocumentType}_frente.jpg`}
                         {idDocumentApproxBytes > 0 ? ` · ${formatBytesCompact(idDocumentApproxBytes)}` : ''}
                       </p>
@@ -2370,11 +2537,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-white/[0.08]">
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-slate-200">
                   <button
                     type="button"
                     onClick={() => docCameraInputRef.current?.click()}
-                    className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.16] text-xs font-medium text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Refazer
@@ -2382,7 +2549,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   <button
                     type="button"
                     onClick={() => docFileInputRef.current?.click()}
-                    className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.12] text-xs font-medium text-zinc-200 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     Trocar
@@ -2391,22 +2558,22 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     type="button"
                     onClick={handleClearDocument}
                     aria-label="Remover foto do documento"
-                    className="p-2 rounded-lg bg-white/[0.04] hover:bg-red-500/15 border border-white/[0.12] hover:border-red-400/35 text-zinc-300 hover:text-red-300 transition-colors"
+                    className="p-2 rounded-lg bg-white hover:bg-red-50 border border-slate-300 hover:border-red-300 text-slate-500 hover:text-red-600 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-white/[0.2] bg-white/[0.02] p-5 space-y-4">
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 space-y-4">
                 <div className="flex flex-col items-center text-center space-y-1.5">
-                  <div className="w-11 h-11 rounded-xl bg-white/[0.06] border border-white/[0.16] flex items-center justify-center text-zinc-100">
+                  <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 shadow-xs">
                     <IdCard className="w-5 h-5" />
                   </div>
-                  <p className="text-xs sm:text-sm font-semibold text-white">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">
                     Envie a frente do seu {idDocumentType}
                   </p>
-                  <p className="text-[11px] sm:text-xs text-zinc-400 leading-relaxed max-w-sm">
+                  <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed max-w-sm">
                     Retire do plástico, evite reflexos e deixe foto, nome e CPF legíveis.
                   </p>
                 </div>
@@ -2415,7 +2582,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   <button
                     type="button"
                     onClick={() => docCameraInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="py-3 px-4 rounded-xl bg-slate-900 text-white hover:bg-black active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm"
                   >
                     <Camera className="w-4 h-4 shrink-0" />
                     Fotografar Frente
@@ -2423,95 +2590,158 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                   <button
                     type="button"
                     onClick={() => docFileInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.16] text-white active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="py-3 px-4 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <Upload className="w-4 h-4 shrink-0" />
                     Escolher Arquivo
                   </button>
                 </div>
 
-                <p className="text-center text-[11px] text-zinc-500">
+                <p className="text-center text-[11px] text-slate-500">
                   JPG, PNG ou WEBP · Máximo 10 MB
                 </p>
               </div>
             )}
           </div>
 
-          {/* Section 6: Prova de Vida */}
-          <div ref={livenessSectionRef} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.12] text-zinc-100 flex items-center justify-center shrink-0">
+          {/* Section 6: Prova de Vida (Dedicated Full-Screen Launch Card) */}
+          <div ref={livenessSectionRef} className="space-y-4 scroll-mt-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200/90">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200/90 text-slate-800 flex items-center justify-center shrink-0">
                   <ScanFace className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-xs sm:text-[13px] font-bold tracking-[0.02em] text-white">
+                  <h2 className="text-xs sm:text-sm font-bold tracking-[0.01em] text-slate-900">
                     6. Prova de Vida (Verificação Facial) *
                   </h2>
-                  <p className="text-[11px] text-zinc-400">
-                    Confirmação rápida em 3 ângulos do rosto
+                  <p className="text-[11px] sm:text-xs text-slate-500">
+                    Confirmação rápida em tela cheia
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 {liveLivenessDone && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Validado
+                    Concluído
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={() => setIsHelpOpen(true)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 transition-colors shrink-0"
                 >
-                  <HelpCircle className="w-3 h-3" />
+                  <HelpCircle className="w-3.5 h-3.5" />
                   Dúvida?
                 </button>
               </div>
             </div>
 
-            <LivenessCheck
-              evidence={livenessEvidence}
-              onComplete={(result) => {
-                setLivenessEvidence(result);
-                setErrorMsg(null);
-              }}
-              onReset={() => setLivenessEvidence(null)}
-            />
+            {liveLivenessDone ? (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5 space-y-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-bold text-slate-900">
+                        Verificação facial concluída
+                      </p>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                        Concluído
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Os 3 ângulos do seu rosto foram registrados com sucesso. Você já pode finalizar o envio do cadastro.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsLivenessModalOpen(true)}
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Refazer verificação
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200/90 bg-gradient-to-b from-slate-50 to-slate-100/70 p-5 sm:p-6 space-y-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-white shrink-0 shadow-sm">
+                    <ScanFace className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      Abra a câmera em tela cheia
+                    </p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Para sua segurança e conforto, a verificação facial abre em uma tela dedicada com guia centralizado para o rosto (frente, esquerda e direita).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-600">
+                  <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 font-medium">
+                    1. Local iluminado
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 font-medium">
+                    2. Rosto centralizado
+                  </div>
+                  <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 font-medium">
+                    3. Siga as 3 etapas
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsLivenessModalOpen(true)}
+                  className="w-full py-3.5 px-5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(15,23,42,0.16)] active:scale-[0.99]"
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Iniciar verificação facial</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Final Terms & Simulation Agreement */}
           <label
             ref={termsSectionRef}
-            className="flex items-start gap-3 p-4 rounded-xl bg-white/[0.03] border border-white/[0.18] hover:border-white/35 cursor-pointer transition-colors scroll-mt-4"
+            className="flex items-start gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-400 cursor-pointer transition-colors scroll-mt-4"
           >
             <input
               type="checkbox"
               checked={confirmTerms}
               onChange={(e) => setConfirmTerms(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded accent-white shrink-0 cursor-pointer"
+              className="mt-0.5 w-4 h-4 rounded accent-slate-900 shrink-0 cursor-pointer"
             />
-            <span className="text-xs text-zinc-200 leading-relaxed">
-              Li e <strong className="text-white">concordo com os termos da simulação da Nexus Private</strong> (juros de <strong className="text-white">10% ao mês</strong>
+            <span className="text-xs text-slate-700 leading-relaxed">
+              Li e <strong className="text-slate-900">concordo com os termos da simulação da Nexus Private</strong> (juros de <strong className="text-slate-900">10% ao mês</strong>
               {simulatedAmount > 0 ? `, equivalente a ${formatBRL(simulatedInterest)} de juros mensais e ${formatBRL(simulatedTotal)} para quitação em 30 dias` : ''}, formas de recebimento e regras de pagamento), confirmando que todas as informações enviadas são verdadeiras.
             </span>
           </label>
 
           {/* Compact Verification Status Checklist */}
           {(!idDocumentFront || !liveLivenessDone) && (
-            <div className="rounded-xl bg-white/[0.025] border border-white/[0.1] px-4 py-3 space-y-1.5">
-              <p className="text-[11px] font-semibold text-zinc-400">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 space-y-1.5">
+              <p className="text-[11px] font-semibold text-slate-500">
                 Etapas obrigatórias para liberar o envio:
               </p>
               <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
-                <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-white' : 'text-zinc-400')}>
-                  {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
+                <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
+                  {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
                   Foto frente ({idDocumentType})
                 </span>
-                <span className={cn('flex items-center gap-1.5', liveLivenessDone ? 'text-white' : 'text-zinc-400')}>
-                  {liveLivenessDone ? <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
-                  Prova de vida facial
+                <span className={cn('flex items-center gap-1.5', liveLivenessDone ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
+                  {liveLivenessDone ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                  Verificação facial
                 </span>
               </div>
             </div>
@@ -2520,11 +2750,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           <button
             type="submit"
             disabled={isSubmitting || isProcessingDoc}
-            className="w-full py-4 rounded-xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black text-xs sm:text-sm uppercase tracking-[0.18em] shadow-[0_10px_30px_rgba(255,255,255,0.16)] hover:brightness-105 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
+            className="w-full py-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm uppercase tracking-[0.14em] shadow-[0_12px_28px_rgba(15,23,42,0.2)] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
           >
             {isSubmitting ? (
               <>
-                <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 <span>Enviando Cadastro...</span>
               </>
             ) : (
@@ -2536,10 +2766,55 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           </button>
         </form>
 
-        <p className="text-center text-[11px] font-medium tracking-[0.04em] text-zinc-500 pb-24 sm:pb-12">
+        <p className="text-center text-[11px] font-medium tracking-[0.04em] text-slate-500 pb-24 sm:pb-12">
           Nexus Private · Ambiente seguro e confidencial
         </p>
       </div>
+
+      {/* Dedicated Full-Screen Facial Verification Modal (Bank-App Style) */}
+      {isLivenessModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Verificação facial"
+            className="fixed inset-0 z-[120] bg-[#06070B] text-white flex flex-col"
+          >
+            <header className="shrink-0 flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6 border-b border-white/[0.1] bg-[#0A0C12]">
+              <button
+                type="button"
+                onClick={() => setIsLivenessModalOpen(false)}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-200 hover:text-white transition-colors whitespace-nowrap"
+              >
+                <ChevronLeft className="w-4 h-4 shrink-0" />
+                <span>Voltar ao cadastro</span>
+              </button>
+              <span className="text-xs sm:text-sm font-bold tracking-[0.02em] text-white truncate">
+                Verificação facial
+              </span>
+              <span className="inline-flex items-center justify-end w-20 sm:w-28 text-zinc-400">
+                <Lock className="w-4 h-4" />
+              </span>
+            </header>
+
+            <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-8 flex flex-col items-center justify-center">
+              <div className="w-full max-w-md mx-auto">
+                <LivenessCheck
+                  fullscreenMode
+                  evidence={livenessEvidence}
+                  onComplete={(result) => {
+                    setLivenessEvidence(result);
+                    setErrorMsg(null);
+                  }}
+                  onReset={() => setLivenessEvidence(null)}
+                  onExit={() => setIsLivenessModalOpen(false)}
+                />
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       <RegistrationHelpAssistant
         formSnapshot={liveFormSnapshot}
@@ -2552,6 +2827,19 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         onJumpToStage={handleJumpToAssistantStage}
         onConfirmSameHolder={() => {
           setConfirmSameHolder(true);
+          setErrorMsg(null);
+        }}
+        onAcceptPaymentRules={() => {
+          setPaymentRulesAccepted(true);
+          setErrorMsg(null);
+        }}
+        onSelectPixKeyType={(type) => {
+          if (pixKeyType !== type) {
+            setPixKey('');
+          }
+          setReceivingType('PIX');
+          setPixKeyType(type);
+          setPixKeyTypeSelected(true);
           setErrorMsg(null);
         }}
         onAcceptTerms={() => {

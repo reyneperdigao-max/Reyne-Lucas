@@ -23,19 +23,25 @@ import {
   AssistantAction,
   AssistantStage,
   buildAssistantFormContext,
+  detectInvalidCpfAttempt,
   ExtractedRegistrationFields,
   extractFieldsLocally,
   FormSnapshot,
   formatFilledFieldsSummary,
   formatFinalReviewSummary,
   formatListPtBr,
+  formatPaymentRulesSummary,
+  formatPixKeyByType,
   formatWelcomeMessage,
   getGuidedFallbackResponse,
+  getPixKeyValidationError,
   inferContextualAction,
   inspectRegistrationProgress,
+  isValidPixKeyByType,
   sanitizeAddressFieldValues,
   STAGE_CONFIG
 } from '../utils/registrationAssistantHelpers';
+import { formatBRL } from '../utils/brFormatters';
 
 export type { AssistantStage, ExtractedRegistrationFields, FormSnapshot };
 
@@ -57,6 +63,11 @@ interface ChatMessage {
   action?: AssistantAction;
   isReviewCard?: boolean;
   isSuccessNotice?: boolean;
+  isErrorNotice?: boolean;
+  showPaymentRulesCard?: boolean;
+  paymentRulesAmount?: number;
+  showPixTypeSelector?: boolean;
+  showAmountQuickChips?: boolean;
 }
 
 interface RegistrationHelpAssistantProps {
@@ -69,6 +80,8 @@ interface RegistrationHelpAssistantProps {
   onAutofillFields: (fields: ExtractedRegistrationFields) => Promise<AutofillApplyResult>;
   onJumpToStage: (stage: AssistantStage) => void;
   onConfirmSameHolder: () => void;
+  onAcceptPaymentRules: () => void;
+  onSelectPixKeyType: (type: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória') => void;
   onAcceptTerms: () => void;
   onLivenessComplete: (evidence: LivenessEvidence) => void;
   onLivenessReset: () => void;
@@ -98,6 +111,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   onAutofillFields,
   onJumpToStage,
   onConfirmSameHolder,
+  onAcceptPaymentRules,
+  onSelectPixKeyType,
   onAcceptTerms,
   onLivenessComplete,
   onLivenessReset,
@@ -212,7 +227,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         filledItems: options?.filledItems,
         targetStage: options?.targetStage,
         action: nextStep?.action,
-        isSuccessNotice: options?.isSuccessNotice
+        isSuccessNotice: options?.isSuccessNotice,
+        showPaymentRulesCard: nextStep?.key === 'acceptPaymentRules',
+        paymentRulesAmount:
+          nextStep?.key === 'acceptPaymentRules' ? snapshot.requestedAmount : undefined,
+        showPixTypeSelector: nextStep?.key === 'pixKeyType',
+        showAmountQuickChips: nextStep?.key === 'requestedAmount'
       });
     },
     [addAssistantMessage]
@@ -234,7 +254,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         text: welcomeText,
         action: inspected.nextPending?.action,
         isReviewCard: inspected.isReadyToSubmit,
-        isSuccessNotice: inspected.isReadyToSubmit
+        isSuccessNotice: inspected.isReadyToSubmit,
+        showPaymentRulesCard: inspected.nextPending?.key === 'acceptPaymentRules',
+        paymentRulesAmount:
+          inspected.nextPending?.key === 'acceptPaymentRules'
+            ? formSnapshot.requestedAmount
+            : undefined,
+        showPixTypeSelector: inspected.nextPending?.key === 'pixKeyType',
+        showAmountQuickChips: inspected.nextPending?.key === 'requestedAmount'
       }
     ]);
   }, [isOpen, messages.length, inspected, formSnapshot]);
@@ -344,7 +371,21 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
   const handleLocalFallback = useCallback(
     async (question: string) => {
-      const localFields = extractFieldsLocally(question, inspected);
+      if (detectInvalidCpfAttempt(question, inspected.nextPending?.key)) {
+        addAssistantMessage({
+          id: `cpf-err-fb-${Date.now()}`,
+          text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
+          isErrorNotice: true
+        });
+        inputRef.current?.focus();
+        return;
+      }
+
+      const localFields = extractFieldsLocally(
+        question,
+        inspected,
+        formSnapshot.pixKeyTypeSelected ? formSnapshot.pixKeyType : undefined
+      );
       if (localFields && Object.keys(localFields).length > 0) {
         await applyExtractedAndAdvance(localFields);
         return;
@@ -357,7 +398,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         action: guided.action
       });
     },
-    [inspected, applyExtractedAndAdvance, addAssistantMessage]
+    [inspected, formSnapshot.pixKeyType, formSnapshot.pixKeyTypeSelected, applyExtractedAndAdvance, addAssistantMessage]
   );
 
   const handleUseLocation = async () => {
@@ -437,10 +478,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
       const applied = await onAutofillFields(foundFields);
       const filledLabels = applied.filledSummary.map((item) => item.label);
+      const hasResolvedCep = applied.updatedSnapshot.cep.replace(/\D/g, '').length === 8;
+      const missingCepNote = !hasResolvedCep
+        ? ' A localização não encontrou o CEP exato automaticamente. Se puder, digite seu CEP (ou confirme rua, número e bairro).'
+        : '';
       const locationPrefix =
         filledLabels.length > 0
-          ? `Encontrei sua localização e preenchi: ${formatListPtBr(filledLabels)}.`
-          : 'Não encontrei dados novos para preencher com a localização.';
+          ? `Encontrei sua localização e preenchi: ${formatListPtBr(filledLabels)}.${missingCepNote}`
+          : `Não encontrei dados novos para preencher com a localização.${missingCepNote}`;
 
       pushNextStepOrReview(
         applied.updatedSnapshot,
@@ -449,7 +494,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         {
           filledItems: applied.filledSummary.length > 0 ? applied.filledSummary : undefined,
           targetStage: 'address',
-          isSuccessNotice: filledLabels.length > 0
+          isSuccessNotice: filledLabels.length > 0 && hasResolvedCep
         }
       );
     } catch (err: unknown) {
@@ -496,6 +541,90 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     };
 
     setMessages((prev) => [...prev, userMessage]);
+
+    // Immediate client-side CPF check before calling server (never saves invalid CPF or advances!)
+    const preCheckInspected = inspectRegistrationProgress(formSnapshot, skippedEmail);
+    if (detectInvalidCpfAttempt(question, preCheckInspected.nextPending?.key)) {
+      addAssistantMessage({
+        id: `cpf-err-${Date.now()}`,
+        text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
+        isErrorNotice: true
+      });
+      setTimeout(() => inputRef.current?.focus(), 20);
+      return;
+    }
+
+    // Immediate explicit PIX key validation when the user has selected a type
+    if (
+      preCheckInspected.nextPending?.key === 'pixKey' &&
+      !question.includes('?') &&
+      !question.toLowerCase().includes('outra pessoa') &&
+      !question.toLowerCase().includes('conta banc') &&
+      !question.toLowerCase().includes('prefiro')
+    ) {
+      const formattedKey = formatPixKeyByType(formSnapshot.pixKeyType, question);
+      if (!isValidPixKeyByType(formSnapshot.pixKeyType, formattedKey)) {
+        const pixErr =
+          getPixKeyValidationError(formSnapshot.pixKeyType, question) ||
+          `Confira sua chave PIX (${formSnapshot.pixKeyType}) e digite novamente.`;
+        addAssistantMessage({
+          id: `pix-err-${Date.now()}`,
+          text: pixErr,
+          isErrorNotice: true
+        });
+        setTimeout(() => inputRef.current?.focus(), 20);
+        return;
+      }
+      setIsLoading(true);
+      try {
+        await applyExtractedAndAdvance(
+          { pixKeyType: formSnapshot.pixKeyType, pixKey: formattedKey },
+          `Perfeito! Salvei sua chave PIX (${formSnapshot.pixKeyType}).`
+        );
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    // Never jump past payment rules acceptance via text unless the client explicitly accepts
+    if (preCheckInspected.nextPending?.key === 'acceptPaymentRules') {
+      const norm = question
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+      if (norm === 'aceito' || norm === 'aceitar' || norm === 'concordo' || norm === 'sim aceito') {
+        handleActionClick('accept_payment_rules');
+        return;
+      }
+    }
+
+    // Quick handling when choosing PIX type via text
+    if (preCheckInspected.nextPending?.key === 'pixKeyType' && !question.includes('?')) {
+      const norm = question
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+      if (norm === 'celular' || norm === 'telefone' || norm === 'whatsapp') {
+        handleSelectPixType('Celular');
+        return;
+      }
+      if (norm === 'cpf') {
+        handleSelectPixType('CPF');
+        return;
+      }
+      if (norm === 'email' || norm === 'e-mail') {
+        handleSelectPixType('E-mail');
+        return;
+      }
+      if (norm.includes('aleatoria')) {
+        handleSelectPixType('Aleatória');
+        return;
+      }
+    }
+
     setIsLoading(true);
 
     try {
@@ -519,9 +648,22 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         answer?: string;
         fields?: ExtractedRegistrationFields;
         suggestedAction?: AssistantAction;
+        invalidCpf?: boolean;
         error?: string;
         detail?: string;
       };
+
+      if (data.invalidCpf) {
+        addAssistantMessage({
+          id: `cpf-srv-err-${Date.now()}`,
+          text:
+            data.answer ||
+            'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
+          isErrorNotice: true
+        });
+        setTimeout(() => inputRef.current?.focus(), 20);
+        return;
+      }
 
       if (!response.ok || (!data.answer && !data.fields && !data.suggestedAction)) {
         console.error('[assistant]', {
@@ -542,7 +684,11 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
       // If client typed a direct/partial address in the address stage and API returned no fields, parse locally
       if (liveInspected.activeStage === 'address') {
-        const localAddrFields = extractFieldsLocally(question, liveInspected);
+        const localAddrFields = extractFieldsLocally(
+          question,
+          liveInspected,
+          formSnapshot.pixKeyTypeSelected ? formSnapshot.pixKeyType : undefined
+        );
         if (localAddrFields && Object.keys(localAddrFields).length > 0) {
           await applyExtractedAndAdvance(localAddrFields);
           return;
@@ -572,9 +718,58 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     }
   };
 
+  const handleSelectPixType = (type: 'CPF' | 'Celular' | 'E-mail' | 'Aleatória') => {
+    onSelectPixKeyType(type);
+    const updatedSnapshot: FormSnapshot = {
+      ...formSnapshot,
+      receivingType: 'PIX',
+      pixKeyType: type,
+      pixKeyTypeSelected: true,
+      pixKey: formSnapshot.pixKeyType === type ? formSnapshot.pixKey : ''
+    };
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-pixtype-${Date.now()}`, role: 'user', text: `Tipo de PIX: ${type}` }
+    ]);
+    pushNextStepOrReview(updatedSnapshot, skippedEmail, `Certo! Chave PIX selecionada: ${type}.`, {
+      isSuccessNotice: true
+    });
+    setTimeout(() => inputRef.current?.focus(), 40);
+  };
+
+  const handleSelectQuickAmount = async (amount: number) => {
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-amt-${Date.now()}`, role: 'user', text: formatBRL(amount) }
+    ]);
+    setIsLoading(true);
+    try {
+      await applyExtractedAndAdvance(
+        { requestedAmount: amount },
+        `Preenchi o valor solicitado de ${formatBRL(amount)}.`
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleActionClick = (action: AssistantAction) => {
     if (action === 'use_location') {
       void handleUseLocation();
+      return;
+    }
+    if (action === 'accept_payment_rules') {
+      onAcceptPaymentRules();
+      setMessages((prev) => [
+        ...prev,
+        { id: `u-payrules-${Date.now()}`, role: 'user', text: 'Aceito as formas de pagamento' }
+      ]);
+      pushNextStepOrReview(
+        { ...formSnapshot, paymentRulesAccepted: true },
+        skippedEmail,
+        'Combinado! Formas de pagamento confirmadas.',
+        { isSuccessNotice: true }
+      );
       return;
     }
     if (action === 'start_liveness') {
@@ -640,7 +835,14 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         text: formatWelcomeMessage(inspected),
         action: inspected.nextPending?.action,
         isReviewCard: inspected.isReadyToSubmit,
-        isSuccessNotice: inspected.isReadyToSubmit
+        isSuccessNotice: inspected.isReadyToSubmit,
+        showPaymentRulesCard: inspected.nextPending?.key === 'acceptPaymentRules',
+        paymentRulesAmount:
+          inspected.nextPending?.key === 'acceptPaymentRules'
+            ? formSnapshot.requestedAmount
+            : undefined,
+        showPixTypeSelector: inspected.nextPending?.key === 'pixKeyType',
+        showAmountQuickChips: inspected.nextPending?.key === 'requestedAmount'
       }
     ]);
   };
@@ -660,6 +862,19 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             <MapPin className="w-4 h-4 shrink-0" />
           )}
           {isLocating ? 'Buscando localização...' : 'Usar minha localização'}
+        </button>
+      );
+    }
+    if (action === 'accept_payment_rules') {
+      return (
+        <button
+          type="button"
+          disabled={Boolean(formSnapshot.paymentRulesAccepted)}
+          onClick={() => handleActionClick('accept_payment_rules')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 active:scale-[0.99] text-sm font-bold shadow-sm transition-all disabled:opacity-50"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {formSnapshot.paymentRulesAccepted ? 'Formas de pagamento aceitas' : 'Aceito'}
         </button>
       );
     }
@@ -717,16 +932,16 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
   return (
     <>
-      {/* Discreet Floating Trigger (matches dark registration screen) */}
+      {/* Discreet Floating Trigger */}
       {!isOpen && (
         <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40">
           <button
             type="button"
             onClick={() => onOpenChange(true)}
             aria-label="Abrir Assistente de Cadastro"
-            className="group flex items-center gap-2 rounded-full bg-white text-slate-900 hover:bg-zinc-100 border border-white/80 px-4 py-3 text-sm font-semibold shadow-[0_12px_34px_rgba(0,0,0,0.55)] transition-all active:scale-[0.97]"
+            className="group flex items-center gap-2 rounded-full bg-slate-900 text-white hover:bg-slate-800 border border-slate-700/70 px-4 py-3 text-sm font-semibold shadow-[0_12px_32px_rgba(15,23,42,0.28)] transition-all active:scale-[0.97]"
           >
-            <HelpCircle className="w-4.5 h-4.5 text-slate-900 shrink-0" />
+            <HelpCircle className="w-4.5 h-4.5 text-white shrink-0" />
             <span>Ajuda</span>
           </button>
         </div>
@@ -884,16 +1099,118 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                           'max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words shadow-[0_1px_4px_rgba(15,23,42,0.05)]',
                           msg.role === 'user'
                             ? 'bg-slate-900 text-white font-medium rounded-br-md'
+                            : msg.isErrorNotice
+                            ? 'bg-red-50 border border-red-200 text-red-900 rounded-bl-md'
                             : msg.isSuccessNotice
                             ? 'bg-emerald-50 border border-emerald-200 text-emerald-950 rounded-bl-md'
                             : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
                         )}
                       >
-                        {msg.isSuccessNotice && (
+                        {msg.isSuccessNotice && !msg.isErrorNotice && (
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 inline-block mr-1.5 -mt-0.5" />
                         )}
                         <span>{msg.text}</span>
                       </div>
+
+                      {/* Quick Loan Amount Picker */}
+                      {msg.showAmountQuickChips && inspected.nextPending?.key === 'requestedAmount' && (
+                        <div className="w-[95%] flex flex-wrap gap-1.5 pt-0.5">
+                          {[500, 1000, 1500, 2000, 3000, 5000].map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              disabled={isLoading}
+                              onClick={() => void handleSelectQuickAmount(val)}
+                              className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 shadow-xs transition-colors font-mono tabular-nums disabled:opacity-50"
+                            >
+                              {formatBRL(val)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Loan Payment Rules Card */}
+                      {msg.showPaymentRulesCard && (msg.paymentRulesAmount || formSnapshot.requestedAmount) > 0 && (() => {
+                        const sim = formatPaymentRulesSummary(
+                          msg.paymentRulesAmount || formSnapshot.requestedAmount
+                        );
+                        return (
+                          <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5 shadow-sm">
+                            <p className="text-xs font-bold text-slate-900">
+                              Formas de pagamento (10% ao mês)
+                            </p>
+                            <div className="grid grid-cols-3 gap-2 text-center">
+                              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                                <span className="text-[10px] text-slate-500 block">Valor</span>
+                                <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
+                                  {formatBRL(sim.amount)}
+                                </span>
+                              </div>
+                              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                                <span className="text-[10px] text-slate-500 block">Juros 10%</span>
+                                <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
+                                  {formatBRL(sim.interest)}
+                                </span>
+                              </div>
+                              <div className="rounded-xl bg-slate-900 text-white p-2">
+                                <span className="text-[10px] text-slate-300 block">Em 30 dias</span>
+                                <span className="text-xs font-bold font-mono tabular-nums">
+                                  {formatBRL(sim.total30Days)}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-xs text-slate-700 space-y-1 leading-relaxed border-t border-slate-100 pt-2">
+                              <p>
+                                · <strong>Quitação total:</strong> pague {formatBRL(sim.total30Days)} em 30 dias.
+                              </p>
+                              <p>
+                                · <strong>Renovação mensal:</strong> pague apenas {formatBRL(sim.interest)} de juros por mais 30 dias.
+                              </p>
+                              <p className="text-[11px] text-slate-500 pt-0.5">
+                                O envio serve para análise e não garante aprovação.
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Explicit PIX Key Type Selector */}
+                      {msg.showPixTypeSelector && (
+                        <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+                          <span className="text-xs font-bold text-slate-900 block">
+                            Selecione o tipo da sua chave PIX:
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            {(['Celular', 'CPF', 'E-mail'] as const).map((typeOption) => {
+                              const isSelected =
+                                formSnapshot.pixKeyTypeSelected &&
+                                formSnapshot.pixKeyType === typeOption;
+                              return (
+                                <button
+                                  key={typeOption}
+                                  type="button"
+                                  onClick={() => handleSelectPixType(typeOption)}
+                                  className={cn(
+                                    'py-2.5 px-2.5 rounded-xl border text-xs font-bold transition-all text-center',
+                                    isSelected
+                                      ? 'bg-slate-900 text-white border-slate-900'
+                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
+                                  )}
+                                >
+                                  {typeOption}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectPixType('Aleatória')}
+                            className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
+                          >
+                            Usar chave aleatória
+                          </button>
+                        </div>
+                      )}
 
                       {/* Autofill Confirmation Card */}
                       {msg.filledItems && msg.filledItems.length > 0 && (

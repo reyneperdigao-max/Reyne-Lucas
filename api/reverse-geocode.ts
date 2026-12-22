@@ -218,18 +218,115 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       }
     }
 
+    let resolvedCep = cep.length === 8 ? cep : '';
+
+    // If Nominatim did not return a postcode, try ViaCEP search by street, neighborhood, or unique city CEP
+    if (!resolvedCep && state && city) {
+      const searchViaCep = async (query: string) => {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 5000);
+          const url = `https://viacep.com.br/ws/${encodeURIComponent(state)}/${encodeURIComponent(city)}/${encodeURIComponent(query)}/json/`;
+          const r = await fetch(url, {
+            headers: { Accept: 'application/json' },
+            signal: ctrl.signal
+          });
+          clearTimeout(t);
+          if (!r.ok) return [];
+          const json = (await r.json()) as unknown;
+          return Array.isArray(json)
+            ? (json as Array<{
+                cep?: string;
+                logradouro?: string;
+                bairro?: string;
+                localidade?: string;
+                uf?: string;
+              }>)
+            : [];
+        } catch {
+          return [];
+        }
+      };
+
+      const pickExact = (
+        list: Array<{ cep?: string; logradouro?: string; bairro?: string; localidade?: string; uf?: string }>,
+        mode: 'street' | 'neighborhood' | 'city'
+      ) => {
+        if (!list.length) return null;
+        const cleanDigits = (v?: string) => (v || '').replace(/\D/g, '').slice(0, 8);
+        if (mode === 'street') {
+          const neighNorm = normalizeCompare(neighborhood);
+          const byNeigh = neighNorm
+            ? list.find((item) => normalizeCompare(item.bairro) === neighNorm && cleanDigits(item.cep).length === 8)
+            : undefined;
+          if (byNeigh) return byNeigh;
+          const streetNorm = normalizeCompare(street);
+          const exactStreet = list.filter(
+            (item) => normalizeCompare(item.logradouro) === streetNorm && cleanDigits(item.cep).length === 8
+          );
+          if (exactStreet.length === 1) return exactStreet[0];
+          if (list.length === 1 && cleanDigits(list[0].cep).length === 8) return list[0];
+          return null;
+        }
+        if (mode === 'neighborhood') {
+          const valid = list.filter((item) => cleanDigits(item.cep).length === 8);
+          if (valid.length === 1) return valid[0];
+          return null;
+        }
+        // Unique city CEP (e.g., smaller Brazilian municipalities where ViaCEP returns one generic CEP without street)
+        const cityOnly = list.filter(
+          (item) =>
+            cleanDigits(item.cep).length === 8 &&
+            !(item.logradouro || '').trim() &&
+            !(item.bairro || '').trim()
+        );
+        if (cityOnly.length === 1) return cityOnly[0];
+        if (list.length === 1 && cleanDigits(list[0].cep).length === 8 && !(list[0].logradouro || '').trim()) {
+          return list[0];
+        }
+        return null;
+      };
+
+      let found: { cep?: string; logradouro?: string; bairro?: string; localidade?: string; uf?: string } | null = null;
+      if (street.length >= 3) {
+        const list = await searchViaCep(street);
+        found = pickExact(list, 'street');
+      }
+      if (!found && neighborhood.length >= 3) {
+        const list = await searchViaCep(neighborhood);
+        found = pickExact(list, 'neighborhood');
+      }
+      if (!found && city.length >= 3) {
+        const list = await searchViaCep(city);
+        found = pickExact(list, 'city');
+      }
+
+      if (found) {
+        const foundCep = (found.cep || '').replace(/\D/g, '').slice(0, 8);
+        if (foundCep.length === 8) {
+          resolvedCep = foundCep;
+          if (!street && found.logradouro) {
+            street = sanitizeDistinctField(found.logradouro.slice(0, 140), forbiddenPlaceNames);
+          }
+          if (!neighborhood && found.bairro) {
+            neighborhood = sanitizeDistinctField(found.bairro.slice(0, 100), forbiddenPlaceNames);
+          }
+        }
+      }
+    }
+
     // Final safety guarantee: never map city/state into neighborhood or street
     if (city) forbiddenPlaceNames.add(normalizeCompare(city));
     neighborhood = sanitizeDistinctField(neighborhood, forbiddenPlaceNames);
     street = sanitizeDistinctField(street, forbiddenPlaceNames);
 
-    if (!street && !neighborhood && !city && !state && cep.length !== 8) {
+    if (!street && !neighborhood && !city && !state && resolvedCep.length !== 8) {
       res.status(404).json({ error: 'Não encontramos um endereço completo neste ponto.' });
       return;
     }
 
     res.status(200).json({
-      cep: cep.length === 8 ? cep : '',
+      cep: resolvedCep.length === 8 ? resolvedCep : '',
       street,
       neighborhood,
       city,

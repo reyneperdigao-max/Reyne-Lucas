@@ -301,7 +301,13 @@ export const RegistrationDetailModal: React.FC<RegistrationDetailModalProps> = (
           {/* Receiving Details / PIX */}
           <section className="space-y-2.5">
             <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500 px-0.5">
-              Recebimento ({registration.receivingType === 'PIX' ? 'PIX' : 'Conta Bancária'})
+              Recebimento (
+              {registration.receivingType === 'PIX'
+                ? registration.pixKeyType
+                  ? `PIX ${registration.pixKeyType}`
+                  : 'PIX'
+                : 'Conta Bancária'}
+              )
             </h4>
 
             <div className="rounded-2xl border border-white/[0.11] bg-[#0A0C10] px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -520,13 +526,13 @@ export const RegistrationDetailModal: React.FC<RegistrationDetailModalProps> = (
             type="button"
             onClick={() => {
               onDelete(registration);
-              onClose();
             }}
-            aria-label="Excluir solicitação"
-            title="Excluir solicitação"
-            className="p-3 rounded-xl border border-white/[0.08] text-zinc-500 hover:text-red-400 hover:border-red-500/25 hover:bg-red-500/[0.06] transition-colors shrink-0"
+            aria-label="Excluir cadastro"
+            title="Excluir cadastro"
+            className="py-2.5 px-3.5 rounded-xl border border-red-500/25 bg-red-500/[0.06] text-red-300 hover:text-red-200 hover:border-red-400/45 hover:bg-red-500/[0.14] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 shrink-0"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Excluir cadastro</span>
           </button>
         </div>
       </div>
