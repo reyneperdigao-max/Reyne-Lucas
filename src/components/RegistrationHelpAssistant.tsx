@@ -26,6 +26,7 @@ import {
   detectInvalidCpfAttempt,
   ExtractedRegistrationFields,
   extractFieldsLocally,
+  extractPhoneDigits,
   FormSnapshot,
   formatFilledFieldsSummary,
   formatFinalReviewSummary,
@@ -35,13 +36,14 @@ import {
   formatWelcomeMessage,
   getGuidedFallbackResponse,
   getPixKeyValidationError,
+  hasExplicitCpfIntent,
   inferContextualAction,
   inspectRegistrationProgress,
   isValidPixKeyByType,
   sanitizeAddressFieldValues,
   STAGE_CONFIG
 } from '../utils/registrationAssistantHelpers';
-import { formatBRL } from '../utils/brFormatters';
+import { formatBRL, formatBrPhone } from '../utils/brFormatters';
 
 export type { AssistantStage, ExtractedRegistrationFields, FormSnapshot };
 
@@ -542,8 +544,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
     setMessages((prev) => [...prev, userMessage]);
 
-    // Immediate client-side CPF check before calling server (never saves invalid CPF or advances!)
+    // Immediate client-side CPF check ONLY when CPF is active or explicitly referenced
     const preCheckInspected = inspectRegistrationProgress(formSnapshot, skippedEmail);
+    const isCpfStepNow = preCheckInspected.nextPending?.key === 'cpf';
+    const isExplicitCpf = hasExplicitCpfIntent(question);
     if (detectInvalidCpfAttempt(question, preCheckInspected.nextPending?.key)) {
       addAssistantMessage({
         id: `cpf-err-${Date.now()}`,
@@ -552,6 +556,28 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       });
       setTimeout(() => inputRef.current?.focus(), 20);
       return;
+    }
+
+    // Immediate phone capture on the phone step (never touches CPF or triggers CPF error)
+    if (
+      preCheckInspected.nextPending?.key === 'phone' &&
+      !question.includes('?') &&
+      !isExplicitCpf
+    ) {
+      const phoneDigits = extractPhoneDigits(question);
+      if (phoneDigits) {
+        const formattedPhone = formatBrPhone(phoneDigits);
+        setIsLoading(true);
+        try {
+          await applyExtractedAndAdvance(
+            { phone: phoneDigits },
+            `Pronto! Salvei seu WhatsApp ${formattedPhone}.`
+          );
+        } finally {
+          setIsLoading(false);
+        }
+        return;
+      }
     }
 
     // Immediate explicit PIX key validation when the user has selected a type
@@ -653,7 +679,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         detail?: string;
       };
 
-      if (data.invalidCpf) {
+      if (data.invalidCpf && (isCpfStepNow || isExplicitCpf)) {
         addAssistantMessage({
           id: `cpf-srv-err-${Date.now()}`,
           text:

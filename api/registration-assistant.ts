@@ -211,15 +211,31 @@ function isValidCpfDigits(raw: string): boolean {
   return rest === Number(clean[10]);
 }
 
+function hasExplicitCpfIntent(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (/\bcpf\b/i.test(trimmed)) return true;
+  // Require real CPF punctuation so plain 11-digit phone numbers (e.g. 91993805974) never match
+  if (/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(trimmed)) return true;
+  if (/\b\d{9}-\d{2}\b/.test(trimmed)) return true;
+  return false;
+}
+
 function detectInvalidCpfInText(text: string, nextFieldKey?: string): boolean {
-  const formattedMatch = text.match(/\b(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/);
+  const isCpfActive = nextFieldKey === 'cpf';
+  const explicitCpf = hasExplicitCpfIntent(text);
+
+  // Only validate CPF when CPF is the active field or the user explicitly mentions/formats a CPF
+  if (!isCpfActive && !explicitCpf) return false;
+
   const explicitMatch = text.match(/\bcpf\s*[:=-]?\s*([\d.\-\s]{11,16})/i);
-  const candidate = explicitMatch?.[1] || formattedMatch?.[1];
+  const punctuatedMatch = text.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{9}-\d{2})\b/);
+  const candidate = explicitMatch?.[1] || punctuatedMatch?.[1];
   if (candidate) {
     const digits = candidate.replace(/\D/g, '');
     if (digits.length === 11 && !isValidCpfDigits(digits)) return true;
   }
-  if (nextFieldKey === 'cpf') {
+  if (isCpfActive) {
     const onlyDigits = text.replace(/[\s.\-/]/g, '');
     if (/^\d{11}$/.test(onlyDigits) && !isValidCpfDigits(onlyDigits)) return true;
   }
@@ -228,32 +244,44 @@ function detectInvalidCpfInText(text: string, nextFieldKey?: string): boolean {
 
 function sanitizeExtractedFields(
   raw: unknown,
-  existingCity?: string
+  existingCity?: string,
+  options?: { allowCpfValidation?: boolean; isPhoneStep?: boolean }
 ): { fields?: Record<string, unknown>; droppedNeighborhoodCity?: string; invalidCpf?: boolean } {
   if (!raw || typeof raw !== 'object') return {};
   const obj = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   let droppedNeighborhoodCity: string | undefined;
   let invalidCpf = false;
+  const allowCpfValidation = options?.allowCpfValidation === true;
+  const isPhoneStep = options?.isPhoneStep === true;
 
   const fullName = sanitizeString(obj.fullName, 120);
   if (fullName) out.fullName = fullName;
 
-  const cpfRaw = sanitizeString(obj.cpf, 20);
-  if (cpfRaw) {
-    const cpfDigits = cpfRaw.replace(/\D/g, '');
-    if (cpfDigits.length === 11) {
-      if (isValidCpfDigits(cpfDigits)) {
-        out.cpf = cpfDigits;
-      } else {
-        invalidCpf = true;
-      }
+  const phoneRaw = sanitizeString(obj.phone, 24);
+  if (phoneRaw) {
+    const phoneDigits = phoneRaw.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+    if (phoneDigits.length >= 10 && phoneDigits.length <= 11) {
+      out.phone = phoneDigits;
     }
   }
 
-  const phoneRaw = sanitizeString(obj.phone, 24);
-  if (phoneRaw && phoneRaw.replace(/\D/g, '').length >= 10) {
-    out.phone = phoneRaw.replace(/\D/g, '').slice(0, 11);
+  const cpfRaw = sanitizeString(obj.cpf, 20);
+  if (cpfRaw) {
+    const cpfDigits = cpfRaw.replace(/\D/g, '');
+    if (isPhoneStep && !allowCpfValidation) {
+      // Never validate or overwrite CPF while collecting phone; rescue misclassified phone digits
+      const normalizedPhone = cpfDigits.replace(/^55(?=\d{10,11}$)/, '');
+      if (!out.phone && normalizedPhone.length >= 10 && normalizedPhone.length <= 11) {
+        out.phone = normalizedPhone;
+      }
+    } else if (cpfDigits.length === 11) {
+      if (isValidCpfDigits(cpfDigits)) {
+        if (allowCpfValidation) out.cpf = cpfDigits;
+      } else if (allowCpfValidation) {
+        invalidCpf = true;
+      }
+    }
   }
 
   const email = sanitizeString(obj.email, 160);
@@ -441,6 +469,7 @@ function buildSystemInstruction(
     '   - Se a etapa atual for Endereço e ainda faltar algum campo de endereço (rua, bairro, cidade, estado ou número), mantenha o foco TOTAL no endereço e NÃO pule para profissão/renda/outra etapa na resposta.',
     '4. Quando extrair algum campo em "fields", confirme em "reply" APENAS o que acabou de preencher em 1 frase curta e NÃO peça novamente nenhum campo que já veio nessa mesma mensagem (o sistema já exibe automaticamente o próximo campo realmente pendente logo abaixo).',
     '5. Formatos de "fields": "monthlyIncome" e "requestedAmount" como números em reais (ex.: "4.200" ou "quatro mil" -> 4200); "state" como UF com 2 letras maiúsculas (ex.: "SP", "PA"); "number" como "S/N" se disser "sem número"; "accountType" em ["Corrente","Poupança"].',
+    '   - CPF vs. TELEFONE: quando o PRÓXIMO campo pendente for Telefone/WhatsApp, qualquer número de 10 ou 11 dígitos (ex.: 91993805974) é "phone" e NUNCA "cpf". Não altere nem valide o CPF nessa etapa.',
     '   - CHAVE PIX: NUNCA assuma "pixKeyType": "CPF" automaticamente para qualquer sequência de números. Só preencha "pixKeyType" em ["Celular","CPF","E-mail","Aleatória"] se o cliente disser explicitamente qual é o tipo.',
     '   - VALOR DO EMPRÉSTIMO: ao receber "requestedAmount", confirme o valor e NÃO pule para a etapa de PIX ainda — o sistema exibirá as formas de pagamento com o botão "Aceito".',
     '6. Se disser que não tem e-mail, marque "skipEmail": true.',
@@ -559,11 +588,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       }
 
       const rawAnswer = typeof parsed.reply === 'string' ? parsed.reply.trim() : '';
+      const isCpfStep = formContext?.nextFieldKey === 'cpf';
+      const isPhoneStep = formContext?.nextFieldKey === 'phone';
+      const allowCpfValidation = isCpfStep || hasExplicitCpfIntent(question);
       const { fields, droppedNeighborhoodCity, invalidCpf } = sanitizeExtractedFields(
         parsed.fields,
-        formContext?.currentCity
+        formContext?.currentCity,
+        { allowCpfValidation, isPhoneStep }
       );
-      if (invalidCpf) {
+      if (invalidCpf && allowCpfValidation) {
         res.status(200).json({
           answer: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
           fields,

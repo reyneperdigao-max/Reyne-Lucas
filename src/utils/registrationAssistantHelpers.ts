@@ -433,20 +433,65 @@ export function getPixKeyValidationError(
   return null;
 }
 
+export function hasExplicitCpfIntent(rawText: string): boolean {
+  const text = rawText.trim();
+  if (!text) return false;
+  if (/\bcpf\b/i.test(text)) return true;
+  // Require actual CPF punctuation so plain 11-digit phone numbers (e.g. 91993805974) never match
+  if (/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(text)) return true;
+  if (/\b\d{9}-\d{2}\b/.test(text)) return true;
+  return false;
+}
+
+export function extractPhoneDigits(rawText: string): string | undefined {
+  const text = rawText.trim();
+  if (!text || text.includes('?')) return undefined;
+  // Do not treat explicitly CPF-punctuated strings as phones
+  if (/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(text)) return undefined;
+
+  const onlyPhoneChars = text.replace(/[\s().+\-/]/g, '');
+  if (/^\d{10,13}$/.test(onlyPhoneChars)) {
+    const normalized = onlyPhoneChars.replace(/^55(?=\d{10,11}$)/, '');
+    if (normalized.length >= 10 && normalized.length <= 11) {
+      const ddd = Number(normalized.slice(0, 2));
+      if (ddd >= 11 && ddd <= 99) return normalized;
+    }
+  }
+
+  const phoneMatch = text.match(/(?:\+?55\s?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}\b/);
+  if (phoneMatch) {
+    const digits = phoneMatch[0].replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+    if (digits.length >= 10 && digits.length <= 11) {
+      const ddd = Number(digits.slice(0, 2));
+      if (ddd >= 11 && ddd <= 99) return digits;
+    }
+  }
+
+  return undefined;
+}
+
 export function detectInvalidCpfAttempt(rawText: string, nextKey?: string): boolean {
   const text = rawText.trim();
   if (!text) return false;
-  const formattedMatch = text.match(/\b(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/);
+  const isCpfActive = nextKey === 'cpf';
+  const explicitCpf = hasExplicitCpfIntent(text);
+
+  // Only validate CPF when CPF is the active field or the user explicitly mentions/formats a CPF
+  if (!isCpfActive && !explicitCpf) return false;
+
   const explicitMatch = text.match(/\bcpf\s*[:=-]?\s*([\d.\-\s]{11,16})/i);
-  const candidate = explicitMatch?.[1] || formattedMatch?.[1];
+  const punctuatedMatch = text.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{9}-\d{2})\b/);
+  const candidate = explicitMatch?.[1] || punctuatedMatch?.[1];
   if (candidate) {
     const digits = candidate.replace(/\D/g, '');
     if (digits.length === 11 && !isValidCPF(digits)) return true;
   }
-  if (nextKey === 'cpf') {
+
+  if (isCpfActive) {
     const onlyDigits = text.replace(/[\s.\-/]/g, '');
     if (/^\d{11}$/.test(onlyDigits) && !isValidCPF(onlyDigits)) return true;
   }
+
   return false;
 }
 
@@ -1224,21 +1269,36 @@ export function extractFieldsLocally(
     out.cep = `${cepMatch[1]}${cepMatch[2]}`;
   }
 
-  // CPF (11 digits formatted or plain)
-  const cpfFormatted = text.match(/\b(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})\b/);
-  if (cpfFormatted) {
-    const digits = `${cpfFormatted[1]}${cpfFormatted[2]}${cpfFormatted[3]}${cpfFormatted[4]}`;
-    if (isValidCPF(digits)) {
-      out.cpf = digits;
+  // CPF vs. Phone extraction strictly respects the active field so 11-digit phones are never treated as CPFs
+  const explicitCpf = hasExplicitCpfIntent(text);
+  const isCpfActive = nextKey === 'cpf';
+  const isPhoneActive = nextKey === 'phone';
+
+  if (isCpfActive || explicitCpf) {
+    const explicitCpfMatch = text.match(/\bcpf\s*[:=-]?\s*([\d.\-\s]{11,16})/i);
+    const punctuatedCpfMatch = text.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{9}-\d{2})\b/);
+    const plainCpfMatch = isCpfActive
+      ? text.match(/\b(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})\b/)
+      : null;
+    const cpfCandidate = explicitCpfMatch?.[1] || punctuatedCpfMatch?.[1] || plainCpfMatch?.[0];
+    if (cpfCandidate) {
+      const digits = cpfCandidate.replace(/\D/g, '');
+      if (digits.length === 11 && isValidCPF(digits)) {
+        out.cpf = digits;
+      }
     }
   }
 
-  // Phone / WhatsApp (10-11 digits, excluding matched CPF digits)
-  const phoneMatch = text.match(/(?:\+?55\s?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}\b/);
-  if (phoneMatch) {
-    const digits = phoneMatch[0].replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
-    if (digits.length >= 10 && digits.length <= 11 && digits !== out.cpf) {
-      out.phone = digits;
+  // Phone / WhatsApp (10-11 digits, excluding any matched CPF digits)
+  if (isPhoneActive && !explicitCpf) {
+    const phoneDigits = extractPhoneDigits(text);
+    if (phoneDigits) {
+      out.phone = phoneDigits;
+    }
+  } else if (!isCpfActive) {
+    const phoneDigits = extractPhoneDigits(text);
+    if (phoneDigits && phoneDigits !== out.cpf) {
+      out.phone = phoneDigits;
     }
   }
 
