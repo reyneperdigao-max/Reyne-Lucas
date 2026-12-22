@@ -103,6 +103,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
   const [approvalDueDate, setApprovalDueDate] = useState(format(addMonths(new Date(), 1), 'yyyy-MM-dd'));
   const [approvalStatus, setApprovalStatus] = useState<'Pendente' | 'Agendado'>('Pendente');
   const [isApproving, setIsApproving] = useState(false);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
 
   // Identity Evidence Preview Modal State & Full Detail Modal State
   const [viewingEvidenceReg, setViewingEvidenceReg] = useState<ClientRegistration | null>(null);
@@ -261,6 +262,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
   const openApprovalModal = (reg: ClientRegistration) => {
     setApprovingReg(reg);
+    setApprovalError(null);
     setApprovalCapitalStr(
       (reg.requestedAmount || 0).toLocaleString('pt-BR', {
         minimumFractionDigits: 2,
@@ -275,12 +277,13 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
 
   const handleConfirmApproval = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!approvingReg) return;
+    if (!approvingReg || isApproving) return;
     const capitalNum = parseCurrencyBRL(approvalCapitalStr);
     const interestNum = parseFloat(approvalInterestStr.replace(',', '.')) || 0;
     if (capitalNum <= 0) return;
 
     setIsApproving(true);
+    setApprovalError(null);
     try {
       await onApproveRegistration(approvingReg, {
         capital: capitalNum,
@@ -290,6 +293,12 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
         status: approvalStatus
       });
       setApprovingReg(null);
+    } catch (err) {
+      setApprovalError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível aprovar este cadastro agora. Tente novamente.'
+      );
     } finally {
       setIsApproving(false);
     }
@@ -1365,6 +1374,12 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {approvalError && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-medium">
+                    {approvalError}
+                  </div>
+                )}
 
                 <button
                   type="submit"

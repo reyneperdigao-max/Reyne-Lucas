@@ -98,6 +98,12 @@ import {
   formatCPF,
   generatePixPayload
 } from './utils/brFormatters';
+import {
+  withTimeout,
+  isTimeoutError,
+  isDefinitiveFirestoreError,
+  formatFriendlyFirestoreError
+} from './utils/asyncSafety';
 import { RegistrationLink, ClientRegistration, IdentityVerificationRecord } from './types/registration';
 import { UndoActionType, UndoEntry, UndoLoanSnapshot, UndoActionSnapshot, UndoPayload } from './types/undo';
 // @ts-expect-error - image import from assets without type declaration file
@@ -796,6 +802,15 @@ export default function App() {
   const lastAuthUidRef = useRef<string | null>(null);
   const profileAutoRetriedUidRef = useRef<string | null>(null);
   const dataAutoRetriedUidRef = useRef<string | null>(null);
+  const lastSyncedSettingsJsonRef = useRef<string | null>(null);
+  const resettingLoanIdsRef = useRef<Set<string>>(new Set());
+  const lastHiddenAtRef = useRef<number | null>(null);
+  const lastAutoRefreshAtRef = useRef<number>(0);
+  const hasLoadedLoansOnceRef = useRef(false);
+  const [isSavingLoan, setIsSavingLoan] = useState(false);
+  const [loanFormError, setLoanFormError] = useState<string | null>(null);
+  const [activatingLoanId, setActivatingLoanId] = useState<string | null>(null);
+  const [isSavingClient, setIsSavingClient] = useState(false);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(() => {
     const saved = localStorage.getItem('nexus_privacy_mode');
@@ -1040,35 +1055,40 @@ export default function App() {
 
   // --- Auto Reset Status ---
   useEffect(() => {
-    if (!user || !userProfile || userProfile.role === 'client' || loans.length === 0) return;
-    
+    const activeUid = user?.uid;
+    const role = userProfile?.role;
+    if (!activeUid || !role || role === 'client' || loans.length === 0) return;
+
     // Reset status from 'Pago' to 'Pendente' when the next month starts
     const today = startOfDay(new Date());
     const loansToReset = loans.filter(l => {
       if (l.status !== 'Pago' || l.capital <= 0) return false;
+      const key = `${l.id}:${lastCheckDate}`;
+      if (resettingLoanIdsRef.current.has(key)) return false;
       const dueDate = toDate(l.dueDate);
       if (!dueDate) return false;
-      
+
       // If we've reached the month of the due date (or beyond), it should be pending payment for THIS month
       const monthStart = startOfDay(new Date(dueDate.getFullYear(), dueDate.getMonth(), 1));
       return today >= monthStart;
     });
 
     if (loansToReset.length > 0) {
+      loansToReset.forEach(l => resettingLoanIdsRef.current.add(`${l.id}:${lastCheckDate}`));
       const resetLoans = async () => {
         try {
           const batch = writeBatch(db);
           loansToReset.forEach(l => {
             batch.update(doc(db, 'loans', l.id), { status: 'Pendente' });
           });
-          await batch.commit();
+          await withTimeout(batch.commit(), 8000);
         } catch (err) {
           console.error("Error auto-resetting loans status:", err);
         }
       };
-      resetLoans();
+      void resetLoans();
     }
-  }, [loans, user, userProfile, lastCheckDate]);
+  }, [loans, user?.uid, userProfile?.role, lastCheckDate]);
 
   const getAccentColorHex = () => {
     switch (systemSettings.accentColor) {
@@ -2179,6 +2199,9 @@ export default function App() {
         clearSessionData();
         profileAutoRetriedUidRef.current = null;
         dataAutoRetriedUidRef.current = null;
+        hasLoadedLoansOnceRef.current = false;
+        lastSyncedSettingsJsonRef.current = null;
+        resettingLoanIdsRef.current.clear();
         if (nextUid) {
           setLoading(true);
         }
@@ -2202,12 +2225,28 @@ export default function App() {
 
     let cancelled = false;
     let retryTimer: number | null = null;
+    let profileTimeoutTimer: number | null = null;
+    let hasProfileSnapshot = false;
     const currentUid = user.uid;
     const userRef = doc(db, 'users', currentUid);
     setProfileError(null);
 
+    profileTimeoutTimer = window.setTimeout(() => {
+      if (cancelled || hasProfileSnapshot) return;
+      setProfileError('A conexão demorou para responder ao carregar seu perfil. Tente novamente.');
+      setLoading(false);
+    }, 8000);
+
+    const clearProfileTimeout = () => {
+      if (profileTimeoutTimer !== null) {
+        window.clearTimeout(profileTimeoutTimer);
+        profileTimeoutTimer = null;
+      }
+    };
+
     const scheduleProfileRetry = (err: unknown, op: OperationType) => {
       if (cancelled) return;
+      clearProfileTimeout();
       const code = (err as { code?: string })?.code || '';
       const isRetryable =
         !code ||
@@ -2243,6 +2282,8 @@ export default function App() {
         if (cancelled) return;
         const isFromCache = docSnap.metadata.fromCache;
         if (docSnap.exists()) {
+          hasProfileSnapshot = true;
+          clearProfileTimeout();
           const profile = docSnap.data() as {
             role?: 'admin' | 'user' | 'client';
             cpf?: string;
@@ -2285,6 +2326,8 @@ export default function App() {
           if (isFromCache) {
             return;
           }
+          hasProfileSnapshot = true;
+          clearProfileTimeout();
           const normalizedEmail = (user.email || '').trim().toLowerCase();
           const assignedRole: 'admin' | 'client' = normalizedEmail === 'reyneperdigao@gmail.com' ? 'admin' : 'client';
           const newProfilePayload: Record<string, unknown> = {
@@ -2308,10 +2351,64 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      clearProfileTimeout();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       unsubProfile();
     };
   }, [cadastroLinkId, isAuthReady, user?.uid, profileRetryKey]);
+
+  // --- Automatic Refresh on Tab Return / Focus / Reconnect ---
+  useEffect(() => {
+    if (cadastroLinkId || !isAuthReady || !user?.uid) return;
+
+    const triggerSoftRefresh = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastAutoRefreshAtRef.current < 15000) return;
+      lastAutoRefreshAtRef.current = now;
+
+      if (profileError || !userProfile) {
+        profileAutoRetriedUidRef.current = null;
+        setProfileRetryKey((k) => k + 1);
+        return;
+      }
+
+      if (force || error) {
+        dataAutoRetriedUidRef.current = null;
+        setDataRetryKey((k) => k + 1);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+        return;
+      }
+      const hiddenDuration = lastHiddenAtRef.current ? Date.now() - lastHiddenAtRef.current : 0;
+      lastHiddenAtRef.current = null;
+      if (hiddenDuration > 30000 || profileError || error || !hasLoadedLoansOnceRef.current) {
+        triggerSoftRefresh(hiddenDuration > 30000);
+      }
+    };
+
+    const handleOnline = () => {
+      triggerSoftRefresh(true);
+    };
+
+    const handleFocus = () => {
+      if (profileError || error || !hasLoadedLoansOnceRef.current) {
+        triggerSoftRefresh(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [cadastroLinkId, isAuthReady, user?.uid, userProfile, profileError, error]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
@@ -2338,7 +2435,7 @@ export default function App() {
         updatedAt: serverTimestamp()
       };
 
-      await setDoc(userRef, updateData, { merge: true });
+      await withTimeout(setDoc(userRef, updateData, { merge: true }), 8000, 'A gravação do perfil demorou mais que o esperado.');
       const nextLenderName = (
         newDisplayName?.trim() ||
         newPixName?.trim() ||
@@ -2347,20 +2444,25 @@ export default function App() {
         'Credor Autorizado'
       ).slice(0, 100);
       if (activeRegistrationLink && nextLenderName && activeRegistrationLink.lenderName !== nextLenderName) {
-        await updateDoc(doc(db, 'registration_links', activeRegistrationLink.id), {
+        void updateDoc(doc(db, 'registration_links', activeRegistrationLink.id), {
           lenderName: nextLenderName
         }).catch(() => {});
       }
-      await recordUndoEntry({
+      void recordUndoEntry({
         actionType: 'profile_updated',
         title: 'Perfil / PIX Atualizado',
         description: `Dados do perfil de ${newDisplayName || user.email || 'usuário'} salvos`,
         clientName: newDisplayName || user.email || 'Perfil',
         payload: { prevProfile: prevProfileSnap }
-      });
+      }).catch(() => {});
+      setAddSuccess('Perfil salvo com sucesso!');
     } catch (err) {
       console.error("Error saving profile:", err);
-      setError("Erro ao salvar configurações. " + (err instanceof Error ? err.message : ""));
+      if (isTimeoutError(err)) {
+        setAddSuccess('Alterações aplicadas na tela. A sincronização continuará em segundo plano.');
+      } else {
+        setError(formatFriendlyFirestoreError(err, 'Erro ao salvar configurações.'));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -2757,7 +2859,15 @@ export default function App() {
     let cancelled = false;
     let retryTimer: number | null = null;
     let emptyCacheFallbackTimer: number | null = null;
+    let initialLoadTimeoutTimer: number | null = null;
     let hasReceivedLoansSnapshot = false;
+
+    const clearLoadingTimeout = () => {
+      if (initialLoadTimeoutTimer !== null) {
+        window.clearTimeout(initialLoadTimeoutTimer);
+        initialLoadTimeoutTimer = null;
+      }
+    };
 
     const scheduleDataRetry = (err: unknown, op: OperationType, path: string, isCritical: boolean) => {
       if (cancelled) return;
@@ -2795,7 +2905,17 @@ export default function App() {
       }
     };
 
-    setLoading(true);
+    if (!hasLoadedLoansOnceRef.current) {
+      setLoading(true);
+    }
+    initialLoadTimeoutTimer = window.setTimeout(() => {
+      if (cancelled || hasReceivedLoansSnapshot) return;
+      setLoading(false);
+      if (!hasLoadedLoansOnceRef.current) {
+        setError('A conexão está demorando para responder. Toque em Recarregar para tentar novamente.');
+      }
+    }, 8000);
+
     const isClientPortalUser =
       userProfile.role === 'client' &&
       activeEmail !== 'reyneperdigao@gmail.com';
@@ -2827,6 +2947,8 @@ export default function App() {
         });
         setLoans(loanData);
         hasReceivedLoansSnapshot = true;
+        hasLoadedLoansOnceRef.current = true;
+        clearLoadingTimeout();
         if (snapshot.metadata.fromCache && snapshot.empty) {
           if (emptyCacheFallbackTimer === null) {
             emptyCacheFallbackTimer = window.setTimeout(() => {
@@ -2836,11 +2958,17 @@ export default function App() {
           return;
         }
         clearEmptyCacheTimer();
-        setError((prev) => (prev === "Erro de permissão ou conexão com o banco de dados." ? null : prev));
+        setError((prev) => (
+          prev === "Erro de permissão ou conexão com o banco de dados." ||
+          prev === "A conexão está demorando para responder. Toque em Recarregar para tentar novamente."
+            ? null
+            : prev
+        ));
         setLoading(false);
       }, (err) => {
         if (cancelled) return;
         clearEmptyCacheTimer();
+        clearLoadingTimeout();
         console.error('Error listening to client loans:', err);
         scheduleDataRetry(err, OperationType.LIST, 'loans', true);
         if (hasReceivedLoansSnapshot || dataAutoRetriedUidRef.current === activeUid) {
@@ -2873,6 +3001,7 @@ export default function App() {
       return () => {
         cancelled = true;
         clearEmptyCacheTimer();
+        clearLoadingTimeout();
         if (retryTimer !== null) window.clearTimeout(retryTimer);
         unsubscribeClientLoans();
         unsubscribeClientActions();
@@ -2898,6 +3027,8 @@ export default function App() {
       });
       setLoans(loanData);
       hasReceivedLoansSnapshot = true;
+      hasLoadedLoansOnceRef.current = true;
+      clearLoadingTimeout();
       if (snapshot.metadata.fromCache && snapshot.empty) {
         if (emptyCacheFallbackTimer === null) {
           emptyCacheFallbackTimer = window.setTimeout(() => {
@@ -2907,11 +3038,17 @@ export default function App() {
         return;
       }
       clearEmptyCacheTimer();
-      setError((prev) => (prev === "Erro de permissão ou conexão com o banco de dados." ? null : prev));
+      setError((prev) => (
+        prev === "Erro de permissão ou conexão com o banco de dados." ||
+        prev === "A conexão está demorando para responder. Toque em Recarregar para tentar novamente."
+          ? null
+          : prev
+      ));
       setLoading(false);
     }, (err) => {
       if (cancelled) return;
       clearEmptyCacheTimer();
+      clearLoadingTimeout();
       console.error('Error listening to loans:', err);
       scheduleDataRetry(err, OperationType.LIST, 'loans', true);
       if (hasReceivedLoansSnapshot || dataAutoRetriedUidRef.current === activeUid) {
@@ -2988,16 +3125,21 @@ export default function App() {
         const validAccent = (rawAccent === 'blue' || !rawAccent) ? 'yellow' : rawAccent;
         const validSort: 'alpha' | 'amount' = data.defaultListSort === 'alpha' ? 'alpha' : 'amount';
 
-        setSystemSettings({
+        const nextLoadedSettings = {
           ...DEFAULT_SETTINGS,
           ...data,
           whatsappTemplate: loadedTemplate,
           accentColor: validAccent,
           whatsappOverdueTemplate: loadedOverdueTemplate,
           defaultListSort: validSort
-        } as SystemSettings);
+        } as SystemSettings;
+        const serializedLoaded = JSON.stringify(nextLoadedSettings);
+        lastSyncedSettingsJsonRef.current = serializedLoaded;
+        setSystemSettings((prev) => (JSON.stringify(prev) === serializedLoaded ? prev : nextLoadedSettings));
 
         localStorage.setItem('nexus_default_list_sort', validSort);
+      } else if (!lastSyncedSettingsJsonRef.current) {
+        lastSyncedSettingsJsonRef.current = JSON.stringify(systemSettings);
       }
       setIsSettingsLoaded(true);
     }, (err) => {
@@ -3063,6 +3205,7 @@ export default function App() {
     return () => {
       cancelled = true;
       clearEmptyCacheTimer();
+      clearLoadingTimeout();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       hasCleanedOlderUndoRef.current = false;
       cleanedExpiredUndoIdsRef.current.clear();
@@ -3079,28 +3222,40 @@ export default function App() {
   const handleGenerateRegistrationLink = async (): Promise<string | null> => {
     if (!user) return null;
     setIsGeneratingLink(true);
+    const linkId = `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const nowIso = new Date().toISOString();
+    const newLinkData = {
+      linkId,
+      uid: user.uid,
+      lenderName: resolvedLenderName,
+      active: true,
+      createdAt: nowIso,
+      progress: {
+        currentStep: 'waiting',
+        basicDataDone: false,
+        pixDone: false,
+        documentDone: false,
+        livenessDone: false,
+        updatedAt: nowIso
+      }
+    };
+    const optimisticLink = { id: linkId, ...newLinkData } as RegistrationLink;
+    setRegistrationLinks((prev) => [optimisticLink, ...prev.filter((l) => l.id !== linkId)]);
+
     try {
-      const linkId = `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const nowIso = new Date().toISOString();
-      await setDoc(doc(db, 'registration_links', linkId), {
-        linkId,
-        uid: user.uid,
-        lenderName: resolvedLenderName,
-        active: true,
-        createdAt: nowIso,
-        progress: {
-          currentStep: 'waiting',
-          basicDataDone: false,
-          pixDone: false,
-          documentDone: false,
-          livenessDone: false,
-          updatedAt: nowIso
-        }
-      });
+      await withTimeout(setDoc(doc(db, 'registration_links', linkId), newLinkData), 8000);
       setAddSuccess('Link exclusivo gerado!');
       return linkId;
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'registration_links');
+      if (isTimeoutError(err)) {
+        setAddSuccess('Link gerado na tela. A sincronização continuará em segundo plano.');
+        return linkId;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setRegistrationLinks((prev) => prev.filter((l) => l.id !== linkId));
+      }
+      handleFirestoreError(err, OperationType.WRITE, 'registration_links', false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível gerar o link agora.'));
       return null;
     } finally {
       setIsGeneratingLink(false);
@@ -3108,47 +3263,77 @@ export default function App() {
   };
 
   useEffect(() => {
+    const linkDocId = activeRegistrationLink?.id;
+    const linkLenderName = activeRegistrationLink?.lenderName;
     if (
       activeTab === 'Cadastro Online' &&
-      user &&
+      user?.uid &&
       isAuthReady &&
-      activeRegistrationLink &&
+      linkDocId &&
       resolvedLenderName &&
-      activeRegistrationLink.lenderName !== resolvedLenderName
+      linkLenderName !== resolvedLenderName
     ) {
-      updateDoc(doc(db, 'registration_links', activeRegistrationLink.id), {
+      updateDoc(doc(db, 'registration_links', linkDocId), {
         lenderName: resolvedLenderName
       }).catch(() => {});
     }
-  }, [activeTab, user, isAuthReady, activeRegistrationLink, resolvedLenderName]);
+  }, [activeTab, user?.uid, isAuthReady, activeRegistrationLink?.id, activeRegistrationLink?.lenderName, resolvedLenderName]);
 
   const handleToggleLinkActive = async (link: RegistrationLink) => {
     if (!user) return;
+    const nextActive = !link.active;
+    setRegistrationLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, active: nextActive } : l)));
     try {
-      await updateDoc(doc(db, 'registration_links', link.id), {
-        active: !link.active
-      });
-      setAddSuccess(!link.active ? 'Link de cadastro ativado!' : 'Link de cadastro pausado.');
+      await withTimeout(updateDoc(doc(db, 'registration_links', link.id), { active: nextActive }), 8000);
+      setAddSuccess(nextActive ? 'Link de cadastro ativado!' : 'Link de cadastro pausado.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `registration_links/${link.id}`);
+      if (isTimeoutError(err)) {
+        setAddSuccess(nextActive ? 'Link ativado na tela. Sincronizando em segundo plano.' : 'Link pausado na tela. Sincronizando em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setRegistrationLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, active: link.active } : l)));
+      }
+      handleFirestoreError(err, OperationType.UPDATE, `registration_links/${link.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível atualizar o status do link.'));
     }
   };
 
   const handleDeleteRegistrationLink = async (link: RegistrationLink) => {
     if (!user) return;
+    const prevLinks = registrationLinks;
+    const prevRegs = clientRegistrations;
+    const matchedRegs = clientRegistrations.filter(
+      (r) => r.linkId && (r.linkId === link.linkId || r.linkId === link.id)
+    );
+    const matchedIds = new Set(matchedRegs.map((r) => r.id));
+
+    setRegistrationLinks((prev) => prev.filter((l) => l.id !== link.id));
+    if (matchedIds.size > 0) {
+      setClientRegistrations((prev) => prev.filter((r) => !matchedIds.has(r.id)));
+    }
+
     try {
-      await deleteDoc(doc(db, 'registration_links', link.id));
-      const matchedRegs = clientRegistrations.filter(
-        (r) => r.linkId && (r.linkId === link.linkId || r.linkId === link.id)
-      );
-      await Promise.all(
-        matchedRegs.map((r) => deleteDoc(doc(db, 'client_registrations', r.id)).catch(() => {}))
-      );
+      await withTimeout(deleteDoc(doc(db, 'registration_links', link.id)), 8000);
+      if (matchedRegs.length > 0) {
+        void Promise.all(
+          matchedRegs.map((r) => deleteDoc(doc(db, 'client_registrations', r.id)).catch(() => {}))
+        );
+      }
       setAddSuccess(
         matchedRegs.length > 0 ? 'Cadastro excluído da lista.' : 'Link removido.'
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `registration_links/${link.id}`);
+      if (isTimeoutError(err)) {
+        setAddSuccess('Removido da tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setRegistrationLinks(prevLinks);
+        setClientRegistrations(prevRegs);
+      }
+      handleFirestoreError(err, OperationType.DELETE, `registration_links/${link.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível excluir o link agora.'));
     }
   };
 
@@ -3289,7 +3474,7 @@ export default function App() {
         revertedAt: null,
         payload: cleanPayload
       };
-      await setDoc(doc(db, 'users', user.uid, 'undo_history', entryId), entryDoc);
+      await withTimeout(setDoc(doc(db, 'users', user.uid, 'undo_history', entryId), entryDoc), 8000);
       return { id: entryId, ...entryDoc };
     } catch (err) {
       console.error('Error recording undo entry:', err);
@@ -3764,41 +3949,79 @@ export default function App() {
         loanId: loanRef.id
       });
 
-      await batch.commit();
+      const prevLoans = loans;
+      const prevRegs = clientRegistrations;
+      const optimisticLoan = enrichLoanWithAccruedInterest({
+        id: loanRef.id,
+        ...newLoanPayload,
+        createdAt: savedAtIso
+      } as unknown as Loan);
 
-      const isScheduled = approval.status === 'Agendado';
-
-      const createdAction = await logAction(
-        isScheduled ? 'loan_scheduled' : 'loan_created',
-        `${isScheduled ? 'Agendamento aprovado via Cadastro Online' : 'Crédito aprovado via Cadastro Online'} para ${String(newLoanPayload.clientName)}`,
-        String(newLoanPayload.clientName),
-        loanRef.id,
-        capitalRounded,
-        undefined,
-        undefined,
-        undefined,
-        normalizedEmail || undefined
+      setLoans((prev) => [optimisticLoan, ...prev.filter((l) => l.id !== loanRef.id)]);
+      setClientRegistrations((prev) =>
+        prev.map((r) =>
+          r.id === reg.id
+            ? { ...r, status: 'approved', approvedAt: savedAtIso, approvedAmount: capitalRounded, loanId: loanRef.id }
+            : r
+        )
       );
 
-      await recordUndoEntry({
-        actionType: 'registration_approved',
-        title: 'Aprovação de Cadastro',
-        description: `${reg.fullName} aprovado em ${formatCurrency(capitalRounded)} (${approval.status})`,
-        clientName: reg.fullName,
-        payload: {
-          registrationId: reg.id,
-          prevRegStatus,
-          prevRegApprovedAt,
-          prevRegApprovedAmount,
-          prevRegLoanId,
-          createdLoanId: loanRef.id,
-          createdActionId: createdAction?.id
-        }
-      });
+      const isScheduled = approval.status === 'Agendado';
+      const commitPromise = batch.commit();
 
-      setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.`);
+      const runApprovalFollowUps = () => {
+        void logAction(
+          isScheduled ? 'loan_scheduled' : 'loan_created',
+          `${isScheduled ? 'Agendamento aprovado via Cadastro Online' : 'Crédito aprovado via Cadastro Online'} para ${String(newLoanPayload.clientName)}`,
+          String(newLoanPayload.clientName),
+          loanRef.id,
+          capitalRounded,
+          undefined,
+          undefined,
+          undefined,
+          normalizedEmail || undefined
+        )
+          .then((createdAction) =>
+            recordUndoEntry({
+              actionType: 'registration_approved',
+              title: 'Aprovação de Cadastro',
+              description: `${reg.fullName} aprovado em ${formatCurrency(capitalRounded)} (${approval.status})`,
+              clientName: reg.fullName,
+              payload: {
+                registrationId: reg.id,
+                prevRegStatus,
+                prevRegApprovedAt,
+                prevRegApprovedAmount,
+                prevRegLoanId,
+                createdLoanId: loanRef.id,
+                createdActionId: createdAction?.id
+              }
+            })
+          )
+          .catch(() => {});
+      };
+
+      try {
+        await withTimeout(commitPromise, 9000, 'A aprovação está demorando para sincronizar.');
+        runApprovalFollowUps();
+        setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado! Cliente adicionado à lista.`);
+      } catch (commitErr) {
+        if (isTimeoutError(commitErr)) {
+          commitPromise.then(runApprovalFollowUps).catch(() => {});
+          setAddSuccess(`Crédito de ${String(newLoanPayload.clientName)} aprovado na tela. A sincronização continuará em segundo plano.`);
+          return;
+        }
+        if (isDefinitiveFirestoreError(commitErr)) {
+          setLoans(prevLoans);
+          setClientRegistrations(prevRegs);
+        }
+        throw commitErr;
+      }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'client_registrations');
+      handleFirestoreError(err, OperationType.WRITE, 'client_registrations', false);
+      const msg = formatFriendlyFirestoreError(err, 'Não foi possível aprovar este cadastro agora.');
+      setError(msg);
+      throw new Error(msg);
     }
   };
 
@@ -3878,12 +4101,13 @@ export default function App() {
 
   const handleRejectRegistration = async (reg: ClientRegistration) => {
     if (!user) return;
+    const prevRegStatus = reg.status;
+    setClientRegistrations((prev) =>
+      prev.map((r) => (r.id === reg.id ? { ...r, status: 'rejected' } : r))
+    );
     try {
-      const prevRegStatus = reg.status;
-      await updateDoc(doc(db, 'client_registrations', reg.id), {
-        status: 'rejected'
-      });
-      await recordUndoEntry({
+      await withTimeout(updateDoc(doc(db, 'client_registrations', reg.id), { status: 'rejected' }), 8000);
+      void recordUndoEntry({
         actionType: 'registration_rejected',
         title: 'Cadastro Recusado',
         description: `Solicitação de ${reg.fullName} marcada como recusada`,
@@ -3892,33 +4116,48 @@ export default function App() {
           registrationId: reg.id,
           prevRegStatus
         }
-      });
+      }).catch(() => {});
       setAddSuccess(`Solicitação de ${reg.fullName} marcada como recusada.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `client_registrations/${reg.id}`);
+      if (isTimeoutError(err)) {
+        setAddSuccess(`Solicitação de ${reg.fullName} recusada na tela. Sincronizando em segundo plano.`);
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setClientRegistrations((prev) =>
+          prev.map((r) => (r.id === reg.id ? { ...r, status: prevRegStatus } : r))
+        );
+      }
+      handleFirestoreError(err, OperationType.UPDATE, `client_registrations/${reg.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível recusar este cadastro agora.'));
     }
   };
 
   const handleDeleteRegistration = async (reg: ClientRegistration) => {
     if (!user) return;
+    const prevRegs = clientRegistrations;
+    const prevLinks = registrationLinks;
+    const { id: _unusedId, ...regPayload } = reg as unknown as Record<string, unknown>;
+    void _unusedId;
+
+    const matchedLink = reg.linkId
+      ? registrationLinks.find((l) => l.linkId === reg.linkId || l.id === reg.linkId)
+      : undefined;
+    const targetLinkDocId = matchedLink?.id || reg.linkId;
+
+    setClientRegistrations((prev) => prev.filter((r) => r.id !== reg.id));
+    if (targetLinkDocId) {
+      setRegistrationLinks((prev) =>
+        prev.filter((l) => l.id !== targetLinkDocId && l.linkId !== reg.linkId)
+      );
+    }
+
     try {
-      const regSnap = await getDoc(doc(db, 'client_registrations', reg.id));
-      const rawReg = regSnap.exists() ? regSnap.data() : { ...reg };
-      const { id: _unusedId, ...regPayload } = rawReg as Record<string, unknown>;
-      void _unusedId;
-
-      await deleteDoc(doc(db, 'client_registrations', reg.id));
-
-      // Also remove the linked registration_links document so Acompanhamento por Link and summary counts update immediately
-      if (reg.linkId) {
-        const matchedLink = registrationLinks.find(
-          (l) => l.linkId === reg.linkId || l.id === reg.linkId
-        );
-        const targetLinkDocId = matchedLink?.id || reg.linkId;
-        await deleteDoc(doc(db, 'registration_links', targetLinkDocId)).catch(() => {});
+      await withTimeout(deleteDoc(doc(db, 'client_registrations', reg.id)), 8000);
+      if (targetLinkDocId) {
+        void deleteDoc(doc(db, 'registration_links', targetLinkDocId)).catch(() => {});
       }
-
-      await recordUndoEntry({
+      void recordUndoEntry({
         actionType: 'registration_deleted',
         title: 'Solicitação Excluída',
         description: `Cadastro online de ${reg.fullName} (${formatCurrency(reg.requestedAmount)}) removido`,
@@ -3927,10 +4166,19 @@ export default function App() {
           registrationId: reg.id,
           restoredRegistration: regPayload
         }
-      });
+      }).catch(() => {});
       setAddSuccess(`Cadastro de ${reg.fullName} excluído.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `client_registrations/${reg.id}`);
+      if (isTimeoutError(err)) {
+        setAddSuccess(`Cadastro de ${reg.fullName} removido da tela. Sincronizando em segundo plano.`);
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setClientRegistrations(prevRegs);
+        setRegistrationLinks(prevLinks);
+      }
+      handleFirestoreError(err, OperationType.DELETE, `client_registrations/${reg.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível excluir este cadastro agora.'));
     }
   };
 
@@ -3964,58 +4212,79 @@ export default function App() {
       if (paymentMethod) actionData.paymentMethod = paymentMethod;
       if (resolvedEmail) actionData.clientEmail = resolvedEmail;
       if (operationType) actionData.operationType = operationType;
-      const docRef = await addDoc(collection(db, 'actions'), actionData);
+      const docRef = await withTimeout(addDoc(collection(db, 'actions'), actionData), 8000);
       return { id: docRef.id, ...actionData } as SystemAction;
     } catch (err: unknown) {
-      handleFirestoreError(err, OperationType.CREATE, 'actions');
+      console.error('Error logging action:', err);
+      if (isDefinitiveFirestoreError(err)) {
+        handleFirestoreError(err, OperationType.CREATE, 'actions', false);
+      }
       return null;
     }
   };
 
   const handleUpdateClient = async () => {
-    if (!user || !viewingClientDetail) return;
+    if (!user || !viewingClientDetail || isSavingClient) return;
+    const clientLoans = loans.filter(l => l.clientName === viewingClientDetail.name);
+    if (clientLoans.length === 0) return;
+
+    setIsSavingClient(true);
+    const prevLoans = loans;
+    const prevDetail = viewingClientDetail;
+    const prevLoansSnapshots: UndoLoanSnapshot[] = clientLoans
+      .slice(0, 50)
+      .map((l) => ({ id: l.id, data: buildCleanLoanSnapshot(l) }));
+
+    const cleanEmail = editClientData.email.trim().toLowerCase();
+    const cleanCpf = editClientData.cpf.trim();
+    const patch: Record<string, unknown> = {
+      clientPhone: editClientData.phone,
+      clientAddress: editClientData.address,
+      ...(cleanEmail ? { clientEmail: cleanEmail } : {}),
+      ...(cleanCpf ? { clientCpf: cleanCpf } : {})
+    };
+    const affectedIds = new Set(clientLoans.map((l) => l.id));
+
+    setLoans((prev) => prev.map((l) => (affectedIds.has(l.id) ? ({ ...l, ...patch } as Loan) : l)));
+    setViewingClientDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            phone: editClientData.phone,
+            address: editClientData.address,
+            ...(cleanEmail ? { email: cleanEmail } : {}),
+            ...(cleanCpf ? { cpf: cleanCpf } : {})
+          }
+        : null
+    );
+    setIsEditingDetail(false);
+
     try {
-      const clientLoans = loans.filter(l => l.clientName === viewingClientDetail.name);
-      if (clientLoans.length === 0) return;
-
-      const prevLoansSnapshots: UndoLoanSnapshot[] = [];
-      for (const l of clientLoans.slice(0, 50)) {
-        const snap = await getStoredLoanSnapshot(l.id, l);
-        if (snap) prevLoansSnapshots.push({ id: l.id, data: snap });
-      }
-
-      const cleanEmail = editClientData.email.trim().toLowerCase();
-      const cleanCpf = editClientData.cpf.trim();
-
-      const batch = clientLoans.map(l => 
-        updateDoc(doc(db, 'loans', l.id), {
-          clientPhone: editClientData.phone,
-          clientAddress: editClientData.address,
-          ...(cleanEmail ? { clientEmail: cleanEmail } : {}),
-          ...(cleanCpf ? { clientCpf: cleanCpf } : {})
-        })
+      await withTimeout(
+        Promise.all(clientLoans.map((l) => updateDoc(doc(db, 'loans', l.id), patch))),
+        8000
       );
-
-      await Promise.all(batch);
-      await recordUndoEntry({
+      void recordUndoEntry({
         actionType: 'client_updated',
         title: 'Edição de Cliente',
-        description: `Dados cadastrais de ${viewingClientDetail.name} atualizados`,
-        clientName: viewingClientDetail.name,
+        description: `Dados cadastrais de ${prevDetail.name} atualizados`,
+        clientName: prevDetail.name,
         payload: { prevLoans: prevLoansSnapshots }
-      });
-
-      setViewingClientDetail(prev => prev ? { 
-        ...prev, 
-        phone: editClientData.phone, 
-        address: editClientData.address,
-        ...(cleanEmail ? { email: cleanEmail } : {}),
-        ...(cleanCpf ? { cpf: cleanCpf } : {})
-      } : null);
-      setIsEditingDetail(false);
+      }).catch(() => {});
       setAddSuccess("Dados do cliente atualizados com sucesso!");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, 'loans/bulk-client-update');
+      if (isTimeoutError(err)) {
+        setAddSuccess("Dados atualizados na tela. A sincronização continuará em segundo plano.");
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+        setViewingClientDetail(prevDetail);
+      }
+      handleFirestoreError(err, OperationType.UPDATE, 'loans/bulk-client-update', false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível atualizar os dados do cliente.'));
+    } finally {
+      setIsSavingClient(false);
     }
   };
 
@@ -4045,118 +4314,40 @@ export default function App() {
 
   const addLoan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !newLoan.clientName || !newLoan.capital) return;
+    if (!user || isSavingLoan) return;
 
+    const cleanClientName = newLoan.clientName.trim();
     const capitalNum = parseLocaleNumber(newLoan.capital);
-    const interestRateNum = parseLocaleNumber(newLoan.interestRate) / 100;
+    if (!cleanClientName || !Number.isFinite(capitalNum) || capitalNum <= 0) {
+      setLoanFormError('Informe o nome do cliente e um valor de capital válido.');
+      return;
+    }
+
+    const parsedInterest = parseLocaleNumber(newLoan.interestRate);
+    const interestRateNum = Number.isFinite(parsedInterest) ? Math.max(0, parsedInterest) / 100 : 0;
     const normalizedClientEmail = newLoan.clientEmail.trim().toLowerCase();
     const cleanClientCpf = newLoan.clientCpf.trim().slice(0, 20);
-    
+    const capitalRounded = Math.round(capitalNum * 100) / 100;
+    const totalBrutoRounded = Math.round(capitalRounded * (1 + interestRateNum) * 100) / 100;
+
     const loanData: Record<string, unknown> = {
-      clientName: newLoan.clientName,
+      clientName: cleanClientName,
       clientPhone: newLoan.clientPhone,
       clientAddress: newLoan.clientAddress,
       ...(cleanClientCpf ? { clientCpf: cleanClientCpf } : {}),
       ...(normalizedClientEmail ? { clientEmail: normalizedClientEmail } : {}),
       date: newLoan.date,
       dueDate: newLoan.dueDate,
-      capital: Math.round(capitalNum * 100) / 100,
+      capital: capitalRounded,
       interestRate: interestRateNum,
-      totalBruto: Math.round(capitalNum * (1 + interestRateNum) * 100) / 100,
+      totalBruto: totalBrutoRounded,
       uid: user.uid,
     };
 
-    try {
-      if (editingLoanId) {
-        const oldLoan = loans.find(l => l.id === editingLoanId);
-        const affectedPrevLoans: UndoLoanSnapshot[] = [];
-        if (oldLoan) {
-          const primarySnap = await getStoredLoanSnapshot(editingLoanId, oldLoan);
-          if (primarySnap) affectedPrevLoans.push({ id: editingLoanId, data: primarySnap });
-        }
-
-        const updateData: Record<string, unknown> = { ...loanData };
-        if (newLoan.status) {
-          updateData.status = newLoan.status;
-        }
-        await updateDoc(doc(db, 'loans', editingLoanId), updateData);
-        const createdAction = await logAction('loan_updated', `Empréstimo atualizado para ${newLoan.clientName}`, newLoan.clientName, editingLoanId, Number(loanData.capital), undefined, undefined, undefined, normalizedClientEmail || undefined);
-        
-        // If name, phone, address, cpf or email changed, bulk update all other loans for this client
-        if (oldLoan && (
-          oldLoan.clientName !== newLoan.clientName || 
-          oldLoan.clientPhone !== newLoan.clientPhone ||
-          oldLoan.clientAddress !== newLoan.clientAddress ||
-          (oldLoan.clientCpf || '') !== cleanClientCpf ||
-          (oldLoan.clientEmail || '') !== normalizedClientEmail
-        )) {
-          const otherLoans = loans.filter(l => l.clientName === oldLoan.clientName && l.id !== editingLoanId);
-          for (const l of otherLoans.slice(0, 49)) {
-            const otherSnap = await getStoredLoanSnapshot(l.id, l);
-            if (otherSnap) affectedPrevLoans.push({ id: l.id, data: otherSnap });
-          }
-          const batch = otherLoans.map(l => 
-            updateDoc(doc(db, 'loans', l.id), {
-              clientName: newLoan.clientName,
-              clientPhone: newLoan.clientPhone,
-              clientAddress: newLoan.clientAddress,
-              ...(cleanClientCpf ? { clientCpf: cleanClientCpf } : {}),
-              ...(normalizedClientEmail ? { clientEmail: normalizedClientEmail } : {}),
-            })
-          );
-          await Promise.all(batch);
-        }
-
-        await recordUndoEntry({
-          actionType: 'loan_updated',
-          title: 'Edição de Cadastro / Contrato',
-          description: `Alterações salvas para ${newLoan.clientName} (${formatCurrency(Number(loanData.capital))})`,
-          clientName: newLoan.clientName,
-          payload: {
-            prevLoans: affectedPrevLoans,
-            createdActionId: createdAction?.id
-          }
-        });
-      } else {
-        const newDocData = {
-          ...loanData,
-          status: newLoan.status || 'Pendente',
-          createdAt: serverTimestamp(),
-          capitalPago: 0,
-          jurosPagos: 0
-        };
-        const docRef = await addDoc(collection(db, 'loans'), newDocData);
-        const isScheduled = (newLoan.status as string) === 'Agendado';
-        const createdAction = await logAction(
-          isScheduled ? 'loan_scheduled' : 'loan_created', 
-          `${isScheduled ? 'Agendamento' : 'Novo empréstimo'} para ${newLoan.clientName}`, 
-          newLoan.clientName, 
-          docRef.id, 
-          Number(loanData.capital),
-          undefined,
-          undefined,
-          undefined,
-          normalizedClientEmail || undefined
-        );
-
-        await recordUndoEntry({
-          actionType: 'loan_created',
-          title: isScheduled ? 'Novo Agendamento' : 'Novo Empréstimo',
-          description: `${newLoan.clientName} — ${formatCurrency(Number(loanData.capital))}`,
-          clientName: newLoan.clientName,
-          payload: {
-            createdLoanId: docRef.id,
-            createdActionId: createdAction?.id
-          }
-        });
-
-        if (newDocData.status === 'Agendado') {
-          setViewingScheduleReceipt({ id: docRef.id, ...newDocData, createdAt: new Date().toISOString() } as unknown as Loan);
-        }
-      }
-      
+    const resetLoanForm = () => {
       setIsAdding(false);
       setEditingLoanId(null);
+      setLoanFormError(null);
       setNewLoan({
         clientName: '',
         clientPhone: '',
@@ -4169,42 +4360,275 @@ export default function App() {
         dueDate: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
         status: 'Pendente'
       });
+    };
+
+    setIsSavingLoan(true);
+    setLoanFormError(null);
+    const prevLoans = loans;
+    const activeEditId = editingLoanId;
+
+    try {
+      if (activeEditId) {
+        const oldLoan = loans.find(l => l.id === activeEditId);
+        const affectedPrevLoans: UndoLoanSnapshot[] = [];
+        if (oldLoan) {
+          affectedPrevLoans.push({ id: activeEditId, data: buildCleanLoanSnapshot(oldLoan) });
+        }
+
+        const updateData: Record<string, unknown> = { ...loanData };
+        if (newLoan.status) {
+          updateData.status = newLoan.status;
+        }
+
+        const shouldSyncOtherLoans = Boolean(
+          oldLoan && (
+            oldLoan.clientName !== cleanClientName ||
+            oldLoan.clientPhone !== newLoan.clientPhone ||
+            oldLoan.clientAddress !== newLoan.clientAddress ||
+            (oldLoan.clientCpf || '') !== cleanClientCpf ||
+            (oldLoan.clientEmail || '') !== normalizedClientEmail
+          )
+        );
+        const otherLoans = shouldSyncOtherLoans && oldLoan
+          ? loans.filter(l => l.clientName === oldLoan.clientName && l.id !== activeEditId)
+          : [];
+        const otherClientPatch: Record<string, unknown> = {
+          clientName: cleanClientName,
+          clientPhone: newLoan.clientPhone,
+          clientAddress: newLoan.clientAddress,
+          ...(cleanClientCpf ? { clientCpf: cleanClientCpf } : {}),
+          ...(normalizedClientEmail ? { clientEmail: normalizedClientEmail } : {}),
+        };
+        otherLoans.slice(0, 49).forEach((l) => {
+          affectedPrevLoans.push({ id: l.id, data: buildCleanLoanSnapshot(l) });
+        });
+        const otherIds = new Set(otherLoans.map((l) => l.id));
+
+        // Atualiza lista imediatamente para nunca travar a tela
+        setLoans((prev) =>
+          prev.map((l) => {
+            if (l.id === activeEditId) {
+              return enrichLoanWithAccruedInterest({ ...l, ...updateData } as Loan);
+            }
+            if (otherIds.has(l.id)) {
+              return { ...l, ...otherClientPatch } as Loan;
+            }
+            return l;
+          })
+        );
+
+        const primaryWrite = updateDoc(doc(db, 'loans', activeEditId), updateData);
+        const runEditFollowUps = () => {
+          if (otherLoans.length > 0) {
+            void Promise.all(
+              otherLoans.map((l) => updateDoc(doc(db, 'loans', l.id), otherClientPatch).catch(() => {}))
+            );
+          }
+          void logAction(
+            'loan_updated',
+            `Empréstimo atualizado para ${cleanClientName}`,
+            cleanClientName,
+            activeEditId,
+            capitalRounded,
+            undefined,
+            undefined,
+            undefined,
+            normalizedClientEmail || undefined
+          )
+            .then((createdAction) =>
+              recordUndoEntry({
+                actionType: 'loan_updated',
+                title: 'Edição de Cadastro / Contrato',
+                description: `Alterações salvas para ${cleanClientName} (${formatCurrency(capitalRounded)})`,
+                clientName: cleanClientName,
+                payload: {
+                  prevLoans: affectedPrevLoans,
+                  createdActionId: createdAction?.id
+                }
+              })
+            )
+            .catch(() => {});
+        };
+
+        try {
+          await withTimeout(primaryWrite, 8000, 'A atualização está demorando para sincronizar.');
+          runEditFollowUps();
+          resetLoanForm();
+          setAddSuccess(`Empréstimo de ${cleanClientName} atualizado!`);
+        } catch (writeErr) {
+          if (isTimeoutError(writeErr)) {
+            primaryWrite.then(runEditFollowUps).catch(() => {});
+            resetLoanForm();
+            setAddSuccess(`Alterações de ${cleanClientName} aplicadas na tela. A sincronização continuará em segundo plano.`);
+            return;
+          }
+          if (isDefinitiveFirestoreError(writeErr)) {
+            setLoans(prevLoans);
+          }
+          handleFirestoreError(writeErr, OperationType.UPDATE, `loans/${activeEditId}`, false);
+          setLoanFormError(formatFriendlyFirestoreError(writeErr, 'Não foi possível atualizar o empréstimo agora.'));
+          return;
+        }
+      } else {
+        const newDocRef = doc(collection(db, 'loans'));
+        const nowIso = new Date().toISOString();
+        const finalStatus = newLoan.status || 'Pendente';
+        const newDocData = {
+          ...loanData,
+          status: finalStatus,
+          createdAt: serverTimestamp(),
+          capitalPago: 0,
+          jurosPagos: 0
+        };
+        const optimisticLoan = enrichLoanWithAccruedInterest({
+          id: newDocRef.id,
+          ...loanData,
+          status: finalStatus,
+          createdAt: nowIso,
+          capitalPago: 0,
+          jurosPagos: 0
+        } as unknown as Loan);
+
+        // Atualiza lista imediatamente
+        setLoans((prev) => [optimisticLoan, ...prev.filter((l) => l.id !== newDocRef.id)]);
+
+        const isScheduled = (finalStatus as string) === 'Agendado';
+        const primaryWrite = setDoc(newDocRef, newDocData);
+        const runCreateFollowUps = () => {
+          void logAction(
+            isScheduled ? 'loan_scheduled' : 'loan_created',
+            `${isScheduled ? 'Agendamento' : 'Novo empréstimo'} para ${cleanClientName}`,
+            cleanClientName,
+            newDocRef.id,
+            capitalRounded,
+            undefined,
+            undefined,
+            undefined,
+            normalizedClientEmail || undefined
+          )
+            .then((createdAction) =>
+              recordUndoEntry({
+                actionType: 'loan_created',
+                title: isScheduled ? 'Novo Agendamento' : 'Novo Empréstimo',
+                description: `${cleanClientName} — ${formatCurrency(capitalRounded)}`,
+                clientName: cleanClientName,
+                payload: {
+                  createdLoanId: newDocRef.id,
+                  createdActionId: createdAction?.id
+                }
+              })
+            )
+            .catch(() => {});
+        };
+
+        try {
+          await withTimeout(primaryWrite, 8000, 'O lançamento está demorando para sincronizar.');
+          runCreateFollowUps();
+          resetLoanForm();
+          setAddSuccess(
+            isScheduled
+              ? `Agendamento para ${cleanClientName} registrado!`
+              : `Empréstimo de ${cleanClientName} lançado com sucesso!`
+          );
+          if (isScheduled) {
+            setViewingScheduleReceipt(optimisticLoan);
+          }
+        } catch (writeErr) {
+          if (isTimeoutError(writeErr)) {
+            primaryWrite.then(runCreateFollowUps).catch(() => {});
+            resetLoanForm();
+            setAddSuccess(`Empréstimo de ${cleanClientName} salvo na tela. A sincronização continuará em segundo plano.`);
+            if (isScheduled) {
+              setViewingScheduleReceipt(optimisticLoan);
+            }
+            return;
+          }
+          if (isDefinitiveFirestoreError(writeErr)) {
+            setLoans(prevLoans);
+          }
+          handleFirestoreError(writeErr, OperationType.CREATE, 'loans', false);
+          setLoanFormError(formatFriendlyFirestoreError(writeErr, 'Não foi possível lançar o empréstimo agora.'));
+          return;
+        }
+      }
     } catch (err) {
-      handleFirestoreError(err, editingLoanId ? OperationType.UPDATE : OperationType.CREATE, 'loans');
+      handleFirestoreError(err, activeEditId ? OperationType.UPDATE : OperationType.CREATE, 'loans', false);
+      setLoanFormError(formatFriendlyFirestoreError(err, 'Não foi possível salvar o empréstimo agora.'));
+    } finally {
+      setIsSavingLoan(false);
     }
   };
 
   const activateLoan = async (loan: Loan) => {
-    try {
-      const prevSnap = await getStoredLoanSnapshot(loan.id, loan);
-      // Calculate original duration in days to preserve the exact period
-      const oldStartDate = parseISO(loan.date);
-      const oldEndDate = parseISO(loan.dueDate);
-      const daysDiff = Math.max(1, differenceInDays(oldEndDate, oldStartDate) || 30);
-      
-      const newStartDate = new Date();
-      const newEndDate = addDays(newStartDate, daysDiff);
+    if (activatingLoanId === loan.id) return;
+    setActivatingLoanId(loan.id);
+    const prevLoans = loans;
+    const prevSnap = buildCleanLoanSnapshot(loan);
 
-      const activationPatch = {
-        status: 'Pendente' as const,
-        date: format(newStartDate, 'yyyy-MM-dd'),
-        dueDate: format(newEndDate, 'yyyy-MM-dd')
-      };
-      await updateDoc(doc(db, 'loans', loan.id), activationPatch);
-      const createdAction = await logAction('loan_activated', `Empréstimo efetivado para ${loan.clientName}`, loan.clientName, loan.id, loan.capital, undefined, undefined, undefined, loan.clientEmail);
-      await recordUndoEntry({
-        actionType: 'loan_activated',
-        title: 'Agendamento Efetivado',
-        description: `Empréstimo de ${loan.clientName} (${formatCurrency(loan.capital)}) efetivado`,
-        clientName: loan.clientName,
-        payload: {
-          prevLoans: prevSnap ? [{ id: loan.id, data: prevSnap }] : [],
-          createdActionId: createdAction?.id
-        }
-      });
+    // Calculate original duration in days to preserve the exact period
+    const oldStartDate = parseISO(loan.date);
+    const oldEndDate = parseISO(loan.dueDate);
+    const rawDiff = differenceInDays(oldEndDate, oldStartDate);
+    const daysDiff = Number.isFinite(rawDiff) && rawDiff > 0 ? rawDiff : 30;
+
+    const newStartDate = new Date();
+    const newEndDate = addDays(newStartDate, daysDiff);
+
+    const activationPatch = {
+      status: 'Pendente' as const,
+      date: format(newStartDate, 'yyyy-MM-dd'),
+      dueDate: format(newEndDate, 'yyyy-MM-dd')
+    };
+
+    setLoans((prev) => prev.map((l) => (l.id === loan.id ? { ...l, ...activationPatch } : l)));
+
+    const runFollowUps = () => {
+      void logAction(
+        'loan_activated',
+        `Empréstimo efetivado para ${loan.clientName}`,
+        loan.clientName,
+        loan.id,
+        loan.capital,
+        undefined,
+        undefined,
+        undefined,
+        loan.clientEmail
+      )
+        .then((createdAction) =>
+          recordUndoEntry({
+            actionType: 'loan_activated',
+            title: 'Agendamento Efetivado',
+            description: `Empréstimo de ${loan.clientName} (${formatCurrency(loan.capital)}) efetivado`,
+            clientName: loan.clientName,
+            payload: {
+              prevLoans: [{ id: loan.id, data: prevSnap }],
+              createdActionId: createdAction?.id
+            }
+          })
+        )
+        .catch(() => {});
+    };
+
+    try {
+      const writePromise = updateDoc(doc(db, 'loans', loan.id), activationPatch);
+      await withTimeout(writePromise, 8000);
+      runFollowUps();
+      setAddSuccess(`Agendamento de ${loan.clientName} efetivado!`);
       changeTab('Empréstimos');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`);
+      if (isTimeoutError(err)) {
+        runFollowUps();
+        setAddSuccess(`Agendamento de ${loan.clientName} efetivado na tela. Sincronizando em segundo plano.`);
+        changeTab('Empréstimos');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+      }
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível efetivar o agendamento agora.'));
+    } finally {
+      setActivatingLoanId(null);
     }
   };
 
@@ -4279,6 +4703,7 @@ export default function App() {
 
   const openEditModal = (loan: Loan) => {
     setEditingLoanId(loan.id);
+    setLoanFormError(null);
     setNewLoan({
       clientName: loan.clientName,
       clientPhone: loan.clientPhone || '',
@@ -4392,8 +4817,15 @@ export default function App() {
     setTransferError(null);
 
     try {
-      const sourceSnap = await getDoc(doc(db, 'loans', transferringLoan.id));
-      const sourceRaw = (sourceSnap.exists() ? sourceSnap.data() : transferringLoan) as Partial<Loan> & Record<string, unknown>;
+      let sourceRaw: Partial<Loan> & Record<string, unknown> = transferringLoan as unknown as Partial<Loan> & Record<string, unknown>;
+      try {
+        const sourceSnap = await withTimeout(getDoc(doc(db, 'loans', transferringLoan.id)), 3000);
+        if (sourceSnap.exists()) {
+          sourceRaw = sourceSnap.data() as Partial<Loan> & Record<string, unknown>;
+        }
+      } catch {
+        // Use in-memory loan data if network is slow
+      }
       const transferTimestamp = new Date().toISOString();
       const actionRef = doc(collection(db, 'actions'));
 
@@ -4432,8 +4864,15 @@ export default function App() {
 
       if (selectedTargetLoan) {
         // Unificar no contrato existente do responsável mantendo o vencimento configurado
-        const targetDocSnap = await getDoc(doc(db, 'loans', selectedTargetLoan.id));
-        const targetRaw = (targetDocSnap.exists() ? targetDocSnap.data() : selectedTargetLoan) as Partial<Loan> & Record<string, unknown>;
+        let targetRaw: Partial<Loan> & Record<string, unknown> = selectedTargetLoan as unknown as Partial<Loan> & Record<string, unknown>;
+        try {
+          const targetDocSnap = await withTimeout(getDoc(doc(db, 'loans', selectedTargetLoan.id)), 3000);
+          if (targetDocSnap.exists()) {
+            targetRaw = targetDocSnap.data() as Partial<Loan> & Record<string, unknown>;
+          }
+        } catch {
+          // Use in-memory target loan data if network is slow
+        }
         const prevTargetCapital = Number(targetRaw.capital ?? selectedTargetLoan.capital) || 0;
         const prevTargetRate = Number(targetRaw.interestRate ?? selectedTargetLoan.interestRate) || 0;
         const prevTargetTotal = Number(targetRaw.totalBruto ?? Math.round(prevTargetCapital * (1 + prevTargetRate) * 100) / 100) || 0;
@@ -4513,8 +4952,6 @@ export default function App() {
         batch.update(doc(db, 'loans', selectedTargetLoan.id), targetUpdatePayload);
         batch.delete(doc(db, 'loans', transferringLoan.id));
         batch.set(actionRef, actionPayload);
-        await batch.commit();
-
         const updatedLoanSnapshot: Loan = {
           ...selectedTargetLoan,
           capital: newTargetCapital,
@@ -4531,7 +4968,24 @@ export default function App() {
           transferSnapshot: mergedSnapshot
         };
 
-        await recordUndoEntry({
+        const prevLoansBeforeMerge = loans;
+        setLoans((prev) =>
+          prev
+            .filter((l) => l.id !== transferringLoan.id)
+            .map((l) => (l.id === selectedTargetLoan.id ? updatedLoanSnapshot : l))
+        );
+
+        const commitMergePromise = batch.commit();
+        try {
+          await withTimeout(commitMergePromise, 9000);
+        } catch (commitErr) {
+          if (!isTimeoutError(commitErr)) {
+            if (isDefinitiveFirestoreError(commitErr)) setLoans(prevLoansBeforeMerge);
+            throw commitErr;
+          }
+        }
+
+        void recordUndoEntry({
           actionType: 'loan_transferred',
           title: 'Transferência Unificada',
           description: `${transferringLoan.clientName} → ${selectedTargetLoan.clientName} (${formatCurrency(addedCapital)})`,
@@ -4540,7 +4994,7 @@ export default function App() {
             targetLoanId: selectedTargetLoan.id,
             createdActionId: actionRef.id
           }
-        });
+        }).catch(() => {});
 
         setAddSuccess(`Dívida de ${transferringLoan.clientName} unificada no contrato de ${selectedTargetLoan.clientName}! Capital total de ${formatCurrency(newTargetCapital)} com vencimento mantido em ${safeFormatDate(keptDueDate, 'dd/MM/yyyy')}.`);
         setTransferringLoan(null);
@@ -4625,8 +5079,6 @@ export default function App() {
 
         batch.update(doc(db, 'loans', transferringLoan.id), updatePayload);
         batch.set(actionRef, actionPayload);
-        await batch.commit();
-
         const updatedLoanSnapshot: Loan = {
           ...transferringLoan,
           clientName: cleanName,
@@ -4652,7 +5104,20 @@ export default function App() {
           transferSnapshot: directSnapshot
         };
 
-        await recordUndoEntry({
+        const prevLoansBeforeTransfer = loans;
+        setLoans((prev) => prev.map((l) => (l.id === transferringLoan.id ? updatedLoanSnapshot : l)));
+
+        const commitTransferPromise = batch.commit();
+        try {
+          await withTimeout(commitTransferPromise, 9000);
+        } catch (commitErr) {
+          if (!isTimeoutError(commitErr)) {
+            if (isDefinitiveFirestoreError(commitErr)) setLoans(prevLoansBeforeTransfer);
+            throw commitErr;
+          }
+        }
+
+        void recordUndoEntry({
           actionType: 'loan_transferred',
           title: 'Transferência de Contrato',
           description: `${transferringLoan.clientName} → ${cleanName} (${formatCurrency(addedCapital)})`,
@@ -4661,7 +5126,7 @@ export default function App() {
             targetLoanId: transferringLoan.id,
             createdActionId: actionRef.id
           }
-        });
+        }).catch(() => {});
 
         setAddSuccess(`Empréstimo transferido de ${transferringLoan.clientName} para ${cleanName} com capital de ${formatCurrency(addedCapital)}!`);
         setTransferringLoan(null);
@@ -4681,7 +5146,8 @@ export default function App() {
         reason: ''
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${transferringLoan.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${transferringLoan.id}`, false);
+      setTransferError(formatFriendlyFirestoreError(err, 'Não foi possível concluir a transferência agora.'));
     } finally {
       setIsTransferring(false);
     }
@@ -4819,60 +5285,97 @@ export default function App() {
 
   const handleAmortization = async (customAmount?: number, method?: 'DINHEIRO' | 'PIX') => {
     if (!payingLoan) return;
-    const amount = customAmount && !isNaN(customAmount) && customAmount > 0 
-      ? customAmount 
+    const targetLoan = payingLoan;
+    const amount = customAmount && !isNaN(customAmount) && customAmount > 0
+      ? customAmount
       : parseLocaleNumber(amortizationAmount);
     if (isNaN(amount) || amount <= 0) return;
 
-    const newCapital = Math.round(Math.max(0, payingLoan.capital - amount) * 100) / 100;
-    const newTotalBruto = Math.round(newCapital * (1 + (payingLoan.interestRate || 0)) * 100) / 100;
-    const newCapitalPago = Math.round(((payingLoan.capitalPago || 0) + amount) * 100) / 100;
-    const newStatus = newCapital === 0 ? 'Pago' : payingLoan.status;
-    
+    const newCapital = Math.round(Math.max(0, targetLoan.capital - amount) * 100) / 100;
+    const newTotalBruto = Math.round(newCapital * (1 + (targetLoan.interestRate || 0)) * 100) / 100;
+    const newCapitalPago = Math.round(((targetLoan.capitalPago || 0) + amount) * 100) / 100;
+    const newStatus = newCapital === 0 ? 'Pago' : targetLoan.status;
+    const patch = {
+      capital: newCapital,
+      totalBruto: newTotalBruto,
+      capitalPago: newCapitalPago,
+      jurosPagos: targetLoan.jurosPagos || 0,
+      status: newStatus
+    };
+    const prevLoans = loans;
+    const prevSnap = buildCleanLoanSnapshot(targetLoan);
+    const updatedLoan = enrichLoanWithAccruedInterest({ ...targetLoan, ...patch } as Loan);
+    const methodText = method ? ` via ${method}` : '';
+    const description = `Amortização de capital: ${formatCurrency(amount)}${methodText}`;
+
+    setLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? updatedLoan : l)));
+    setPayingLoan(updatedLoan);
+    setAmortizationAmount('');
+    setLastAction({
+      id: `local_${Date.now()}`,
+      type: 'payment_received',
+      description,
+      clientName: targetLoan.clientName,
+      loanId: targetLoan.id,
+      amount,
+      capitalAmount: amount,
+      interestAmount: 0,
+      paymentMethod: method,
+      date: new Date().toISOString(),
+      uid: user?.uid || '',
+      confirmed: false,
+      operationType: 'AMORTIZACAO'
+    } as SystemAction);
+
+    const runFollowUps = () => {
+      void logAction('payment_received', description, targetLoan.clientName, targetLoan.id, amount, amount, 0, method, targetLoan.clientEmail, 'AMORTIZACAO')
+        .then((action) => {
+          if (action) setLastAction(action);
+          return recordUndoEntry({
+            actionType: 'payment_received',
+            title: 'Amortização de Capital',
+            description: `${targetLoan.clientName} · ${description}`,
+            clientName: targetLoan.clientName,
+            payload: {
+              prevLoans: [{ id: targetLoan.id, data: prevSnap }],
+              createdActionId: action?.id
+            }
+          });
+        })
+        .catch(() => {});
+    };
+
     try {
-      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
-      await updateDoc(doc(db, 'loans', payingLoan.id), {
-        capital: newCapital,
-        totalBruto: newTotalBruto,
-        capitalPago: newCapitalPago,
-        jurosPagos: payingLoan.jurosPagos || 0,
-        status: newStatus
-      });
-      
-      const methodText = method ? ` via ${method}` : '';
-      const description = `Amortização de capital: ${formatCurrency(amount)}${methodText}`;
-
-      const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, amount, amount, 0, method, payingLoan.clientEmail, 'AMORTIZACAO');
-
-      await recordUndoEntry({
-        actionType: 'payment_received',
-        title: 'Amortização de Capital',
-        description: `${payingLoan.clientName} · ${description}`,
-        clientName: payingLoan.clientName,
-        payload: {
-          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
-          createdActionId: action?.id
-        }
-      });
-
-      setAmortizationAmount('');
-      if (action) setLastAction(action);
+      await withTimeout(updateDoc(doc(db, 'loans', targetLoan.id), patch), 8000);
+      runFollowUps();
     } catch (err) {
+      if (isTimeoutError(err)) {
+        runFollowUps();
+        setAddSuccess('Amortização aplicada na tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+        setPayingLoan(targetLoan);
+        setLastAction(null);
+      }
       console.error('Error executing amortization:', err);
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${payingLoan.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${targetLoan.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível registrar a amortização agora.'));
     }
   };
 
   const handleInterestPayment = async (method?: 'DINHEIRO' | 'PIX') => {
     if (!payingLoan) return;
+    const targetLoan = payingLoan;
     const today = startOfDay(new Date());
     let currentDueDate: Date;
     try {
-      currentDueDate = toDate(payingLoan.dueDate) || today;
+      currentDueDate = toDate(targetLoan.dueDate) || today;
     } catch {
       currentDueDate = today;
     }
-    
+
     let newDueDate: Date;
     if (isNaN(currentDueDate.getTime())) {
       newDueDate = addMonths(today, 1);
@@ -4883,58 +5386,95 @@ export default function App() {
       }
     }
 
-    let interestAmount = Math.round((payingLoan.totalBruto - payingLoan.capital) * 100) / 100;
+    let interestAmount = Math.round((targetLoan.totalBruto - targetLoan.capital) * 100) / 100;
     if (interestAmount <= 0) {
-      interestAmount = Math.round(payingLoan.capital * (payingLoan.interestRate || 0) * 100) / 100;
+      interestAmount = Math.round(targetLoan.capital * (targetLoan.interestRate || 0) * 100) / 100;
     }
-    const newJurosPagos = Math.round(((payingLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
-    const newTotalBruto = Math.round(payingLoan.capital * (1 + (payingLoan.interestRate || 0)) * 100) / 100;
+    const newJurosPagos = Math.round(((targetLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
+    const newTotalBruto = Math.round(targetLoan.capital * (1 + (targetLoan.interestRate || 0)) * 100) / 100;
     const formattedDate = format(today, 'yyyy-MM-dd');
     const formattedDueDate = format(newDueDate, 'yyyy-MM-dd');
-    
+    const patch = {
+      date: formattedDate,
+      dueDate: formattedDueDate,
+      totalBruto: newTotalBruto,
+      capitalPago: targetLoan.capitalPago || 0,
+      jurosPagos: newJurosPagos,
+      status: 'Pago' as const
+    };
+    const prevLoans = loans;
+    const prevSnap = buildCleanLoanSnapshot(targetLoan);
+    const updatedLoan = enrichLoanWithAccruedInterest({ ...targetLoan, ...patch } as Loan);
+    const methodText = method ? ` via ${method}` : '';
+    const description = `Pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
+
+    setLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? updatedLoan : l)));
+    setPayingLoan(updatedLoan);
+    setLastAction({
+      id: `local_${Date.now()}`,
+      type: 'payment_received',
+      description,
+      clientName: targetLoan.clientName,
+      loanId: targetLoan.id,
+      amount: interestAmount,
+      capitalAmount: 0,
+      interestAmount,
+      paymentMethod: method,
+      date: new Date().toISOString(),
+      uid: user?.uid || '',
+      confirmed: false,
+      operationType: 'JUROS'
+    } as SystemAction);
+
+    const runFollowUps = () => {
+      void logAction('payment_received', description, targetLoan.clientName, targetLoan.id, interestAmount, 0, interestAmount, method, targetLoan.clientEmail, 'JUROS')
+        .then((action) => {
+          if (action) setLastAction(action);
+          return recordUndoEntry({
+            actionType: 'payment_received',
+            title: 'Pagamento de Juros',
+            description: `${targetLoan.clientName} · ${description}`,
+            clientName: targetLoan.clientName,
+            payload: {
+              prevLoans: [{ id: targetLoan.id, data: prevSnap }],
+              createdActionId: action?.id
+            }
+          });
+        })
+        .catch(() => {});
+    };
+
     try {
-      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
-      await updateDoc(doc(db, 'loans', payingLoan.id), {
-        date: formattedDate,
-        dueDate: formattedDueDate,
-        totalBruto: newTotalBruto,
-        capitalPago: payingLoan.capitalPago || 0,
-        jurosPagos: newJurosPagos,
-        status: 'Pago'
-      });
-
-      const methodText = method ? ` via ${method}` : '';
-      const description = `Pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
-      const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
-
-      await recordUndoEntry({
-        actionType: 'payment_received',
-        title: 'Pagamento de Juros',
-        description: `${payingLoan.clientName} · ${description}`,
-        clientName: payingLoan.clientName,
-        payload: {
-          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
-          createdActionId: action?.id
-        }
-      });
-
-      if (action) setLastAction(action);
+      await withTimeout(updateDoc(doc(db, 'loans', targetLoan.id), patch), 8000);
+      runFollowUps();
     } catch (err) {
+      if (isTimeoutError(err)) {
+        runFollowUps();
+        setAddSuccess('Pagamento de juros aplicado na tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+        setPayingLoan(targetLoan);
+        setLastAction(null);
+      }
       console.error('Error executing interest payment:', err);
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${payingLoan.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${targetLoan.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível registrar o pagamento de juros agora.'));
     }
   };
 
   const handleRenewLoan = async (method?: 'DINHEIRO' | 'PIX') => {
     if (!payingLoan) return;
+    const targetLoan = payingLoan;
     const today = startOfDay(new Date());
     let currentDueDate: Date;
     try {
-      currentDueDate = toDate(payingLoan.dueDate) || today;
+      currentDueDate = toDate(targetLoan.dueDate) || today;
     } catch {
       currentDueDate = today;
     }
-    
+
     let newDueDate: Date;
     if (isNaN(currentDueDate.getTime())) {
       newDueDate = addMonths(today, 1);
@@ -4944,88 +5484,160 @@ export default function App() {
         newDueDate = addMonths(today, 1);
       }
     }
-    
-    let interestAmount = Math.round((payingLoan.totalBruto - payingLoan.capital) * 100) / 100;
+
+    let interestAmount = Math.round((targetLoan.totalBruto - targetLoan.capital) * 100) / 100;
     if (interestAmount <= 0) {
-      interestAmount = Math.round(payingLoan.capital * (payingLoan.interestRate || 0) * 100) / 100;
+      interestAmount = Math.round(targetLoan.capital * (targetLoan.interestRate || 0) * 100) / 100;
     }
-    const newJurosPagos = Math.round(((payingLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
-    const newTotalBruto = Math.round(payingLoan.capital * (1 + (payingLoan.interestRate || 0)) * 100) / 100;
+    const newJurosPagos = Math.round(((targetLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
+    const newTotalBruto = Math.round(targetLoan.capital * (1 + (targetLoan.interestRate || 0)) * 100) / 100;
     const formattedDate = format(today, 'yyyy-MM-dd');
     const formattedDueDate = format(newDueDate, 'yyyy-MM-dd');
-    
+    const patch = {
+      date: formattedDate,
+      dueDate: formattedDueDate,
+      status: 'Pago' as const,
+      totalBruto: newTotalBruto,
+      capitalPago: targetLoan.capitalPago || 0,
+      jurosPagos: newJurosPagos
+    };
+    const prevLoans = loans;
+    const prevSnap = buildCleanLoanSnapshot(targetLoan);
+    const updatedLoan = enrichLoanWithAccruedInterest({ ...targetLoan, ...patch } as Loan);
+    const methodText = method ? ` via ${method}` : '';
+    const description = `Renovação com pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
+
+    setLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? updatedLoan : l)));
+    setPayingLoan(updatedLoan);
+    setLastAction({
+      id: `local_${Date.now()}`,
+      type: 'payment_received',
+      description,
+      clientName: targetLoan.clientName,
+      loanId: targetLoan.id,
+      amount: interestAmount,
+      capitalAmount: 0,
+      interestAmount,
+      paymentMethod: method,
+      date: new Date().toISOString(),
+      uid: user?.uid || '',
+      confirmed: false,
+      operationType: 'JUROS'
+    } as SystemAction);
+
+    const runFollowUps = () => {
+      void logAction('payment_received', description, targetLoan.clientName, targetLoan.id, interestAmount, 0, interestAmount, method, targetLoan.clientEmail, 'JUROS')
+        .then((action) => {
+          if (action) setLastAction(action);
+          return recordUndoEntry({
+            actionType: 'payment_received',
+            title: 'Renovação de Contrato',
+            description: `${targetLoan.clientName} · ${description}`,
+            clientName: targetLoan.clientName,
+            payload: {
+              prevLoans: [{ id: targetLoan.id, data: prevSnap }],
+              createdActionId: action?.id
+            }
+          });
+        })
+        .catch(() => {});
+    };
+
     try {
-      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
-      await updateDoc(doc(db, 'loans', payingLoan.id), {
-        date: formattedDate,
-        dueDate: formattedDueDate,
-        status: 'Pago',
-        totalBruto: newTotalBruto,
-        capitalPago: payingLoan.capitalPago || 0,
-        jurosPagos: newJurosPagos
-      });
-
-      const methodText = method ? ` via ${method}` : '';
-      const description = `Renovação com pagamento de juros: ${formatCurrency(interestAmount)}${methodText}`;
-      const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, interestAmount, 0, interestAmount, method, payingLoan.clientEmail, 'JUROS');
-
-      await recordUndoEntry({
-        actionType: 'payment_received',
-        title: 'Renovação de Contrato',
-        description: `${payingLoan.clientName} · ${description}`,
-        clientName: payingLoan.clientName,
-        payload: {
-          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
-          createdActionId: action?.id
-        }
-      });
-
-      if (action) setLastAction(action);
+      await withTimeout(updateDoc(doc(db, 'loans', targetLoan.id), patch), 8000);
+      runFollowUps();
     } catch (err) {
+      if (isTimeoutError(err)) {
+        runFollowUps();
+        setAddSuccess('Renovação aplicada na tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+        setPayingLoan(targetLoan);
+        setLastAction(null);
+      }
       console.error('Error executing renew loan:', err);
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${payingLoan.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${targetLoan.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível renovar o contrato agora.'));
     }
   };
 
   const handlePayoffLoan = async (method?: 'DINHEIRO' | 'PIX') => {
     if (!payingLoan) return;
-    
-    const payoffAmount = Math.round(payingLoan.totalBruto * 100) / 100;
-    const interestAmount = Math.max(0, Math.round((payingLoan.totalBruto - payingLoan.capital) * 100) / 100);
-    const capitalAmount = Math.round(payingLoan.capital * 100) / 100;
-    const newCapitalPago = Math.round(((payingLoan.capitalPago || 0) + capitalAmount) * 100) / 100;
-    const newJurosPagos = Math.round(((payingLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
-    
+    const targetLoan = payingLoan;
+
+    const payoffAmount = Math.round(targetLoan.totalBruto * 100) / 100;
+    const interestAmount = Math.max(0, Math.round((targetLoan.totalBruto - targetLoan.capital) * 100) / 100);
+    const capitalAmount = Math.round(targetLoan.capital * 100) / 100;
+    const newCapitalPago = Math.round(((targetLoan.capitalPago || 0) + capitalAmount) * 100) / 100;
+    const newJurosPagos = Math.round(((targetLoan.jurosPagos || 0) + interestAmount) * 100) / 100;
+    const patch = {
+      status: 'Pago' as const,
+      capital: 0,
+      totalBruto: 0,
+      capitalPago: newCapitalPago,
+      jurosPagos: newJurosPagos
+    };
+    const prevLoans = loans;
+    const prevSnap = buildCleanLoanSnapshot(targetLoan);
+    const updatedLoan = enrichLoanWithAccruedInterest({ ...targetLoan, ...patch } as Loan);
+    const methodText = method ? ` via ${method}` : '';
+    const description = `Quitação Total: ${formatCurrency(payoffAmount)} (Capital: ${formatCurrency(capitalAmount)} + Juros: ${formatCurrency(interestAmount)}${methodText})`;
+
+    setLoans((prev) => prev.map((l) => (l.id === targetLoan.id ? updatedLoan : l)));
+    setPayingLoan(updatedLoan);
+    setLastAction({
+      id: `local_${Date.now()}`,
+      type: 'payment_received',
+      description,
+      clientName: targetLoan.clientName,
+      loanId: targetLoan.id,
+      amount: payoffAmount,
+      capitalAmount,
+      interestAmount,
+      paymentMethod: method,
+      date: new Date().toISOString(),
+      uid: user?.uid || '',
+      confirmed: false,
+      operationType: 'QUITACAO'
+    } as SystemAction);
+
+    const runFollowUps = () => {
+      void logAction('payment_received', description, targetLoan.clientName, targetLoan.id, payoffAmount, capitalAmount, interestAmount, method, targetLoan.clientEmail, 'QUITACAO')
+        .then((action) => {
+          if (action) setLastAction(action);
+          return recordUndoEntry({
+            actionType: 'payment_received',
+            title: 'Quitação Total',
+            description: `${targetLoan.clientName} · Quitação de ${formatCurrency(payoffAmount)}`,
+            clientName: targetLoan.clientName,
+            payload: {
+              prevLoans: [{ id: targetLoan.id, data: prevSnap }],
+              createdActionId: action?.id
+            }
+          });
+        })
+        .catch(() => {});
+    };
+
     try {
-      const prevSnap = await getStoredLoanSnapshot(payingLoan.id, payingLoan);
-      await updateDoc(doc(db, 'loans', payingLoan.id), {
-        status: 'Pago',
-        capital: 0,
-        totalBruto: 0,
-        capitalPago: newCapitalPago,
-        jurosPagos: newJurosPagos
-      });
-
-      const methodText = method ? ` via ${method}` : '';
-      const description = `Quitação Total: ${formatCurrency(payoffAmount)} (Capital: ${formatCurrency(capitalAmount)} + Juros: ${formatCurrency(interestAmount)}${methodText})`;
-      
-      const action = await logAction('payment_received', description, payingLoan.clientName, payingLoan.id, payoffAmount, capitalAmount, interestAmount, method, payingLoan.clientEmail, 'QUITACAO');
-
-      await recordUndoEntry({
-        actionType: 'payment_received',
-        title: 'Quitação Total',
-        description: `${payingLoan.clientName} · Quitação de ${formatCurrency(payoffAmount)}`,
-        clientName: payingLoan.clientName,
-        payload: {
-          prevLoans: prevSnap ? [{ id: payingLoan.id, data: prevSnap }] : [],
-          createdActionId: action?.id
-        }
-      });
-
-      if (action) setLastAction(action);
+      await withTimeout(updateDoc(doc(db, 'loans', targetLoan.id), patch), 8000);
+      runFollowUps();
     } catch (err) {
+      if (isTimeoutError(err)) {
+        runFollowUps();
+        setAddSuccess('Quitação aplicada na tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setLoans(prevLoans);
+        setPayingLoan(targetLoan);
+        setLastAction(null);
+      }
       console.error('Error executing payoff loan:', err);
-      handleFirestoreError(err, OperationType.UPDATE, `loans/${payingLoan.id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${targetLoan.id}`, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível registrar a quitação agora.'));
     }
   };
 
@@ -6394,23 +7006,31 @@ export default function App() {
 
   // --- Persistence ---
   useEffect(() => {
-    if (!user || !isAuthReady || !isSettingsLoaded || !userProfile || userProfile.role === 'client') return;
-    
+    const activeUid = user?.uid;
+    const role = userProfile?.role;
+    if (!activeUid || !isAuthReady || !isSettingsLoaded || !role || role === 'client') return;
+
+    const serialized = JSON.stringify(systemSettings);
+    if (lastSyncedSettingsJsonRef.current === serialized) {
+      return;
+    }
+
     const timeoutId = setTimeout(() => {
       const saveSettings = async () => {
-        const settingsRef = doc(db, 'users', user.uid, 'settings', 'system');
+        const settingsRef = doc(db, 'users', activeUid, 'settings', 'system');
         try {
-          await setDoc(settingsRef, systemSettings);
+          lastSyncedSettingsJsonRef.current = serialized;
+          await withTimeout(setDoc(settingsRef, systemSettings), 8000);
         } catch (err) {
           console.error("Auto-save settings error:", err);
         }
       };
-      
-      saveSettings();
+
+      void saveSettings();
     }, 2000); // 2 second debounce
 
     return () => clearTimeout(timeoutId);
-  }, [systemSettings, user, isAuthReady, isSettingsLoaded, userProfile]);
+  }, [systemSettings, user?.uid, isAuthReady, isSettingsLoaded, userProfile?.role]);
 
   useEffect(() => {
     if (addSuccess) {
@@ -6956,24 +7576,34 @@ export default function App() {
   const handleSaveSystemSettings = async (settings: SystemSettings) => {
     if (!user) return;
     const path = `users/${user.uid}/settings/system`;
+    const prevData = systemSettings as unknown as Record<string, unknown>;
+    const serialized = JSON.stringify(settings);
+    setSystemSettings(settings);
+    lastSyncedSettingsJsonRef.current = serialized;
     try {
       const settingsRef = doc(db, 'users', user.uid, 'settings', 'system');
-      const prevSnap = await getDoc(settingsRef);
-      const prevData = prevSnap.exists() ? (prevSnap.data() as Record<string, unknown>) : null;
-      await setDoc(settingsRef, settings);
-      setSystemSettings(settings);
-      if (prevData && JSON.stringify(prevData) !== JSON.stringify(settings)) {
-        await recordUndoEntry({
+      await withTimeout(setDoc(settingsRef, settings), 8000);
+      if (JSON.stringify(prevData) !== serialized) {
+        void recordUndoEntry({
           actionType: 'settings_updated',
           title: 'Configurações Atualizadas',
           description: 'Preferências de cobrança, aparência ou ordenação atualizadas',
           payload: {
             prevSettings: prevData
           }
-        });
+        }).catch(() => {});
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, path);
+      if (isTimeoutError(err)) {
+        setAddSuccess('Configurações aplicadas na tela. A sincronização continuará em segundo plano.');
+        return;
+      }
+      if (isDefinitiveFirestoreError(err)) {
+        setSystemSettings(prevData as unknown as SystemSettings);
+        lastSyncedSettingsJsonRef.current = JSON.stringify(prevData);
+      }
+      handleFirestoreError(err, OperationType.WRITE, path, false);
+      setError(formatFriendlyFirestoreError(err, 'Não foi possível salvar as configurações.'));
     }
   };
 
@@ -11176,22 +11806,30 @@ export default function App() {
                                       </button>
                                     </>
                                   )}
-                                  <button 
+                                  <button
+                                    disabled={loan.status === 'Agendado' && activatingLoanId === loan.id}
                                     onClick={() => {
                                       if (loan.status === 'Agendado') {
-                                        activateLoan(loan);
+                                        void activateLoan(loan);
                                       } else {
-                                        setPayingLoan(loan); 
+                                        setPayingLoan(loan);
                                         setLastAction(null);
                                       }
                                     }}
-                                    className="ml-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#F5F5F7] hover:bg-white text-black rounded-lg text-xs font-semibold transition-all active:scale-95"
+                                    className="ml-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#F5F5F7] hover:bg-white text-black rounded-lg text-xs font-semibold transition-all active:scale-95 disabled:opacity-60"
                                   >
                                     {loan.status === 'Agendado' ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5" />
-                                        <span>Efetuar</span>
-                                      </>
+                                      activatingLoanId === loan.id ? (
+                                        <>
+                                          <div className="w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                                          <span>Efetivando...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check className="w-3.5 h-3.5" />
+                                          <span>Efetuar</span>
+                                        </>
+                                      )
                                     ) : (
                                       <>
                                         <DollarSign className="w-3.5 h-3.5" />
@@ -11437,22 +12075,30 @@ export default function App() {
                                     )}
                                   </div>
 
-                                  <button 
+                                  <button
+                                    disabled={loan.status === 'Agendado' && activatingLoanId === loan.id}
                                     onClick={() => {
                                       if (loan.status === 'Agendado') {
-                                        activateLoan(loan);
+                                        void activateLoan(loan);
                                       } else {
-                                        setPayingLoan(loan); 
+                                        setPayingLoan(loan);
                                         setLastAction(null);
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1.5 py-2 px-3.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold active:scale-95 transition-all shrink-0"
+                                    className="inline-flex items-center gap-1.5 py-2 px-3.5 bg-[#F5F5F7] hover:bg-white text-black rounded-xl text-xs font-semibold active:scale-95 transition-all shrink-0 disabled:opacity-60"
                                   >
                                     {loan.status === 'Agendado' ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5" />
-                                        <span>Efetuar</span>
-                                      </>
+                                      activatingLoanId === loan.id ? (
+                                        <>
+                                          <div className="w-3.5 h-3.5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                                          <span>Efetivando...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check className="w-3.5 h-3.5" />
+                                          <span>Efetuar</span>
+                                        </>
+                                      )
                                     ) : (
                                       <>
                                         <DollarSign className="w-3.5 h-3.5" />
@@ -11482,25 +12128,32 @@ export default function App() {
       {/* Add Loan Modal */}
       {isAdding && (
         <div key="modal-add-loan" className="fixed inset-0 z-[150] flex items-center justify-center p-0 sm:p-4">
-          <div 
-            onClick={() => setIsAdding(false)}
+          <div
+            onClick={() => {
+              if (!isSavingLoan) {
+                setIsAdding(false);
+                setLoanFormError(null);
+              }
+            }}
             className="absolute inset-0 bg-black/80 backdrop-blur-sm"
           />
-          <div 
+          <div
             className="relative w-full h-dvh sm:h-auto sm:max-h-[90vh] sm:max-w-2xl glass-card px-5 sm:p-8 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] sm:pt-8 sm:pb-8 overflow-y-auto overflow-x-hidden custom-scrollbar rounded-none sm:rounded-[32px]"
           >
               <div className="flex items-center justify-between mb-6 sm:mb-8">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-                    {editingLoanId ? 'Editar Empréstimo' : 
+                    {editingLoanId ? 'Editar Empréstimo' :
                      newLoan.status === 'Agendado' ? 'Agendar Empréstimo' : 'Novo Empréstimo'}
                   </h2>
                   <p className="text-slate-500 text-[10px] sm:text-sm font-medium mt-1 sm:mt-2 uppercase tracking-widest sm:normal-case sm:tracking-normal">Preencha os dados da operação.</p>
                 </div>
-                <button 
+                <button
+                  disabled={isSavingLoan}
                   onClick={() => {
                     setIsAdding(false);
                     setEditingLoanId(null);
+                    setLoanFormError(null);
                     setNewLoan({
                       clientName: '',
                       clientPhone: '',
@@ -11514,7 +12167,7 @@ export default function App() {
                       status: 'Pendente'
                     });
                   }}
-                  className="p-3 hover:bg-white/5 rounded-2xl transition-colors shrink-0"
+                  className="p-3 hover:bg-white/5 rounded-2xl transition-colors shrink-0 disabled:opacity-40"
                 >
                   <X className="w-6 h-6 text-slate-500 sm:hidden" />
                   <ChevronRight className="w-6 h-6 rotate-90 text-slate-500 hidden sm:block" />
@@ -11709,11 +12362,26 @@ export default function App() {
                   </div>
                 </div>
 
-                <button 
+                {loanFormError && (
+                  <div className="p-3.5 rounded-2xl bg-brand-danger/10 border border-brand-danger/25 text-brand-danger text-xs font-semibold flex items-center gap-2.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{loanFormError}</span>
+                  </div>
+                )}
+
+                <button
                   type="submit"
-                  className="w-full bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black py-4 sm:py-5 rounded-xl sm:rounded-2xl font-black shadow-lg shadow-white/15 hover:shadow-white/30 transition-all text-base sm:text-lg uppercase tracking-widest active:scale-95"
+                  disabled={isSavingLoan}
+                  className="w-full bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black py-4 sm:py-5 rounded-xl sm:rounded-2xl font-black shadow-lg shadow-white/15 hover:shadow-white/30 transition-all text-base sm:text-lg uppercase tracking-widest active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2.5"
                 >
-                  {editingLoanId ? 'Salvar Alterações' : 'Confirmar Cadastro'}
+                  {isSavingLoan ? (
+                    <>
+                      <div className="w-5 h-5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                      <span>{editingLoanId ? 'Salvando...' : 'Lançando...'}</span>
+                    </>
+                  ) : (
+                    editingLoanId ? 'Salvar Alterações' : 'Confirmar Cadastro'
+                  )}
                 </button>
               </form>
             </div>
@@ -11927,21 +12595,19 @@ export default function App() {
                                     type="button"
                                     onClick={() => {
                                       const payment = pendingPayment;
-                                      if (!payment) return;
+                                      if (!payment || isConfirmingPix) return;
                                       setIsConfirmingPix(true);
+                                      setPixConfirmed(true);
                                       setTimeout(() => {
-                                        setPixConfirmed(true);
-                                        setTimeout(() => {
-                                          if (payment.type === 'interest') handleInterestPayment(payment.method);
-                                          else if (payment.type === 'renew') handleRenewLoan(payment.method);
-                                          else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
-                                          else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
+                                        if (payment.type === 'interest') void handleInterestPayment(payment.method);
+                                        else if (payment.type === 'renew') void handleRenewLoan(payment.method);
+                                        else if (payment.type === 'payoff') void handlePayoffLoan(payment.method);
+                                        else if (payment.type === 'amortization') void handleAmortization(payment.amount, payment.method);
 
-                                          setPendingPayment(null);
-                                          setIsConfirmingPix(false);
-                                          setPixConfirmed(false);
-                                        }, 600);
-                                      }, 800);
+                                        setPendingPayment(null);
+                                        setIsConfirmingPix(false);
+                                        setPixConfirmed(false);
+                                      }, 250);
                                     }}
                                     className="w-full py-3.5 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors active:scale-[0.99]"
                                   >
@@ -11972,21 +12638,19 @@ export default function App() {
                                     type="button"
                                     onClick={() => {
                                       const payment = pendingPayment;
-                                      if (!payment) return;
+                                      if (!payment || isConfirmingPix) return;
                                       setIsConfirmingPix(true);
+                                      setPixConfirmed(true);
                                       setTimeout(() => {
-                                        setPixConfirmed(true);
-                                        setTimeout(() => {
-                                          if (payment.type === 'interest') handleInterestPayment(payment.method);
-                                          else if (payment.type === 'renew') handleRenewLoan(payment.method);
-                                          else if (payment.type === 'payoff') handlePayoffLoan(payment.method);
-                                          else if (payment.type === 'amortization') handleAmortization(payment.amount, payment.method);
+                                        if (payment.type === 'interest') void handleInterestPayment(payment.method);
+                                        else if (payment.type === 'renew') void handleRenewLoan(payment.method);
+                                        else if (payment.type === 'payoff') void handlePayoffLoan(payment.method);
+                                        else if (payment.type === 'amortization') void handleAmortization(payment.amount, payment.method);
 
-                                          setPendingPayment(null);
-                                          setIsConfirmingPix(false);
-                                          setPixConfirmed(false);
-                                        }, 500);
-                                      }, 600);
+                                        setPendingPayment(null);
+                                        setIsConfirmingPix(false);
+                                        setPixConfirmed(false);
+                                      }, 250);
                                     }}
                                     className="w-full py-3.5 bg-white hover:bg-[#E4E4E7] text-black rounded-xl font-semibold text-xs uppercase tracking-wider transition-colors active:scale-[0.99]"
                                   >
@@ -13950,16 +14614,26 @@ export default function App() {
                       >
                         Cancelar
                       </button>
-                      <button 
+                      <button
                         type="button"
-                        onClick={handleUpdateClient}
+                        disabled={isSavingClient}
+                        onClick={() => void handleUpdateClient()}
                         className={cn(
-                          "px-4 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5",
+                          "px-4 py-2 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 disabled:opacity-60",
                           isDark ? "bg-white text-black hover:bg-zinc-200" : "bg-slate-900 text-white hover:bg-slate-800"
                         )}
                       >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Salvar Alterações</span>
+                        {isSavingClient ? (
+                          <>
+                            <div className={cn("w-3.5 h-3.5 border-2 rounded-full animate-spin", isDark ? "border-black/30 border-t-black" : "border-white/30 border-t-white")} />
+                            <span>Salvando...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Salvar Alterações</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   )}
