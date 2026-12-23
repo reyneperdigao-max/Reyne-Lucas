@@ -1226,6 +1226,26 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               )}
             </svg>
 
+            {/* Discreet directional cue inside bottom of oval frame on lateral steps */}
+            {stage === 'active' &&
+              (currentStep === 'left' || currentStep === 'right') &&
+              hintKind !== 'eyes_closed' && (
+                <div className="absolute inset-x-0 bottom-0 pt-10 pb-4 sm:pb-5 px-6 bg-gradient-to-t from-black/80 via-black/45 to-transparent flex flex-col items-center justify-end gap-1.5 pointer-events-none">
+                  <div className="w-7 h-7 rounded-full bg-white/15 border border-white/25 backdrop-blur-sm flex items-center justify-center text-white">
+                    {currentStep === 'left' ? (
+                      <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-medium text-zinc-100 leading-tight text-center max-w-[156px]">
+                    {currentStep === 'left'
+                      ? 'Vire o rosto para a esquerda'
+                      : 'Vire o rosto para a direita'}
+                  </span>
+                </div>
+              )}
+
             {/* Discreet eye-open prompt inside frame when needed */}
             {stage === 'active' && hintKind === 'eyes_closed' && (
               <div className="absolute inset-x-0 bottom-0 pt-10 pb-5 px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center gap-1.5 text-xs font-medium text-white pointer-events-none">
