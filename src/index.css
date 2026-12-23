@@ -302,6 +302,57 @@
   }
 }
 
+@keyframes nexusFaceNudgeLeft {
+  0%, 100% {
+    transform: translateX(4px);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateX(-5px);
+    opacity: 1;
+  }
+}
+
+@keyframes nexusFaceNudgeRight {
+  0%, 100% {
+    transform: translateX(-4px);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateX(5px);
+    opacity: 1;
+  }
+}
+
+@keyframes nexusOvalScanDash {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -348;
+  }
+}
+
+.nexus-nudge-left {
+  animation: nexusFaceNudgeLeft 1.55s ease-in-out infinite;
+}
+
+.nexus-nudge-right {
+  animation: nexusFaceNudgeRight 1.55s ease-in-out infinite;
+}
+
+.nexus-oval-scan {
+  animation: nexusOvalScanDash 3.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nexus-nudge-left,
+  .nexus-nudge-right,
+  .nexus-oval-scan {
+    animation: none;
+  }
+}
+
 .text-neon-red {
   color: #ff4444 !important;
   text-shadow: 0 0 8px rgba(255, 68, 68, 0.32);

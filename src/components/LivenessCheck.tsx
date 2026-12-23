@@ -759,7 +759,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       setJustCapturedStep(step);
       window.setTimeout(() => {
         if (!cancelled) setJustCapturedStep(null);
-      }, 260);
+      }, 420);
     };
 
     const lockCurrentStep = (step: GuidedStep, slot: CapturedSlot) => {
@@ -1108,6 +1108,29 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   // Active / Starting camera state — clean, focused, single step indicator
   if (stage === 'active' || stage === 'starting') {
     const activeMeta = STEP_META[currentStep];
+    const isCapturingFlash = Boolean(justCapturedStep);
+    const isWarmingUp = stage === 'active' && currentStep === 'center' && hintText.startsWith('Estabilizando');
+    const stepStatusLabel =
+      stage === 'starting'
+        ? 'Preparando câmera'
+        : isCapturingFlash
+        ? 'Ângulo capturado'
+        : hintKind === 'eyes_closed'
+        ? 'Mantenha os olhos abertos'
+        : hintKind === 'wrong_dir'
+        ? 'Direção oposta'
+        : hintKind === 'error'
+        ? 'Ajuste a iluminação'
+        : isAligned
+        ? stepProgress >= 0.5
+          ? 'Verificando...'
+          : 'Movimento detectado'
+        : currentStep === 'center'
+        ? isWarmingUp
+          ? 'Estabilizando'
+          : 'Enquadre o rosto'
+        : 'Aguardando movimento';
+
     return (
       <div
         className={cn(
@@ -1166,14 +1189,17 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
         {/* Dominant centered oval camera frame */}
         <div className="relative flex items-center justify-center my-1">
-
           <div
             className={cn(
-              'relative w-full overflow-hidden rounded-[999px] bg-[#0B0D12] border transition-colors duration-200 shadow-[0_24px_60px_rgba(0,0,0,0.55)]',
+              'relative w-full overflow-hidden rounded-[999px] bg-[#0B0D12] border transition-all duration-300',
               fullscreenMode
                 ? 'max-w-[290px] sm:max-w-[320px] aspect-[3/4] max-h-[56dvh]'
                 : 'max-w-[240px] aspect-[3/4]',
-              isAligned ? 'border-white/75' : 'border-white/20'
+              isCapturingFlash
+                ? 'border-white shadow-[0_0_44px_rgba(255,255,255,0.32),0_24px_60px_rgba(0,0,0,0.55)]'
+                : isAligned
+                ? 'border-white/80 shadow-[0_0_32px_rgba(255,255,255,0.18),0_24px_60px_rgba(0,0,0,0.55)]'
+                : 'border-white/20 shadow-[0_24px_60px_rgba(0,0,0,0.55)]'
             )}
           >
             <video
@@ -1185,14 +1211,14 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             />
 
             {/* Subtle soft flash when a step is captured */}
-            {justCapturedStep && (
-              <div className="absolute inset-0 bg-white/30 pointer-events-none transition-opacity" />
+            {isCapturingFlash && (
+              <div className="absolute inset-0 bg-white/25 pointer-events-none transition-opacity duration-300" />
             )}
 
             {/* Subtle edge vignette keeping focus centered */}
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_62%_64%_at_50%_48%,transparent_58%,rgba(6,7,11,0.55)_100%)] pointer-events-none" />
 
-            {/* Oval progress arc hugging the camera frame */}
+            {/* Oval scanning & progressive verification arc hugging the camera frame */}
             <svg
               viewBox="0 0 100 132"
               className="absolute inset-0 w-full h-full pointer-events-none"
@@ -1208,7 +1234,22 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                 stroke="rgba(255,255,255,0.16)"
                 strokeWidth="1.2"
               />
-              {stage === 'active' && stepProgress > 0.01 && (
+              {stage === 'active' && !isCapturingFlash && stepProgress <= 0.01 && (
+                <ellipse
+                  cx="50"
+                  cy="66"
+                  rx={ovalRx}
+                  ry={ovalRy}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.55)"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeDasharray={`42 ${Math.max(10, ovalPerimeter - 42)}`}
+                  transform="rotate(-90 50 66)"
+                  className="nexus-oval-scan"
+                />
+              )}
+              {stage === 'active' && (stepProgress > 0.01 || isCapturingFlash) && (
                 <ellipse
                   cx="50"
                   cy="66"
@@ -1216,30 +1257,55 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
                   ry={ovalRy}
                   fill="none"
                   stroke="#FFFFFF"
-                  strokeWidth="2.4"
+                  strokeWidth="2.8"
                   strokeLinecap="round"
                   strokeDasharray={ovalPerimeter}
-                  strokeDashoffset={ovalDashOffset}
+                  strokeDashoffset={isCapturingFlash ? 0 : ovalDashOffset}
                   transform="rotate(-90 50 66)"
                   className="transition-[stroke-dashoffset] duration-150 ease-out"
                 />
               )}
             </svg>
 
-            {/* Discreet directional cue inside bottom of oval frame on lateral steps */}
+            {/* Discreet captured confirmation badge inside bottom of oval frame */}
+            {stage === 'active' && isCapturingFlash && (
+              <div className="absolute inset-x-0 bottom-0 pt-10 pb-5 px-6 bg-gradient-to-t from-black/80 via-black/45 to-transparent flex flex-col items-center justify-end gap-1.5 pointer-events-none">
+                <div className="w-8 h-8 rounded-full bg-white text-[#090B0F] flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.45)]">
+                  <CheckCircle2 className="w-4.5 h-4.5 shrink-0" aria-hidden="true" />
+                </div>
+                <span className="text-[11px] sm:text-xs font-semibold text-white leading-tight text-center">
+                  Ângulo capturado
+                </span>
+              </div>
+            )}
+
+            {/* Animated directional cue inside bottom of oval frame on lateral steps */}
             {stage === 'active' &&
+              !isCapturingFlash &&
               (currentStep === 'left' || currentStep === 'right') &&
               hintKind !== 'eyes_closed' && (
-                <div className="absolute inset-x-0 bottom-0 pt-10 pb-4 sm:pb-5 px-6 bg-gradient-to-t from-black/80 via-black/45 to-transparent flex flex-col items-center justify-end gap-1.5 pointer-events-none">
-                  <div className="w-7 h-7 rounded-full bg-white/15 border border-white/25 backdrop-blur-sm flex items-center justify-center text-white">
+                <div className="absolute inset-x-0 bottom-0 pt-10 pb-4 sm:pb-5 px-6 bg-gradient-to-t from-black/82 via-black/45 to-transparent flex flex-col items-center justify-end gap-1.5 pointer-events-none">
+                  <div
+                    className={cn(
+                      'w-8 h-8 rounded-full backdrop-blur-sm border flex items-center justify-center transition-colors duration-200',
+                      isAligned
+                        ? 'bg-white/25 border-white/75 text-white shadow-[0_0_18px_rgba(255,255,255,0.28)]'
+                        : 'bg-white/12 border-white/25 text-zinc-100',
+                      !isAligned && (currentStep === 'left' ? 'nexus-nudge-left' : 'nexus-nudge-right')
+                    )}
+                  >
                     {currentStep === 'left' ? (
                       <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
                     ) : (
                       <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                     )}
                   </div>
-                  <span className="text-[11px] sm:text-xs font-medium text-zinc-100 leading-tight text-center max-w-[156px]">
-                    {currentStep === 'left'
+                  <span className="text-[11px] sm:text-xs font-medium text-zinc-100 leading-tight text-center max-w-[162px]">
+                    {isAligned
+                      ? stepProgress >= 0.5
+                        ? 'Verificando...'
+                        : 'Movimento detectado'
+                      : currentStep === 'left'
                       ? 'Vire o rosto para a esquerda'
                       : 'Vire o rosto para a direita'}
                   </span>
@@ -1247,7 +1313,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               )}
 
             {/* Discreet eye-open prompt inside frame when needed */}
-            {stage === 'active' && hintKind === 'eyes_closed' && (
+            {stage === 'active' && !isCapturingFlash && hintKind === 'eyes_closed' && (
               <div className="absolute inset-x-0 bottom-0 pt-10 pb-5 px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center gap-1.5 text-xs font-medium text-white pointer-events-none">
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
                 <span>Mantenha os olhos abertos</span>
@@ -1263,15 +1329,23 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           </div>
         </div>
 
-        {/* Clean single guidance block — zero box clutter */}
-        <div className="text-center space-y-1.5 px-2 min-h-[60px] flex flex-col justify-center">
+        {/* Clean single guidance block with live stage status */}
+        <div className="text-center space-y-1.5 px-2 min-h-[72px] flex flex-col justify-center">
+          <p
+            className={cn(
+              'text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors',
+              isCapturingFlash || isAligned ? 'text-white' : 'text-zinc-400'
+            )}
+          >
+            {stepStatusLabel}
+          </p>
           <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
             {stage === 'starting' ? 'Aguarde um instante' : activeMeta.title}
           </h2>
           <p
             className={cn(
               'text-xs sm:text-sm leading-relaxed max-w-xs mx-auto transition-colors',
-              hintKind === 'ok'
+              isCapturingFlash || hintKind === 'ok'
                 ? 'text-white font-medium'
                 : hintKind === 'eyes_closed' || hintKind === 'wrong_dir'
                 ? 'text-zinc-100'
@@ -1280,6 +1354,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           >
             {stage === 'starting'
               ? 'Liberando o vídeo frontal para iniciar.'
+              : isCapturingFlash
+              ? 'Avançando para a próxima etapa...'
               : hintText}
           </p>
         </div>
