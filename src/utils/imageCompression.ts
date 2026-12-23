@@ -157,6 +157,10 @@ export function captureVideoFrameAsJpeg(
 
   let dataUrl = canvas.toDataURL('image/jpeg', quality);
   if (dataUrl.length > maxDataUrlLength) {
+    const midQuality = Math.max(0.55, Number((quality - 0.16).toFixed(2)));
+    dataUrl = canvas.toDataURL('image/jpeg', midQuality);
+  }
+  if (dataUrl.length > maxDataUrlLength) {
     dataUrl = canvas.toDataURL('image/jpeg', 0.45);
   }
   return dataUrl;

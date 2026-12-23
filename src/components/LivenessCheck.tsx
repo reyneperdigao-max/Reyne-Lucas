@@ -29,6 +29,7 @@ interface CapturedSlot {
   yawDeg: number;
   noseYawRatio: number;
   sharpness: number;
+  brightness?: number;
   eyesOpenScore: number;
   capturedAt: string;
 }
@@ -67,6 +68,14 @@ const TURN_MAX_ROLL_DEG = 24;
 const MIN_LIGHT_BRIGHTNESS = 36;
 const MAX_LIGHT_BRIGHTNESS = 242;
 const MIN_CAPTURE_SHARPNESS = 14;
+const CENTER_MIN_CAPTURE_SHARPNESS = 20;
+const CENTER_FALLBACK_SHARPNESS = 13;
+const CENTER_SOFT_SHARPNESS_WARN = 34;
+const CENTER_LOW_LIGHT_WARN = 62;
+const CENTER_WARMUP_MS = 1800;
+const CENTER_RETRY_WARMUP_MS = 1000;
+const CENTER_FALLBACK_AFTER_MS = 5000;
+const CENTER_MAX_MOTION_DELTA = 0.032;
 
 // Strict eye-openness thresholds (dual check: aspect-corrected EAR + MediaPipe eyeBlink blendshapes)
 const CENTER_MIN_EAR = 0.20;
@@ -79,7 +88,7 @@ const TURN_MAX_VISIBLE_BLINK = 0.52;
 const TURN_MIN_EYE_SPAN_PX = 8;
 
 const HOLD_REQUIRED_MS: Record<GuidedStep, number> = {
-  center: 520,
+  center: 950,
   left: 420,
   right: 420
 };
@@ -198,7 +207,8 @@ function checkEyesOpenForStep(
 function evaluateStepPose(
   step: GuidedStep,
   pose: FacePoseMeasurement,
-  slots: CapturedMap
+  slots: CapturedMap,
+  minSharpnessOverride?: number
 ): {
   valid: boolean;
   message: string;
@@ -301,16 +311,17 @@ function evaluateStepPose(
         hintKind: 'eyes_closed'
       };
     }
-    if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
+    const requiredCenterSharpness = minSharpnessOverride ?? CENTER_MIN_CAPTURE_SHARPNESS;
+    if (pose.sharpness < requiredCenterSharpness) {
       return {
         valid: false,
-        message: 'Fique imóvel por um instante.',
+        message: 'Imagem sem nitidez. Mantenha o celular firme e bem iluminado.',
         hintKind: 'adjust'
       };
     }
     return {
       valid: true,
-      message: 'Perfeito, segure um instante...',
+      message: 'Perfeito, mantenha o rosto firme...',
       hintKind: 'ok'
     };
   }
@@ -501,6 +512,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'permission' | 'device' | 'timeout' | 'model' | null>(null);
   const [justCapturedStep, setJustCapturedStep] = useState<GuidedStep | null>(null);
+  const [pendingCenterSlot, setPendingCenterSlot] = useState<CapturedSlot | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -510,6 +522,11 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   const capturedRef = useRef<CapturedMap>(captured);
   const requestedInitialStepRef = useRef<GuidedStep>('center');
   const prevEvidenceRef = useRef<LivenessEvidence | null>(evidence);
+  const reviewingCenterRef = useRef(false);
+  const loopControlRef = useRef<{
+    confirmCenter: () => void;
+    retakeCenter: () => void;
+  } | null>(null);
 
   useEffect(() => {
     capturedRef.current = captured;
@@ -583,6 +600,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         return;
       }
 
+      setPendingCenterSlot(null);
+      reviewingCenterRef.current = false;
       stopCamera();
       setStage('starting');
       setStartingText('Abrindo câmera...');
@@ -592,8 +611,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'user' },
-            width: { ideal: 640 },
-            height: { ideal: 480 }
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
           },
           audio: false
         });
@@ -663,6 +682,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
   const handleCancel = useCallback(() => {
     stopCamera();
+    setPendingCenterSlot(null);
+    reviewingCenterRef.current = false;
     setStepProgress(0);
     setErrorMessage(null);
     setErrorKind(null);
@@ -704,15 +725,23 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     let stepStartedAt = performance.now();
     let holdAccumMs = 0;
     let lastSampleAt = 0;
-    let stepCooldownUntil = performance.now() + 300;
+    let videoReadyWarmupDone = activeStep !== 'center';
+    let warmupUntil = 0;
+    let warmupDurationMs = CENTER_WARMUP_MS;
+    let stepCooldownUntil = activeStep === 'center' ? 0 : performance.now() + 450;
     let lastHintAt = 0;
     let bestCandidate: CapturedSlot | null = null;
+    let prevNose: { x: number; y: number } | null = null;
     let landmarkerRef: Awaited<ReturnType<typeof loadFaceLandmarker>> | null = null;
 
     setCurrentStep(activeStep);
     setStepProgress(0);
     setHintKind('adjust');
-    setHintText(STEP_META[activeStep].subtitle);
+    setHintText(
+      activeStep === 'center'
+        ? 'Ajustando foco e iluminação...'
+        : STEP_META[activeStep].subtitle
+    );
 
     loadFaceLandmarker()
       .then((lm) => {
@@ -816,13 +845,51 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       activeStep = remaining;
       setCurrentStep(activeStep);
       setStepProgress(0);
+      prevNose = null;
       stepStartedAt = performance.now();
       stepCooldownUntil = performance.now() + 620;
       updateHint(STEP_META[remaining].subtitle, 'adjust', true);
     };
 
+    loopControlRef.current = {
+      confirmCenter: () => {
+        if (cancelled) return;
+        const slot = pendingSlotRef;
+        if (!slot) return;
+        pendingSlotRef = null;
+        reviewingCenterRef.current = false;
+        setPendingCenterSlot(null);
+        lockCurrentStep('center', slot);
+      },
+      retakeCenter: () => {
+        if (cancelled) return;
+        pendingSlotRef = null;
+        reviewingCenterRef.current = false;
+        setPendingCenterSlot(null);
+        bestCandidate = null;
+        holdAccumMs = 0;
+        prevNose = null;
+        activeStep = 'center';
+        setCurrentStep('center');
+        setStepProgress(0);
+        stepStartedAt = performance.now();
+        videoReadyWarmupDone = false;
+        warmupUntil = 0;
+        warmupDurationMs = CENTER_RETRY_WARMUP_MS;
+        updateHint('Ajustando foco e iluminação...', 'adjust', true);
+      }
+    };
+
+    let pendingSlotRef: CapturedSlot | null = null;
+
     const tick = (now: number) => {
       if (cancelled || unmountedRef.current) return;
+
+      // Pause inference while user reviews the captured frontal photo (keeps camera warm & instant)
+      if (reviewingCenterRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+        return;
+      }
 
       if (
         landmarkerRef &&
@@ -834,13 +901,29 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         const dt = lastSampleAt === 0 ? SAMPLE_INTERVAL_MS : Math.min(180, now - lastSampleAt);
         lastSampleAt = now;
 
+        // Start real camera warmup/stabilization ONLY after real video frames are rendering
+        if (activeStep === 'center' && !videoReadyWarmupDone) {
+          videoReadyWarmupDone = true;
+          warmupUntil = now + warmupDurationMs;
+          stepStartedAt = now;
+          updateHint('Ajustando foco e iluminação...', 'adjust', true);
+        }
+
+        if (activeStep === 'center' && now < warmupUntil) {
+          const secsWarm = Math.max(1, Math.ceil((warmupUntil - now) / 1000));
+          setStepProgress(0);
+          updateHint(`Estabilizando câmera (${secsWarm}s)...`, 'adjust');
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+
         if (now - stepStartedAt > STEP_TIMEOUT_MS) {
           cancelled = true;
           stopCamera();
           setErrorKind('timeout');
           setErrorMessage(
             activeStep === 'center'
-              ? 'Não conseguimos confirmar seu rosto de frente. Procure um local iluminado e tente novamente.'
+              ? 'Não conseguimos capturar uma foto frontal nítida. Procure um local iluminado, mantenha o celular firme e tente novamente.'
               : activeStep === 'left'
               ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
               : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
@@ -880,29 +963,73 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           return;
         }
 
-        const evalRes = evaluateStepPose(activeStep, pose, capturedRef.current);
+        // Detect sudden movement during frontal capture to prevent motion blur
+        let hasCenterMotionShake = false;
+        if (activeStep === 'center' && pose.hasValidFace && prevNose) {
+          const moveDist = Math.hypot(pose.box.noseX - prevNose.x, pose.box.noseY - prevNose.y);
+          if (moveDist > CENTER_MAX_MOTION_DELTA) {
+            hasCenterMotionShake = true;
+          }
+        }
+        prevNose = pose.hasValidFace ? { x: pose.box.noseX, y: pose.box.noseY } : null;
+
+        const centerElapsedAfterWarmup =
+          activeStep === 'center' && videoReadyWarmupDone
+            ? now - warmupUntil
+            : 0;
+        const centerSharpnessThreshold =
+          centerElapsedAfterWarmup > CENTER_FALLBACK_AFTER_MS
+            ? CENTER_FALLBACK_SHARPNESS
+            : CENTER_MIN_CAPTURE_SHARPNESS;
+
+        const evalRes = evaluateStepPose(
+          activeStep,
+          pose,
+          capturedRef.current,
+          activeStep === 'center' ? centerSharpnessThreshold : undefined
+        );
         const requiredHold = HOLD_REQUIRED_MS[activeStep];
 
-        if (evalRes.valid) {
+        if (evalRes.valid && !hasCenterMotionShake) {
           holdAccumMs = Math.min(requiredHold, holdAccumMs + dt);
-          updateHint(evalRes.message, evalRes.hintKind);
+          if (activeStep === 'center') {
+            const secsLeft = Math.max(1, Math.ceil((requiredHold - holdAccumMs) / 1000));
+            updateHint(`Mantenha o rosto firme · capturando em ${secsLeft}s`, 'ok');
+          } else {
+            updateHint(evalRes.message, evalRes.hintKind);
+          }
 
-          // Keep the sharpest valid frame with the clearest open eyes during the steady hold window
+          // Keep the sharpest valid frame with clear open eyes during the steady hold window
+          const isBetterCenterCandidate =
+            activeStep === 'center' &&
+            bestCandidate !== null &&
+            pose.sharpness > bestCandidate.sharpness + 1.5 &&
+            pose.eyes.opennessScore >= bestCandidate.eyesOpenScore - 0.08;
+          const isBetterLateralCandidate =
+            activeStep !== 'center' &&
+            bestCandidate !== null &&
+            pose.eyes.opennessScore >= bestCandidate.eyesOpenScore - 0.04 &&
+            (pose.sharpness > bestCandidate.sharpness ||
+              (activeStep === 'left' && pose.yawDeg < bestCandidate.yawDeg - 4) ||
+              (activeStep === 'right' && pose.yawDeg > bestCandidate.yawDeg + 4));
+
           if (
             !bestCandidate ||
-            pose.eyes.opennessScore > bestCandidate.eyesOpenScore + 0.08 ||
-            (pose.eyes.opennessScore >= bestCandidate.eyesOpenScore - 0.04 &&
-              (pose.sharpness > bestCandidate.sharpness ||
-                (activeStep === 'left' && pose.yawDeg < bestCandidate.yawDeg - 4) ||
-                (activeStep === 'right' && pose.yawDeg > bestCandidate.yawDeg + 4)))
+            isBetterCenterCandidate ||
+            isBetterLateralCandidate ||
+            pose.eyes.opennessScore > bestCandidate.eyesOpenScore + 0.08
           ) {
-            const jpeg = captureVideoFrameAsJpeg(video, 360, 0.64, true, 75000);
+            const jpeg =
+              activeStep === 'center'
+                ? captureVideoFrameAsJpeg(video, 640, 0.82, true, 160000)
+                : captureVideoFrameAsJpeg(video, 480, 0.74, true, 95000);
             if (isValidJpegDataUrl(jpeg)) {
               bestCandidate = {
                 src: jpeg,
                 yawDeg: pose.yawDeg,
                 noseYawRatio: pose.noseYawRatio,
                 sharpness: pose.sharpness,
+                brightness: pose.brightness,
                 eyesOpenScore: pose.eyes.opennessScore,
                 capturedAt: new Date().toISOString()
               };
@@ -913,8 +1040,23 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           setStepProgress(progress);
 
           if (holdAccumMs >= requiredHold && bestCandidate) {
-            lockCurrentStep(activeStep, bestCandidate);
+            if (activeStep === 'center') {
+              // Pause for quick frontal quality confirmation before advancing to side angles
+              pendingSlotRef = bestCandidate;
+              reviewingCenterRef.current = true;
+              flashCapture('center');
+              bestCandidate = null;
+              holdAccumMs = 0;
+              setStepProgress(1);
+              setPendingCenterSlot(pendingSlotRef);
+            } else {
+              lockCurrentStep(activeStep, bestCandidate);
+            }
           }
+        } else if (hasCenterMotionShake) {
+          holdAccumMs = Math.max(0, holdAccumMs - dt * 1.4);
+          setStepProgress(holdAccumMs / requiredHold);
+          updateHint('Fique imóvel por um instante para evitar foto tremida.', 'adjust', true);
         } else {
           if (evalRes.hintKind === 'eyes_closed') {
             bestCandidate = null;
@@ -940,6 +1082,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
     return () => {
       cancelled = true;
+      loopControlRef.current = null;
+      reviewingCenterRef.current = false;
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -1101,8 +1245,20 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               playsInline
               muted
               autoPlay
-              className="w-full h-full object-cover -scale-x-100"
+              className={cn(
+                'w-full h-full object-cover -scale-x-100',
+                pendingCenterSlot && 'opacity-0'
+              )}
             />
+
+            {/* Frontal photo preview confirmation before advancing to side angles */}
+            {pendingCenterSlot && (
+              <img
+                src={pendingCenterSlot.src}
+                alt="Prévia da foto frontal"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
 
             {/* Subtle soft flash when a step is captured */}
             {justCapturedStep && (
@@ -1110,7 +1266,9 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             )}
 
             {/* Subtle edge vignette keeping focus centered */}
-            <div className="absolute inset-0 bg-[radial-gradient(ellipse_62%_64%_at_50%_48%,transparent_58%,rgba(6,7,11,0.55)_100%)] pointer-events-none" />
+            {!pendingCenterSlot && (
+              <div className="absolute inset-0 bg-[radial-gradient(ellipse_62%_64%_at_50%_48%,transparent_58%,rgba(6,7,11,0.55)_100%)] pointer-events-none" />
+            )}
 
             {/* Oval progress arc hugging the camera frame */}
             <svg
@@ -1147,7 +1305,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             </svg>
 
             {/* Discreet eye-open prompt inside frame when needed */}
-            {stage === 'active' && hintKind === 'eyes_closed' && (
+            {stage === 'active' && !pendingCenterSlot && hintKind === 'eyes_closed' && (
               <div className="absolute inset-x-0 bottom-0 pt-10 pb-5 px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center gap-1.5 text-xs font-medium text-white pointer-events-none">
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
                 <span>Mantenha os olhos abertos</span>
@@ -1163,26 +1321,61 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           </div>
         </div>
 
-        {/* Clean single guidance block — zero box clutter */}
-        <div className="text-center space-y-1.5 px-2 min-h-[60px] flex flex-col justify-center">
-          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
-            {stage === 'starting' ? 'Aguarde um instante' : activeMeta.title}
-          </h2>
-          <p
-            className={cn(
-              'text-xs sm:text-sm leading-relaxed max-w-xs mx-auto transition-colors',
-              hintKind === 'ok'
-                ? 'text-white font-medium'
-                : hintKind === 'eyes_closed' || hintKind === 'wrong_dir'
-                ? 'text-zinc-100'
-                : 'text-zinc-400'
-            )}
-          >
-            {stage === 'starting'
-              ? 'Liberando o vídeo frontal para iniciar.'
-              : hintText}
-          </p>
-        </div>
+        {/* Clean single guidance block or frontal photo review actions */}
+        {pendingCenterSlot ? (
+          <div className="w-full space-y-3.5 px-1">
+            <div className="text-center space-y-1">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
+                Confira sua foto frontal
+              </h2>
+              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
+                {pendingCenterSlot.sharpness < CENTER_SOFT_SHARPNESS_WARN ||
+                (pendingCenterSlot.brightness !== undefined &&
+                  pendingCenterSlot.brightness < CENTER_LOW_LIGHT_WARN)
+                  ? 'A foto pode estar escura ou pouco nítida. Se preferir, refaça em um local mais claro.'
+                  : 'Verifique se seu rosto está nítido e bem iluminado antes de continuar.'}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => loopControlRef.current?.retakeCenter()}
+                className="min-h-[48px] px-4 py-3 rounded-2xl border border-white/20 bg-white/[0.04] hover:bg-white/[0.09] text-sm font-medium text-zinc-100 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                Refazer foto
+              </button>
+              <button
+                type="button"
+                onClick={() => loopControlRef.current?.confirmCenter()}
+                className="min-h-[48px] px-4 py-3 rounded-2xl bg-gradient-to-b from-white to-[#E4E4E7] hover:brightness-105 text-[#090B0F] text-sm font-semibold transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                Usar esta foto
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center space-y-1.5 px-2 min-h-[60px] flex flex-col justify-center">
+            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
+              {stage === 'starting' ? 'Aguarde um instante' : activeMeta.title}
+            </h2>
+            <p
+              className={cn(
+                'text-xs sm:text-sm leading-relaxed max-w-xs mx-auto transition-colors',
+                hintKind === 'ok'
+                  ? 'text-white font-medium'
+                  : hintKind === 'eyes_closed' || hintKind === 'wrong_dir'
+                  ? 'text-zinc-100'
+                  : 'text-zinc-400'
+              )}
+            >
+              {stage === 'starting'
+                ? 'Liberando o vídeo frontal para iniciar.'
+                : hintText}
+            </p>
+          </div>
+        )}
       </div>
     );
   }
