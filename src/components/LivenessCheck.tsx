@@ -518,6 +518,13 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   const capturedRef = useRef<CapturedMap>(captured);
   const requestedInitialStepRef = useRef<GuidedStep>('center');
   const prevEvidenceRef = useRef<LivenessEvidence | null>(evidence);
+  const autoExitTimerRef = useRef<number | null>(null);
+  const onExitRef = useRef<(() => void) | undefined>(onExit);
+  const justCompletedSessionRef = useRef(false);
+
+  useEffect(() => {
+    onExitRef.current = onExit;
+  }, [onExit]);
 
   useEffect(() => {
     capturedRef.current = captured;
@@ -563,9 +570,37 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      if (autoExitTimerRef.current !== null) {
+        window.clearTimeout(autoExitTimerRef.current);
+        autoExitTimerRef.current = null;
+      }
       stopCamera();
     };
   }, [stopCamera]);
+
+  // Auto-return to registration shortly after completing facial verification
+  useEffect(() => {
+    if (stage !== 'verified' || !fullscreenMode || !justCompletedSessionRef.current) {
+      return;
+    }
+    if (autoExitTimerRef.current !== null) {
+      window.clearTimeout(autoExitTimerRef.current);
+    }
+    autoExitTimerRef.current = window.setTimeout(() => {
+      autoExitTimerRef.current = null;
+      justCompletedSessionRef.current = false;
+      if (!unmountedRef.current && onExitRef.current) {
+        onExitRef.current();
+      }
+    }, 1700);
+
+    return () => {
+      if (autoExitTimerRef.current !== null) {
+        window.clearTimeout(autoExitTimerRef.current);
+        autoExitTimerRef.current = null;
+      }
+    };
+  }, [stage, fullscreenMode]);
 
   const startCaptureSession = useCallback(
     async (baseSlots: CapturedMap, targetStep?: GuidedStep) => {
@@ -801,6 +836,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             rightSnapshot: right.src
           };
           cancelled = true;
+          justCompletedSessionRef.current = true;
           stopCamera();
           setStepProgress(1);
           setStage('verified');
@@ -1038,7 +1074,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   const ovalPerimeter = Math.PI * (ovalRx + ovalRy) * (1 + (3 * ovalH) / (10 + Math.sqrt(4 - 3 * ovalH)));
   const ovalDashOffset = ovalPerimeter * (1 - Math.min(1, Math.max(0, stepProgress)));
 
-  // Verified state: clean confirmation without exposing photos or technical details
+  // Verified state: brief confirmation with auto-return to registration (no redo button)
   if (stage === 'verified' && evidence && captured.center && captured.left && captured.right) {
     if (fullscreenMode) {
       return (
@@ -1051,56 +1087,42 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               Verificação concluída
             </h2>
             <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
-              Sua identidade foi confirmada. Volte ao cadastro para finalizar o envio.
+              Sua identidade foi confirmada. Retornando ao cadastro...
             </p>
           </div>
-          <div className="w-full space-y-3 pt-1">
-            {onExit && (
-              <button
-                type="button"
-                onClick={onExit}
-                className="w-full min-h-[50px] py-3.5 px-6 rounded-2xl bg-white hover:bg-zinc-200 text-[#090B0F] text-sm font-semibold transition-colors active:scale-[0.99] flex items-center justify-center gap-2 whitespace-nowrap"
-              >
-                Voltar ao cadastro
-              </button>
-            )}
+          {onExit && (
             <button
               type="button"
-              onClick={handleStartFresh}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-medium text-zinc-400 hover:text-white transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              onClick={() => {
+                if (autoExitTimerRef.current !== null) {
+                  window.clearTimeout(autoExitTimerRef.current);
+                  autoExitTimerRef.current = null;
+                }
+                justCompletedSessionRef.current = false;
+                onExit();
+              }}
+              className="w-full min-h-[48px] py-3 px-6 rounded-2xl border border-white/20 bg-white/[0.06] hover:bg-white/[0.12] text-zinc-100 text-sm font-medium transition-colors active:scale-[0.99] flex items-center justify-center whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              Refazer verificação
+              Voltar ao cadastro
             </button>
-          </div>
+          )}
         </div>
       );
     }
 
     return (
-      <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-white text-[#090B0F] flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate">
-              Verificação concluída
-            </p>
-            <p className="text-xs text-zinc-400">
-              Identidade confirmada.
-            </p>
-          </div>
+      <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-4 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full bg-white text-[#090B0F] flex items-center justify-center shrink-0">
+          <CheckCircle2 className="w-5 h-5" />
         </div>
-
-        <button
-          type="button"
-          onClick={handleStartFresh}
-          className="min-h-[40px] px-3.5 py-2 rounded-xl border border-white/15 hover:bg-white/[0.08] text-xs font-medium text-zinc-200 transition-colors inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
-        >
-          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-          Refazer
-        </button>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-white truncate">
+            Verificação concluída
+          </p>
+          <p className="text-xs text-zinc-400">
+            Identidade confirmada.
+          </p>
+        </div>
       </div>
     );
   }
