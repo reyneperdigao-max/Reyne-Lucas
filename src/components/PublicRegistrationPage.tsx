@@ -2774,27 +2774,27 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             role="dialog"
             aria-modal="true"
             aria-label="Verificação facial"
-            className="fixed inset-0 z-[120] bg-[#06070B] text-white flex flex-col"
+            className="fixed inset-0 z-[120] bg-[#06070B] text-white flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
           >
-            <header className="shrink-0 flex items-center justify-between gap-3 px-4 py-3.5 sm:px-6 border-b border-white/[0.1] bg-[#0A0C12]">
+            <header className="shrink-0 h-14 flex items-center justify-between gap-3 px-4 sm:px-6 border-b border-white/[0.08] bg-[#080A0F]">
               <button
                 type="button"
                 onClick={() => setIsLivenessModalOpen(false)}
-                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-200 hover:text-white transition-colors whitespace-nowrap"
+                className="min-h-[40px] -ml-1 px-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-zinc-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <ChevronLeft className="w-4 h-4 shrink-0" />
-                <span>Voltar ao cadastro</span>
+                <span>Voltar</span>
               </button>
-              <span className="text-xs sm:text-sm font-bold tracking-[0.02em] text-white truncate">
+              <span className="text-sm font-semibold tracking-tight text-white truncate">
                 Verificação facial
               </span>
-              <span className="inline-flex items-center justify-end w-20 sm:w-28 text-zinc-400">
+              <span className="w-16 flex items-center justify-end text-zinc-500 shrink-0" aria-hidden="true">
                 <Lock className="w-4 h-4" />
               </span>
             </header>
 
-            <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-8 flex flex-col items-center justify-center">
-              <div className="w-full max-w-md mx-auto">
+            <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-6 flex flex-col">
+              <div className="w-full max-w-md mx-auto my-auto">
                 <LivenessCheck
                   fullscreenMode
                   evidence={livenessEvidence}

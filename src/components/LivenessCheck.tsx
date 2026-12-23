@@ -9,7 +9,6 @@ import {
   AlertCircle,
   ShieldCheck,
   X,
-  Lock,
   Loader2,
   EyeOff
 } from 'lucide-react';
@@ -92,29 +91,25 @@ const STEP_META: Record<
     shortLabel: string;
     title: string;
     subtitle: string;
-    targetBadge: string;
   }
 > = {
   center: {
     stepNumber: '1',
     shortLabel: 'Frente',
-    title: 'Olhe de frente para a câmera',
-    subtitle: 'Centralize o rosto na moldura e aguarde a captura nítida.',
-    targetBadge: 'Centro (0°)'
+    title: 'Posicione o rosto no centro',
+    subtitle: 'Olhe de frente para a câmera e mantenha os olhos abertos.'
   },
   left: {
     stepNumber: '2',
     shortLabel: 'Esquerda',
-    title: 'Vire o rosto para a esquerda',
-    subtitle: 'Gire a cabeça em direção à seta esquerda (←) e segure um instante.',
-    targetBadge: 'Esquerda (←)'
+    title: 'Vire levemente para a esquerda',
+    subtitle: 'Gire o rosto devagar até concluir a confirmação.'
   },
   right: {
     stepNumber: '3',
     shortLabel: 'Direita',
-    title: 'Vire o rosto para a direita',
-    subtitle: 'Gire a cabeça em direção à seta direita (→) e segure um instante.',
-    targetBadge: 'Direita (→)'
+    title: 'Vire levemente para a direita',
+    subtitle: 'Gire o rosto devagar até concluir a confirmação.'
   }
 };
 
@@ -212,7 +207,7 @@ function evaluateStepPose(
   if (pose.faceCount === 0 || !pose.hasValidFace) {
     return {
       valid: false,
-      message: 'Nenhum rosto detectado. Posicione seu rosto dentro da moldura.',
+      message: 'Encaixe seu rosto dentro da moldura.',
       hintKind: 'adjust'
     };
   }
@@ -220,7 +215,7 @@ function evaluateStepPose(
   if (pose.faceCount > 1) {
     return {
       valid: false,
-      message: 'Mais de um rosto na câmera. Faça a captura sozinho(a).',
+      message: 'Apenas uma pessoa deve aparecer na câmera.',
       hintKind: 'error'
     };
   }
@@ -228,7 +223,7 @@ function evaluateStepPose(
   if (pose.brightness < MIN_LIGHT_BRIGHTNESS) {
     return {
       valid: false,
-      message: 'Ambiente muito escuro. Procure um local mais iluminado.',
+      message: 'Procure um local um pouco mais iluminado.',
       hintKind: 'error'
     };
   }
@@ -236,7 +231,7 @@ function evaluateStepPose(
   if (pose.brightness > MAX_LIGHT_BRIGHTNESS) {
     return {
       valid: false,
-      message: 'Luz muito forte na câmera. Ajuste o ângulo para evitar reflexo.',
+      message: 'Ajuste o ângulo para evitar excesso de luz.',
       hintKind: 'adjust'
     };
   }
@@ -245,14 +240,14 @@ function evaluateStepPose(
   if (pose.box.width < minWidth) {
     return {
       valid: false,
-      message: 'Aproxime um pouco mais o rosto da câmera.',
+      message: 'Aproxime um pouco o rosto da câmera.',
       hintKind: 'adjust'
     };
   }
   if (pose.box.width > 0.84) {
     return {
       valid: false,
-      message: 'Afaste um pouco o rosto para caber inteiro na moldura.',
+      message: 'Afaste um pouco o rosto da câmera.',
       hintKind: 'adjust'
     };
   }
@@ -260,7 +255,7 @@ function evaluateStepPose(
   if (pose.box.noseX < 0.1 || pose.box.noseX > 0.9 || pose.box.noseY < 0.1 || pose.box.noseY > 0.9) {
     return {
       valid: false,
-      message: 'Mantenha o rosto centralizado dentro da moldura.',
+      message: 'Centralize seu rosto na moldura.',
       hintKind: 'adjust'
     };
   }
@@ -273,14 +268,14 @@ function evaluateStepPose(
     if (pose.box.centerX < 0.26 || pose.box.centerX > 0.74 || pose.box.centerY < 0.2 || pose.box.centerY > 0.8) {
       return {
         valid: false,
-        message: 'Centralize o rosto no meio da moldura.',
+        message: 'Centralize seu rosto no meio da moldura.',
         hintKind: 'adjust'
       };
     }
     if (Math.abs(pose.yawDeg) > CENTER_MAX_YAW_DEG || Math.abs(pose.noseYawRatio) > CENTER_MAX_NOSE_RATIO) {
       return {
         valid: false,
-        message: 'Olhe reto para a câmera (sem virar para os lados).',
+        message: 'Olhe de frente para a câmera.',
         hintKind: 'adjust'
       };
     }
@@ -294,7 +289,7 @@ function evaluateStepPose(
     if (Math.abs(pose.rollDeg) > CENTER_MAX_ROLL_DEG) {
       return {
         valid: false,
-        message: 'Mantenha a cabeça reta (sem inclinar para o ombro).',
+        message: 'Mantenha a cabeça reta.',
         hintKind: 'adjust'
       };
     }
@@ -302,20 +297,20 @@ function evaluateStepPose(
     if (!eyesCheck.open) {
       return {
         valid: false,
-        message: 'Mantenha os olhos abertos',
+        message: 'Mantenha os olhos abertos.',
         hintKind: 'eyes_closed'
       };
     }
     if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
       return {
         valid: false,
-        message: 'Fique imóvel por um instante para focar a imagem.',
+        message: 'Fique imóvel por um instante.',
         hintKind: 'adjust'
       };
     }
     return {
       valid: true,
-      message: 'Rosto alinhado! Segure firme...',
+      message: 'Perfeito, segure um instante...',
       hintKind: 'ok'
     };
   }
@@ -324,7 +319,7 @@ function evaluateStepPose(
     if (pose.yawDeg > 10 || pose.noseYawRatio > 0.12) {
       return {
         valid: false,
-        message: 'Você virou para a direita. Vire para a ESQUERDA (←).',
+        message: 'Vire para o outro lado, para a esquerda.',
         hintKind: 'wrong_dir'
       };
     }
@@ -344,13 +339,13 @@ function evaluateStepPose(
       if (pose.yawDeg <= -10) {
         return {
           valid: false,
-          message: 'Quase lá! Vire um pouco mais para a esquerda (←).',
+          message: 'Quase lá, vire um pouco mais para a esquerda.',
           hintKind: 'adjust'
         };
       }
       return {
         valid: false,
-        message: 'Vire o rosto para a esquerda seguindo a seta (←).',
+        message: 'Gire o rosto devagar até a confirmação.',
         hintKind: 'adjust'
       };
     }
@@ -358,7 +353,7 @@ function evaluateStepPose(
     if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
       return {
         valid: false,
-        message: 'Mantenha o rosto na altura dos olhos ao virar para a esquerda.',
+        message: 'Mantenha o rosto reto na altura dos olhos.',
         hintKind: 'adjust'
       };
     }
@@ -367,7 +362,7 @@ function evaluateStepPose(
     if (!eyesCheck.open) {
       return {
         valid: false,
-        message: 'Mantenha os olhos abertos',
+        message: 'Mantenha os olhos abertos.',
         hintKind: 'eyes_closed'
       };
     }
@@ -375,14 +370,14 @@ function evaluateStepPose(
     if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
       return {
         valid: false,
-        message: 'Segure parado na esquerda para capturar com nitidez...',
+        message: 'Fique imóvel por um instante.',
         hintKind: 'adjust'
       };
     }
 
     return {
       valid: true,
-      message: 'Esquerda validada! Segure um instante...',
+      message: 'Ótimo, segure um instante...',
       hintKind: 'ok'
     };
   }
@@ -391,7 +386,7 @@ function evaluateStepPose(
   if (pose.yawDeg < -10 || pose.noseYawRatio < -0.12) {
     return {
       valid: false,
-      message: 'Você virou para a esquerda. Vire para a DIREITA (→).',
+      message: 'Vire para o outro lado, para a direita.',
       hintKind: 'wrong_dir'
     };
   }
@@ -411,13 +406,13 @@ function evaluateStepPose(
     if (pose.yawDeg >= 10) {
       return {
         valid: false,
-        message: 'Quase lá! Vire um pouco mais para a direita (→).',
+        message: 'Quase lá, vire um pouco mais para a direita.',
         hintKind: 'adjust'
       };
     }
     return {
       valid: false,
-      message: 'Vire o rosto para a direita seguindo a seta (→).',
+      message: 'Gire o rosto devagar até a confirmação.',
       hintKind: 'adjust'
     };
   }
@@ -425,7 +420,7 @@ function evaluateStepPose(
   if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
     return {
       valid: false,
-      message: 'Mantenha o rosto na altura dos olhos ao virar para a direita.',
+      message: 'Mantenha o rosto reto na altura dos olhos.',
       hintKind: 'adjust'
     };
   }
@@ -434,7 +429,7 @@ function evaluateStepPose(
   if (!eyesCheck.open) {
     return {
       valid: false,
-      message: 'Mantenha os olhos abertos',
+      message: 'Mantenha os olhos abertos.',
       hintKind: 'eyes_closed'
     };
   }
@@ -442,14 +437,14 @@ function evaluateStepPose(
   if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
     return {
       valid: false,
-      message: 'Segure parado na direita para capturar com nitidez...',
+      message: 'Fique imóvel por um instante.',
       hintKind: 'adjust'
     };
   }
 
   return {
     valid: true,
-    message: 'Direita validada! Segure um instante...',
+    message: 'Ótimo, segure um instante...',
     hintKind: 'ok'
   };
 }
@@ -500,21 +495,17 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
   );
   const [currentStep, setCurrentStep] = useState<GuidedStep>('center');
   const [stepProgress, setStepProgress] = useState(0); // 0..1 hold fill for current step
-  const [liveYawDeg, setLiveYawDeg] = useState(0);
-  const [hasLiveFace, setHasLiveFace] = useState(false);
-  const [hintText, setHintText] = useState<string>('Prepare-se em um ambiente bem iluminado.');
+  const [hintText, setHintText] = useState<string>(STEP_META.center.subtitle);
   const [hintKind, setHintKind] = useState<HintKind>('adjust');
-  const [startingText, setStartingText] = useState<string>('Preparando verificação facial...');
+  const [startingText, setStartingText] = useState<string>('Abrindo câmera...');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'permission' | 'device' | 'timeout' | 'model' | null>(null);
   const [justCapturedStep, setJustCapturedStep] = useState<GuidedStep | null>(null);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const analysisCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const timerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
   const capturedRef = useRef<CapturedMap>(captured);
   const requestedInitialStepRef = useRef<GuidedStep>('center');
@@ -545,10 +536,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
         try {
@@ -578,9 +565,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       requestedInitialStepRef.current = nextStep;
       setCurrentStep(nextStep);
       setStepProgress(0);
-      setLiveYawDeg(0);
-      setHasLiveFace(false);
-      setElapsedSeconds(0);
       setErrorMessage(null);
       setErrorKind(null);
       setHintKind('adjust');
@@ -593,7 +577,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       ) {
         setErrorKind('device');
         setErrorMessage(
-          'Seu navegador não permite acesso à câmera aqui. Abra este link no Safari (iPhone) ou Chrome (Android) em conexão segura.'
+          'Seu navegador não permite acesso à câmera aqui. Abra este link no Safari ou Chrome em conexão segura.'
         );
         setStage('error');
         return;
@@ -601,7 +585,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
       stopCamera();
       setStage('starting');
-      setStartingText('Abrindo câmera frontal...');
+      setStartingText('Abrindo câmera...');
 
       let stream: MediaStream;
       try {
@@ -619,7 +603,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           setErrorKind('permission');
           setErrorMessage(
-            'Permissão da câmera negada. Libere o acesso à câmera nas configurações do navegador e toque em tentar novamente.'
+            'A câmera não está liberada. Permita o acesso nas configurações do navegador e tente novamente.'
           );
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           setErrorKind('device');
@@ -629,7 +613,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           setErrorMessage('A câmera está sendo usada por outro aplicativo. Feche-o e tente novamente.');
         } else {
           setErrorKind('device');
-          setErrorMessage('Não foi possível abrir a câmera. Verifique as permissões e tente novamente.');
+          setErrorMessage('Não foi possível abrir a câmera agora. Verifique as permissões e tente novamente.');
         }
         setStage('error');
         return;
@@ -641,7 +625,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       }
 
       streamRef.current = stream;
-      setStartingText('Carregando validação facial de precisão...');
+      setStartingText('Preparando verificação...');
 
       try {
         await loadFaceLandmarker();
@@ -653,7 +637,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         stopCamera();
         setErrorKind('model');
         setErrorMessage(
-          'Não foi possível carregar o validador facial 3D agora. Verifique sua conexão com a internet e toque em Tentar Novamente.'
+          'Não foi possível preparar a verificação agora. Verifique sua conexão e tente novamente.'
         );
         setStage('error');
         return;
@@ -677,21 +661,15 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     startCaptureSession(empty, 'center');
   }, [onReset, startCaptureSession]);
 
-  const handleRetakeSingleStep = useCallback(
-    (step: GuidedStep) => {
-      // Immediately clear parent verified evidence so form submit cannot proceed with incomplete angles
-      onReset();
-      const updated: CapturedMap = { ...capturedRef.current };
-      delete updated[step];
-      setCaptured(updated);
-      capturedRef.current = updated;
-      startCaptureSession(updated, step);
-    },
-    [onReset, startCaptureSession]
-  );
-
   const handleCancel = useCallback(() => {
     stopCamera();
+    setStepProgress(0);
+    setErrorMessage(null);
+    setErrorKind(null);
+    if (fullscreenMode && onExit) {
+      onExit();
+      return;
+    }
     const hasAll = Boolean(
       capturedRef.current.center &&
         capturedRef.current.left &&
@@ -699,13 +677,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         evidence
     );
     setStage(hasAll ? 'verified' : 'idle');
-    setStepProgress(0);
-    setLiveYawDeg(0);
-    setHasLiveFace(false);
-    setElapsedSeconds(0);
-    setErrorMessage(null);
-    setErrorKind(null);
-  }, [evidence, stopCamera]);
+  }, [evidence, fullscreenMode, onExit, stopCamera]);
 
   // Attach video stream and run real 3D head-pose validation loop
   useEffect(() => {
@@ -734,8 +706,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     let lastSampleAt = 0;
     let stepCooldownUntil = performance.now() + 300;
     let lastHintAt = 0;
-    let lastUiUpdateAt = 0;
-    let smoothedYaw = 0;
     let bestCandidate: CapturedSlot | null = null;
     let landmarkerRef: Awaited<ReturnType<typeof loadFaceLandmarker>> | null = null;
 
@@ -752,14 +722,10 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         if (!cancelled) {
           stopCamera();
           setErrorKind('model');
-          setErrorMessage('Falha ao inicializar o detector facial. Tente novamente.');
+          setErrorMessage('Não foi possível iniciar a verificação facial. Tente novamente.');
           setStage('error');
         }
       });
-
-    timerRef.current = window.setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
 
     const updateHint = (
       msg: string,
@@ -767,7 +733,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       force = false
     ) => {
       const now = performance.now();
-      if (force || now - lastHintAt > 200) {
+      if (force || now - lastHintAt > 220) {
         lastHintAt = now;
         setHintText(msg);
         setHintKind(kind);
@@ -778,7 +744,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       setJustCapturedStep(step);
       window.setTimeout(() => {
         if (!cancelled) setJustCapturedStep(null);
-      }, 280);
+      }, 260);
     };
 
     const lockCurrentStep = (step: GuidedStep, slot: CapturedSlot) => {
@@ -851,16 +817,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
       setCurrentStep(activeStep);
       setStepProgress(0);
       stepStartedAt = performance.now();
-      stepCooldownUntil = performance.now() + 650;
-      updateHint(
-        remaining === 'left'
-          ? 'Frente capturada! Agora vire para a ESQUERDA (←).'
-          : remaining === 'right'
-          ? 'Agora vire para a DIREITA (→).'
-          : 'Olhe de frente para a câmera.',
-        'adjust',
-        true
-      );
+      stepCooldownUntil = performance.now() + 620;
+      updateHint(STEP_META[remaining].subtitle, 'adjust', true);
     };
 
     const tick = (now: number) => {
@@ -882,10 +840,10 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           setErrorKind('timeout');
           setErrorMessage(
             activeStep === 'center'
-              ? 'Não conseguimos confirmar seu rosto de frente a tempo. Posicione-o no centro em local iluminado e tente novamente.'
+              ? 'Não conseguimos confirmar seu rosto de frente. Procure um local iluminado e tente novamente.'
               : activeStep === 'left'
-              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto de forma visível para o lado esquerdo (←) e tente novamente.'
-              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto de forma visível para o lado direito (→) e tente novamente.'
+              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto suavemente e tente novamente.'
+              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto suavemente e tente novamente.'
           );
           setStage('error');
           return;
@@ -915,18 +873,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         } catch {
           rafRef.current = requestAnimationFrame(tick);
           return;
-        }
-
-        if (pose.hasValidFace) {
-          smoothedYaw = smoothedYaw * 0.45 + pose.yawDeg * 0.55;
-        } else {
-          smoothedYaw = smoothedYaw * 0.7;
-        }
-
-        if (now - lastUiUpdateAt > 65) {
-          lastUiUpdateAt = now;
-          setLiveYawDeg(smoothedYaw);
-          setHasLiveFace(pose.hasValidFace);
         }
 
         if (now < stepCooldownUntil) {
@@ -971,13 +917,11 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           }
         } else {
           if (evalRes.hintKind === 'eyes_closed') {
-            // Immediately discard any candidate frame and pause hold progress whenever eyes close or confidence drops
             bestCandidate = null;
             holdAccumMs = Math.max(0, holdAccumMs - dt * 1.8);
             setStepProgress(holdAccumMs / requiredHold);
             updateHint(evalRes.message, evalRes.hintKind, true);
           } else {
-            // Decay slowly on minor wobble, faster on wrong direction or missing face
             const decay = evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error' ? dt * 1.4 : dt * 0.65;
             holdAccumMs = Math.max(0, holdAccumMs - decay);
             if (holdAccumMs === 0) {
@@ -1000,129 +944,52 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-      if (timerRef.current !== null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
     };
   }, [stage, onComplete, stopCamera]);
 
   const completedCount = STEP_ORDER.filter((s) => Boolean(captured[s])).length;
-  const totalProgressPercent = Math.round(
-    ((completedCount + (stage === 'active' ? stepProgress : 0)) / STEP_ORDER.length) * 100
-  );
+  const isAligned = stage === 'active' && hintKind === 'ok';
 
-  // Silver SVG progress ring
-  const ringRadius = 47;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - Math.min(1, totalProgressPercent / 100));
+  // Oval SVG progress stroke matching the vertical oval viewport (viewBox 0 0 100 132)
+  const ovalRx = 47;
+  const ovalRy = 63;
+  // Ramanujan approximation for ellipse perimeter
+  const ovalH = Math.pow(ovalRx - ovalRy, 2) / Math.pow(ovalRx + ovalRy, 2);
+  const ovalPerimeter = Math.PI * (ovalRx + ovalRy) * (1 + (3 * ovalH) / (10 + Math.sqrt(4 - 3 * ovalH)));
+  const ovalDashOffset = ovalPerimeter * (1 - Math.min(1, Math.max(0, stepProgress)));
 
-  // Yaw gauge position mapped from [-40°, +40°] to [4%, 96%]
-  const gaugeDotPercent = Math.max(4, Math.min(96, 50 + (liveYawDeg / 40) * 46));
-
-  const formatTimer = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  const renderCaptureSlots = (allowRetake: boolean) => (
-    <div className="grid grid-cols-3 gap-2.5">
-      {STEP_ORDER.map((stepKey) => {
-        const slot = captured[stepKey];
-        const isCurrent = stage === 'active' && currentStep === stepKey && !slot;
-
-        return (
-          <div
-            key={stepKey}
-            className={cn(
-              'rounded-xl overflow-hidden border transition-all bg-[#07080C] flex flex-col',
-              slot
-                ? 'border-white/35 bg-white/[0.04]'
-                : isCurrent
-                ? 'border-white/60 ring-1 ring-white/25'
-                : 'border-white/10'
-            )}
-          >
-            <div className="relative py-3 px-1.5 w-full flex flex-col items-center justify-center gap-1.5">
-              {slot ? (
-                <>
-                  <div className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_16px_rgba(255,255,255,0.2)]">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-zinc-100">
-                    Validado
-                  </span>
-                </>
-              ) : (
-                <>
-                  <div className="w-7 h-7 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center text-zinc-400">
-                    {stepKey === 'center' && <ScanFace className={cn('w-4 h-4', isCurrent && 'text-white')} />}
-                    {stepKey === 'left' && <ArrowLeft className={cn('w-4 h-4', isCurrent && 'text-white')} />}
-                    {stepKey === 'right' && <ArrowRight className={cn('w-4 h-4', isCurrent && 'text-white')} />}
-                  </div>
-                  <span className={cn('text-[9px] font-semibold uppercase tracking-wider', isCurrent ? 'text-zinc-200' : 'text-zinc-600')}>
-                    {isCurrent ? 'Aguardando' : 'Pendente'}
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="px-1.5 py-2 flex flex-col items-center justify-center gap-1.5 border-t border-white/[0.08] flex-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-100 leading-none whitespace-nowrap">
-                {STEP_META[stepKey].shortLabel}
-              </span>
-              {slot && allowRetake && (
-                <button
-                  type="button"
-                  onClick={() => handleRetakeSingleStep(stepKey)}
-                  title={`Refazer ${STEP_META[stepKey].shortLabel}`}
-                  className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.14] border border-white/15 text-[9px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition-colors inline-flex items-center justify-center gap-1 leading-none whitespace-nowrap"
-                >
-                  <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                  Refazer
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  // Verified state: clean discreet confirmation without exposing captured photos or technical details
+  // Verified state: clean confirmation without exposing photos or technical details
   if (stage === 'verified' && evidence && captured.center && captured.left && captured.right) {
     if (fullscreenMode) {
       return (
-        <div className="flex flex-col items-center justify-center text-center gap-6 py-8 px-4">
-          <div className="w-20 h-20 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_40px_rgba(255,255,255,0.22)]">
-            <CheckCircle2 className="w-10 h-10" />
+        <div className="w-full max-w-sm mx-auto flex flex-col items-center justify-center text-center gap-7 py-8 px-2">
+          <div className="w-20 h-20 rounded-full bg-white text-[#090B0F] flex items-center justify-center shadow-[0_0_48px_rgba(255,255,255,0.2)]">
+            <CheckCircle2 className="w-10 h-10 stroke-[2]" />
           </div>
-          <div className="space-y-2 max-w-sm">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Verificação facial concluída
+          <div className="space-y-2">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white [text-wrap:balance]">
+              Verificação concluída
             </h2>
-            <p className="text-sm text-zinc-300 leading-relaxed">
-              Os 3 ângulos do rosto foram confirmados com sucesso. Toque abaixo para voltar ao cadastro e finalizar o envio.
+            <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
+              Sua identidade foi confirmada. Volte ao cadastro para finalizar o envio.
             </p>
           </div>
-          <div className="w-full max-w-sm space-y-2.5 pt-2">
+          <div className="w-full space-y-3 pt-1">
             {onExit && (
               <button
                 type="button"
                 onClick={onExit}
-                className="w-full py-4 px-5 rounded-2xl bg-white hover:bg-zinc-200 text-black text-sm font-bold transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(255,255,255,0.18)]"
+                className="w-full min-h-[50px] py-3.5 px-6 rounded-2xl bg-white hover:bg-zinc-200 text-[#090B0F] text-sm font-semibold transition-colors active:scale-[0.99] flex items-center justify-center gap-2 whitespace-nowrap"
               >
-                <CheckCircle2 className="w-4.5 h-4.5" />
                 Voltar ao cadastro
               </button>
             )}
             <button
               type="button"
               onClick={handleStartFresh}
-              className="w-full py-3 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-zinc-200 transition-colors flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-medium text-zinc-400 hover:text-white transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
               Refazer verificação
             </button>
           </div>
@@ -1131,294 +998,270 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     }
 
     return (
-      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.2)]">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.14em] text-white">
-                Verificação facial concluída
-              </p>
-              <p className="text-xs text-zinc-400 mt-0.5 leading-snug">
-                Etapa concluída.
-              </p>
-            </div>
+      <div className="rounded-2xl border border-white/15 bg-white/[0.04] p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-white text-[#090B0F] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
-
-          <button
-            type="button"
-            onClick={handleStartFresh}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/20 text-[11px] font-bold text-zinc-100 hover:text-white transition-colors flex items-center gap-1.5 shrink-0"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Refazer
-          </button>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white truncate">
+              Verificação concluída
+            </p>
+            <p className="text-xs text-zinc-400">
+              Identidade confirmada.
+            </p>
+          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={handleStartFresh}
+          className="min-h-[40px] px-3.5 py-2 rounded-xl border border-white/15 hover:bg-white/[0.08] text-xs font-medium text-zinc-200 transition-colors inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+        >
+          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+          Refazer
+        </button>
       </div>
     );
   }
 
-  // Active / Starting camera state
+  // Active / Starting camera state — clean, focused, single step indicator
   if (stage === 'active' || stage === 'starting') {
     const activeMeta = STEP_META[currentStep];
     return (
       <div
         className={cn(
-          'space-y-4',
+          'flex flex-col w-full mx-auto',
           fullscreenMode
-            ? 'w-full max-w-md mx-auto'
-            : 'rounded-2xl border border-white/25 bg-[#090B0F] p-4 sm:p-5 shadow-[0_18px_50px_rgba(0,0,0,0.65)]'
+            ? 'max-w-md justify-between gap-5 py-1'
+            : 'max-w-sm gap-4 rounded-2xl border border-white/15 bg-[#090B0F] p-4 sm:p-5'
         )}
       >
-        {/* Top live status row */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-zinc-200">
-            <span>
-              {stage === 'starting'
-                ? 'Preparando câmera'
-                : `Etapa ${activeMeta.stepNumber} de 3 · ${formatTimer(elapsedSeconds)}`}
-            </span>
+        {/* Single compact top step indicator */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm font-medium text-zinc-200 tabular-nums truncate">
+              {stage === 'starting' ? (
+                'Preparando câmera'
+              ) : (
+                <>
+                  <span>Etapa {activeMeta.stepNumber} de 3</span>
+                  <span className="mx-2 text-zinc-600" aria-hidden="true">·</span>
+                  <span className="text-white font-semibold">{activeMeta.shortLabel}</span>
+                </>
+              )}
+            </p>
+
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              Cancelar
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleCancel}
-            className="px-3 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-[11px] font-semibold text-zinc-200 hover:text-white flex items-center gap-1 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-            Cancelar
-          </button>
-        </div>
 
-        {/* Stepper progress bars */}
-        <div className="grid grid-cols-3 gap-2">
-          {STEP_ORDER.map((stepKey) => {
-            const isDone = Boolean(captured[stepKey]);
-            const isCurrent = stage === 'active' && currentStep === stepKey && !isDone;
-            const fillPercent = isDone ? 100 : isCurrent ? Math.round(stepProgress * 100) : 0;
+          <div className="grid grid-cols-3 gap-1.5" aria-hidden="true">
+            {STEP_ORDER.map((stepKey) => {
+              const isDone = Boolean(captured[stepKey]);
+              const isCurrent = stage === 'active' && currentStep === stepKey && !isDone;
+              const widthPct = isDone ? 100 : isCurrent ? Math.round(stepProgress * 100) : 0;
 
-            return (
-              <div key={stepKey} className="space-y-1.5">
-                <div className="h-1.5 rounded-full bg-white/12 overflow-hidden">
+              return (
+                <div key={stepKey} className="h-1 rounded-full bg-white/12 overflow-hidden">
                   <div
-                    className={cn(
-                      'h-full rounded-full transition-all duration-150 ease-out',
-                      isDone ? 'bg-white' : 'bg-zinc-200'
-                    )}
-                    style={{ width: `${fillPercent}%` }}
+                    className="h-full rounded-full bg-white transition-[width] duration-150 ease-out"
+                    style={{ width: `${widthPct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider">
-                  {isDone ? (
-                    <Lock className="w-3 h-3 text-white shrink-0" />
-                  ) : (
-                    <span className={cn(isCurrent ? 'text-white' : 'text-zinc-500')}>
-                      {STEP_META[stepKey].stepNumber}.
-                    </span>
-                  )}
-                  <span className={cn(isDone || isCurrent ? 'text-white' : 'text-zinc-500')}>
-                    {STEP_META[stepKey].shortLabel}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
 
-        {/* Camera Viewport with Silver Ring Progress */}
-        <div
-          className={cn(
-            'relative mx-auto w-full rounded-[32px] overflow-hidden bg-black border border-white/25',
-            fullscreenMode ? 'max-w-[360px] aspect-[3/4] max-h-[52dvh]' : 'max-w-[300px] aspect-[3/4] sm:aspect-square'
-          )}
-        >
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            autoPlay
-            className="w-full h-full object-cover -scale-x-100"
-          />
-
-          {/* Capture flash feedback (silver-white) */}
-          {justCapturedStep && (
-            <div className="absolute inset-0 bg-white/30 pointer-events-none transition-opacity" />
-          )}
-
-          {/* Subtle dark vignette with centered oval cutout */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_56%_68%_at_50%_47%,transparent_58%,rgba(7,8,11,0.82)_100%)] pointer-events-none" />
-
-          {/* Animated SVG progress frame */}
-          <svg
-            viewBox="0 0 100 100"
-            className="absolute inset-0 w-full h-full pointer-events-none p-3"
-          >
-            <circle
-              cx="50"
-              cy="50"
-              r={ringRadius}
-              fill="none"
-              stroke="rgba(255,255,255,0.2)"
-              strokeWidth="1.6"
-              strokeDasharray="3 3"
-            />
-            <circle
-              cx="50"
-              cy="50"
-              r={ringRadius}
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeDasharray={ringCircumference}
-              strokeDashoffset={ringOffset}
-              transform="rotate(-90 50 50)"
-              className="transition-all duration-150 ease-out"
-            />
-          </svg>
-
-          {/* Current Direction Badge */}
-          {stage === 'active' && (
-            <div className="absolute top-3.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/75 border border-white/25 text-white flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider pointer-events-none whitespace-nowrap">
-              {currentStep === 'left' && <ArrowLeft className="w-3.5 h-3.5" />}
-              {currentStep === 'center' && <ScanFace className="w-3.5 h-3.5" />}
-              <span>{activeMeta.targetBadge}</span>
-              {currentStep === 'right' && <ArrowRight className="w-3.5 h-3.5" />}
-            </div>
-          )}
-
-          {/* Directional Guide Arrows */}
+        {/* Dominant centered oval camera frame */}
+        <div className="relative flex items-center justify-center my-1">
           {stage === 'active' && currentStep === 'left' && (
-            <div className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
-              <ArrowLeft className="w-5 h-5" />
-            </div>
-          )}
-          {stage === 'active' && currentStep === 'right' && (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.65)] animate-pulse pointer-events-none">
-              <ArrowRight className="w-5 h-5" />
-            </div>
-          )}
-
-          {/* Discreet Eye-Open Warning Overlay */}
-          {stage === 'active' && hintKind === 'eyes_closed' && (
-            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-black/82 border border-white/35 text-zinc-100 flex items-center gap-1.5 text-[10px] font-bold tracking-wide pointer-events-none whitespace-nowrap shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
-              <EyeOff className="w-3.5 h-3.5 text-white shrink-0" />
-              <span>Mantenha os olhos abertos</span>
+            <div
+              aria-hidden="true"
+              className="absolute left-1 sm:left-3 z-10 w-9 h-9 rounded-full bg-white/95 text-[#090B0F] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] pointer-events-none"
+            >
+              <ArrowLeft className="w-4.5 h-4.5" />
             </div>
           )}
 
-          {stage === 'starting' && (
-            <div className="absolute inset-0 bg-[#07080B]/92 flex flex-col items-center justify-center gap-3 p-5 text-center">
-              <Loader2 className="w-8 h-8 text-white animate-spin" />
-              <p className="text-xs font-semibold text-zinc-200">{startingText}</p>
-            </div>
-          )}
-        </div>
+          <div
+            className={cn(
+              'relative w-full overflow-hidden rounded-[999px] bg-[#0B0D12] border transition-colors duration-200 shadow-[0_24px_60px_rgba(0,0,0,0.55)]',
+              fullscreenMode
+                ? 'max-w-[290px] sm:max-w-[320px] aspect-[3/4] max-h-[56dvh]'
+                : 'max-w-[240px] aspect-[3/4]',
+              isAligned ? 'border-white/75' : 'border-white/20'
+            )}
+          >
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              className="w-full h-full object-cover -scale-x-100"
+            />
 
-        {/* Live Head Yaw Angle Gauge */}
-        {stage === 'active' && (
-          <div className="space-y-1.5 px-1">
-            <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-400">
-              <span className={cn(currentStep === 'left' && 'text-white font-bold')}>← Esquerda</span>
-              <span className="tabular-nums text-zinc-200">
-                {hasLiveFace ? `Ângulo: ${liveYawDeg > 0 ? '+' : ''}${Math.round(liveYawDeg)}°` : 'Sem rosto'}
-              </span>
-              <span className={cn(currentStep === 'right' && 'text-white font-bold')}>Direita →</span>
-            </div>
-            <div className="relative h-2 rounded-full bg-white/[0.08] border border-white/[0.12] overflow-hidden">
-              {/* Target Zone highlight */}
-              {currentStep === 'center' && (
-                <div className="absolute top-0 bottom-0 left-[38%] right-[38%] bg-white/25 rounded-full" />
-              )}
-              {currentStep === 'left' && (
-                <div className="absolute top-0 bottom-0 left-0 w-[30%] bg-white/25 rounded-full" />
-              )}
-              {currentStep === 'right' && (
-                <div className="absolute top-0 bottom-0 right-0 w-[30%] bg-white/25 rounded-full" />
-              )}
-              {/* Center reference notch */}
-              <div className="absolute top-0 bottom-0 left-1/2 w-px bg-white/40 -translate-x-1/2" />
-              {/* Live position dot */}
-              {hasLiveFace && (
-                <div
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-[left] duration-75"
-                  style={{ left: `${gaugeDotPercent}%` }}
+            {/* Subtle soft flash when a step is captured */}
+            {justCapturedStep && (
+              <div className="absolute inset-0 bg-white/30 pointer-events-none transition-opacity" />
+            )}
+
+            {/* Subtle edge vignette keeping focus centered */}
+            <div className="absolute inset-0 bg-[radial-gradient(ellipse_62%_64%_at_50%_48%,transparent_58%,rgba(6,7,11,0.55)_100%)] pointer-events-none" />
+
+            {/* Oval progress arc hugging the camera frame */}
+            <svg
+              viewBox="0 0 100 132"
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <ellipse
+                cx="50"
+                cy="66"
+                rx={ovalRx}
+                ry={ovalRy}
+                fill="none"
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="1.2"
+              />
+              {stage === 'active' && stepProgress > 0.01 && (
+                <ellipse
+                  cx="50"
+                  cy="66"
+                  rx={ovalRx}
+                  ry={ovalRy}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray={ovalPerimeter}
+                  strokeDashoffset={ovalDashOffset}
+                  transform="rotate(-90 50 66)"
+                  className="transition-[stroke-dashoffset] duration-150 ease-out"
                 />
               )}
-            </div>
-          </div>
-        )}
+            </svg>
 
-        {/* Instruction Box */}
-        <div
-          className={cn(
-            'rounded-xl border px-4 py-3 text-center space-y-1 transition-colors',
-            hintKind === 'ok'
-              ? 'bg-white/[0.09] border-white/40'
-              : hintKind === 'eyes_closed'
-              ? 'bg-white/[0.06] border-white/35'
-              : hintKind === 'wrong_dir' || hintKind === 'error'
-              ? 'bg-white/[0.04] border-zinc-400/50'
-              : 'bg-white/[0.03] border-white/15'
-          )}
-        >
-          <div className="flex items-center justify-center gap-2 text-sm font-black tracking-tight text-white">
-            {currentStep === 'left' && <ArrowLeft className="w-4 h-4 text-white" />}
-            <span>{activeMeta.title}</span>
-            {currentStep === 'right' && <ArrowRight className="w-4 h-4 text-white" />}
+            {/* Discreet eye-open prompt inside frame when needed */}
+            {stage === 'active' && hintKind === 'eyes_closed' && (
+              <div className="absolute inset-x-0 bottom-0 pt-10 pb-5 px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center gap-1.5 text-xs font-medium text-white pointer-events-none">
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Mantenha os olhos abertos</span>
+              </div>
+            )}
+
+            {stage === 'starting' && (
+              <div className="absolute inset-0 bg-[#080A0F]/90 flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <Loader2 className="w-7 h-7 text-zinc-100 animate-spin" />
+                <p className="text-xs font-medium text-zinc-300">{startingText}</p>
+              </div>
+            )}
           </div>
-          <p className={cn('text-xs leading-relaxed', hintKind === 'eyes_closed' ? 'text-white font-semibold' : 'text-zinc-300')}>
-            {hintText}
-          </p>
+
+          {stage === 'active' && currentStep === 'right' && (
+            <div
+              aria-hidden="true"
+              className="absolute right-1 sm:right-3 z-10 w-9 h-9 rounded-full bg-white/95 text-[#090B0F] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] pointer-events-none"
+            >
+              <ArrowRight className="w-4.5 h-4.5" />
+            </div>
+          )}
         </div>
 
-        {/* Live 3-Angle Capture Slots */}
-        {renderCaptureSlots(false)}
+        {/* Clean single guidance block — zero box clutter */}
+        <div className="text-center space-y-1.5 px-2 min-h-[60px] flex flex-col justify-center">
+          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
+            {stage === 'starting' ? 'Aguarde um instante' : activeMeta.title}
+          </h2>
+          <p
+            className={cn(
+              'text-xs sm:text-sm leading-relaxed max-w-xs mx-auto transition-colors',
+              hintKind === 'ok'
+                ? 'text-white font-medium'
+                : hintKind === 'eyes_closed' || hintKind === 'wrong_dir'
+                ? 'text-zinc-100'
+                : 'text-zinc-400'
+            )}
+          >
+            {stage === 'starting'
+              ? 'Liberando o vídeo frontal para iniciar.'
+              : hintText}
+          </p>
+        </div>
       </div>
     );
   }
 
-  // Error state
+  // Error state — calm, clear recovery
   if (stage === 'error') {
     return (
-      <div className="rounded-2xl border border-white/25 bg-white/[0.04] p-4 sm:p-5 space-y-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-full bg-white/[0.08] border border-white/25 flex items-center justify-center text-white shrink-0">
-            <AlertCircle className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-black uppercase tracking-[0.14em] text-white">
-              {errorKind === 'permission'
-                ? 'Acesso à câmera bloqueado'
-                : errorKind === 'model'
-                ? 'Falha ao carregar validador facial'
-                : errorKind === 'timeout'
-                ? 'Não foi possível validar o ângulo'
-                : 'Falha na captura de vídeo'}
-            </p>
-            <p className="text-xs text-zinc-300 leading-relaxed">{errorMessage}</p>
-          </div>
+      <div
+        className={cn(
+          'w-full mx-auto flex flex-col items-center text-center gap-6',
+          fullscreenMode
+            ? 'max-w-sm py-8 px-2'
+            : 'max-w-sm rounded-2xl border border-white/15 bg-white/[0.03] p-5'
+        )}
+      >
+        <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center text-zinc-100">
+          <AlertCircle className="w-7 h-7" />
         </div>
 
-        {completedCount > 0 && renderCaptureSlots(true)}
+        <div className="space-y-2">
+          <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-white [text-wrap:balance]">
+            {errorKind === 'permission'
+              ? 'Permissão da câmera necessária'
+              : errorKind === 'model'
+              ? 'Não foi possível preparar a verificação'
+              : errorKind === 'timeout'
+              ? 'Não conseguimos confirmar agora'
+              : 'Não foi possível abrir a câmera'}
+          </h2>
+          <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
+            {errorMessage}
+          </p>
+          {completedCount > 0 && (
+            <p className="text-xs text-zinc-500 pt-1 tabular-nums">
+              {completedCount} de 3 etapas já confirmadas
+            </p>
+          )}
+        </div>
 
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="w-full space-y-2.5">
           <button
             type="button"
             onClick={() => startCaptureSession(capturedRef.current)}
-            className="flex-1 py-3 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-black uppercase tracking-[0.16em] transition-all flex items-center justify-center gap-2"
+            className="w-full min-h-[50px] py-3.5 px-6 rounded-2xl bg-white hover:bg-zinc-200 text-[#090B0F] text-sm font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4" />
-            {completedCount > 0 ? 'Continuar de onde parou' : 'Tentar Novamente'}
+            <RotateCcw className="w-4 h-4 shrink-0" />
+            {completedCount > 0 ? 'Continuar verificação' : 'Tentar novamente'}
           </button>
+
           {completedCount > 0 && (
             <button
               type="button"
               onClick={handleStartFresh}
-              className="py-3 px-4 rounded-xl bg-white/[0.06] border border-white/20 text-zinc-200 hover:bg-white/[0.12] text-xs font-bold uppercase tracking-wider transition-colors"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap"
             >
-              Refazer tudo
+              Recomeçar do início
+            </button>
+          )}
+
+          {fullscreenMode && onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-medium text-zinc-400 hover:text-white transition-colors whitespace-nowrap"
+            >
+              Voltar ao cadastro
             </button>
           )}
         </div>
@@ -1426,106 +1269,74 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
     );
   }
 
-  // Idle state (silver-and-white)
+  // Idle state — clean, focused bank-app entry with zero duplicate step cards
   return (
     <div
       className={cn(
-        'space-y-5',
+        'w-full mx-auto flex flex-col items-center text-center',
         fullscreenMode
-          ? 'w-full max-w-md mx-auto py-4'
-          : 'rounded-2xl border border-white/15 bg-white/[0.03] p-4 sm:p-5'
+          ? 'max-w-sm gap-7 py-6 px-2'
+          : 'max-w-sm gap-5 rounded-2xl border border-white/15 bg-white/[0.03] p-5'
       )}
     >
-      {fullscreenMode ? (
-        <div className="flex flex-col items-center text-center space-y-4">
-          {/* Stylized centered face guide preview */}
-          <div className="w-40 h-52 rounded-[999px] border-2 border-dashed border-white/35 bg-white/[0.04] flex flex-col items-center justify-center gap-2 relative">
-            <ScanFace className="w-12 h-12 text-white/90" />
-            <span className="text-[11px] font-medium text-zinc-300 px-3">
-              Enquadre seu rosto aqui
-            </span>
-          </div>
-          <div className="space-y-1.5 max-w-sm">
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-              Confirme sua identidade
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-              Fique em um local bem claro, sem óculos escuros ou boné, e siga as 3 direções na tela: frente, esquerda e direita.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-white/[0.08] border border-white/25 flex items-center justify-center text-white shrink-0">
-            <ScanFace className="w-6 h-6" />
-          </div>
-          <div className="space-y-1 flex-1">
-            <p className="text-xs font-black uppercase tracking-[0.15em] text-white">
-              Verificação Facial em 3 Ângulos
-            </p>
-            <p className="text-xs text-zinc-300 leading-relaxed">
-              O sistema valida a rotação real do rosto em cada direção: 1. Frente, 2. Esquerda e 3. Direita.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Centered oval silhouette guide */}
+      <div
+        className={cn(
+          'rounded-[999px] border border-dashed border-white/30 bg-white/[0.02] flex flex-col items-center justify-center gap-3',
+          fullscreenMode ? 'w-48 h-64 sm:w-52 sm:h-68' : 'w-32 h-42'
+        )}
+      >
+        <ScanFace className={cn('text-zinc-100 stroke-[1.5]', fullscreenMode ? 'w-12 h-12' : 'w-9 h-9')} />
+        {fullscreenMode && (
+          <span className="text-xs font-medium text-zinc-400 px-5 leading-snug">
+            Seu rosto aparecerá aqui
+          </span>
+        )}
+      </div>
 
-      {completedCount > 0 ? (
-        renderCaptureSlots(true)
-      ) : (
-        <div className="grid grid-cols-3 gap-2.5">
-          {[
-            { step: '1', label: 'Frente', icon: ScanFace },
-            { step: '2', label: 'Esquerda', icon: ArrowLeft },
-            { step: '3', label: 'Direita', icon: ArrowRight }
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.step}
-                className="rounded-xl bg-white/[0.04] border border-white/12 p-3 flex flex-col items-center gap-1.5 text-center"
-              >
-                <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/20 flex items-center justify-center text-zinc-100">
-                  <Icon className="w-4 h-4" />
-                </div>
-                <span className="text-[11px] font-semibold text-zinc-200 whitespace-nowrap">
-                  {item.step}. {item.label}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <div className="space-y-2.5">
+        <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white [text-wrap:balance]">
+          Confirme sua identidade
+        </h2>
+        <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
+          Em local iluminado, sem óculos escuros ou boné, siga as orientações na tela.
+        </p>
+        <p className="text-xs text-zinc-500 pt-0.5 tabular-nums">
+          {completedCount > 0 && completedCount < 3
+            ? `${completedCount} de 3 etapas concluídas`
+            : 'Frente · Esquerda · Direita'}
+        </p>
+      </div>
 
-      <div className="space-y-2.5 pt-1">
+      <div className="w-full space-y-2.5 pt-1">
         <button
           type="button"
           onClick={() =>
             completedCount > 0 ? startCaptureSession(capturedRef.current) : handleStartFresh()
           }
-          className="w-full py-4 rounded-2xl bg-gradient-to-r from-white via-[#E5E5E5] to-[#D4D4D8] text-black hover:brightness-105 active:scale-[0.99] text-sm font-bold transition-all flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(255,255,255,0.16)]"
+          className="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-gradient-to-b from-white to-[#E4E4E7] hover:brightness-105 text-[#090B0F] active:scale-[0.99] text-sm font-semibold transition-all flex items-center justify-center gap-2 shadow-[0_12px_32px_rgba(255,255,255,0.12)] whitespace-nowrap"
         >
-          <Camera className="w-4.5 h-4.5" />
+          <Camera className="w-4.5 h-4.5 shrink-0" />
           {completedCount > 0 && completedCount < 3
-            ? 'Continuar verificação facial'
-            : 'Iniciar verificação facial'}
+            ? 'Continuar verificação'
+            : 'Iniciar câmera'}
         </button>
 
         {fullscreenMode && onExit && (
           <button
             type="button"
             onClick={onExit}
-            className="w-full py-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/12 text-xs font-semibold text-zinc-300 hover:text-white transition-colors"
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-medium text-zinc-400 hover:text-white transition-colors whitespace-nowrap"
           >
-            Voltar para o cadastro
+            Voltar ao cadastro
           </button>
         )}
       </div>
 
-      <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400 text-center">
+      <p className="inline-flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-        <span>Só conclui após validar os 3 ângulos reais com nitidez e olhos abertos.</span>
-      </div>
+        <span>Verificação segura com seus dados protegidos</span>
+      </p>
     </div>
   );
 };
