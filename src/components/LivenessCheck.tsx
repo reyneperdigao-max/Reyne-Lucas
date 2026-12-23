@@ -46,6 +46,7 @@ interface LivenessCheckProps {
 
 const STEP_ORDER: GuidedStep[] = ['center', 'left', 'right'];
 const STEP_TIMEOUT_MS = 28000;
+const STEP_TIMEOUT_LATERAL_MS = 40000;
 const ANALYSIS_MAX_WIDTH = 320;
 const SAMPLE_INTERVAL_MS = 85;
 // MediaPipe's cached VIDEO FaceLandmarker requires strictly increasing timestamps across sessions
@@ -57,37 +58,39 @@ const CENTER_MAX_NOSE_RATIO = 0.14;
 const CENTER_MAX_PITCH_DEG = 16;
 const CENTER_MAX_ROLL_DEG = 16;
 
-const TURN_MIN_YAW_DEG = 15;
-const TURN_MIN_DELTA_YAW_DEG = 14;
-const TURN_MIN_NOSE_RATIO = 0.19;
-const TURN_MIN_DELTA_NOSE_RATIO = 0.14;
-const OPPOSITE_MIN_SEPARATION_DEG = 26;
-const TURN_MAX_PITCH_DEG = 24;
-const TURN_MAX_ROLL_DEG = 24;
+// Tolerant natural lateral head-turn thresholds (still requires real opposite-side turn)
+const TURN_MIN_YAW_DEG = 11;
+const TURN_MIN_DELTA_YAW_DEG = 10;
+const TURN_MIN_NOSE_RATIO = 0.13;
+const TURN_MIN_DELTA_NOSE_RATIO = 0.10;
+const OPPOSITE_MIN_SEPARATION_DEG = 20;
+const TURN_MAX_PITCH_DEG = 30;
+const TURN_MAX_ROLL_DEG = 30;
 
 const MIN_LIGHT_BRIGHTNESS = 36;
 const MAX_LIGHT_BRIGHTNESS = 242;
-const MIN_CAPTURE_SHARPNESS = 14;
+const MIN_CAPTURE_SHARPNESS = 10;
 const CENTER_MIN_CAPTURE_SHARPNESS = 20;
 const CENTER_FALLBACK_SHARPNESS = 13;
 const CENTER_WARMUP_MS = 1800;
 const CENTER_FALLBACK_AFTER_MS = 5000;
 const CENTER_MAX_MOTION_DELTA = 0.032;
 
-// Strict eye-openness thresholds (dual check: aspect-corrected EAR + MediaPipe eyeBlink blendshapes)
+// Eye-openness thresholds (dual check: aspect-corrected EAR + MediaPipe eyeBlink blendshapes)
 const CENTER_MIN_EAR = 0.20;
 const CENTER_MAX_BLINK = 0.40;
 const CENTER_MIN_EYE_SPAN_PX = 10;
 
-const TURN_MIN_VISIBLE_EAR = 0.185;
-const TURN_MAX_MIN_BLINK = 0.42;
-const TURN_MAX_VISIBLE_BLINK = 0.52;
-const TURN_MIN_EYE_SPAN_PX = 8;
+// Slightly more forgiving on lateral perspective while still blocking closed eyes/squinting
+const TURN_MIN_VISIBLE_EAR = 0.155;
+const TURN_MAX_MIN_BLINK = 0.50;
+const TURN_MAX_VISIBLE_BLINK = 0.60;
+const TURN_MIN_EYE_SPAN_PX = 7;
 
 const HOLD_REQUIRED_MS: Record<GuidedStep, number> = {
   center: 950,
-  left: 420,
-  right: 420
+  left: 360,
+  right: 360
 };
 
 const STEP_META: Record<
@@ -205,7 +208,8 @@ function evaluateStepPose(
   step: GuidedStep,
   pose: FacePoseMeasurement,
   slots: CapturedMap,
-  minSharpnessOverride?: number
+  minSharpnessOverride?: number,
+  suppressWrongDir = false
 ): {
   valid: boolean;
   message: string;
@@ -324,7 +328,7 @@ function evaluateStepPose(
   }
 
   if (step === 'left') {
-    if (pose.yawDeg > 10 || pose.noseYawRatio > 0.12) {
+    if (!suppressWrongDir && (pose.yawDeg > 14 || pose.noseYawRatio > 0.16)) {
       return {
         valid: false,
         message: 'Vire o rosto para o outro lado, para a esquerda.',
@@ -335,19 +339,20 @@ function evaluateStepPose(
     const deltaYaw = pose.yawDeg - baselineYaw;
     const deltaRatio = pose.noseYawRatio - baselineRatio;
     const rightSlot = slots.right;
-    const hasRightSep = !rightSlot || rightSlot.yawDeg - pose.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG;
+    const hasRightSep =
+      !rightSlot ||
+      rightSlot.yawDeg - pose.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG ||
+      rightSlot.noseYawRatio - pose.noseYawRatio >= TURN_MIN_NOSE_RATIO * 1.8;
 
-    if (
-      pose.yawDeg > -TURN_MIN_YAW_DEG ||
-      deltaYaw > -TURN_MIN_DELTA_YAW_DEG ||
-      pose.noseYawRatio > -TURN_MIN_NOSE_RATIO ||
-      deltaRatio > -TURN_MIN_DELTA_NOSE_RATIO ||
-      !hasRightSep
-    ) {
-      if (pose.yawDeg <= -9) {
+    const dirAgreement = pose.yawDeg <= -6 && pose.noseYawRatio <= -0.07;
+    const meetsYaw = pose.yawDeg <= -TURN_MIN_YAW_DEG && deltaYaw <= -TURN_MIN_DELTA_YAW_DEG;
+    const meetsRatio = pose.noseYawRatio <= -TURN_MIN_NOSE_RATIO && deltaRatio <= -TURN_MIN_DELTA_NOSE_RATIO;
+
+    if (!dirAgreement || (!meetsYaw && !meetsRatio) || !hasRightSep) {
+      if (pose.yawDeg <= -6 || pose.noseYawRatio <= -0.07) {
         return {
           valid: false,
-          message: 'Quase lá, vire um pouco mais o rosto para a esquerda.',
+          message: 'Quase lá, vire só um pouco mais o rosto para a esquerda.',
           hintKind: 'adjust'
         };
       }
@@ -378,7 +383,7 @@ function evaluateStepPose(
     if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
       return {
         valid: false,
-        message: 'Fique imóvel por um instante.',
+        message: 'Segure um instante para estabilizar a imagem.',
         hintKind: 'adjust'
       };
     }
@@ -391,7 +396,7 @@ function evaluateStepPose(
   }
 
   // step === 'right'
-  if (pose.yawDeg < -10 || pose.noseYawRatio < -0.12) {
+  if (!suppressWrongDir && (pose.yawDeg < -14 || pose.noseYawRatio < -0.16)) {
     return {
       valid: false,
       message: 'Vire o rosto para o outro lado, para a direita.',
@@ -402,19 +407,20 @@ function evaluateStepPose(
   const deltaYaw = pose.yawDeg - baselineYaw;
   const deltaRatio = pose.noseYawRatio - baselineRatio;
   const leftSlot = slots.left;
-  const hasLeftSep = !leftSlot || pose.yawDeg - leftSlot.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG;
+  const hasLeftSep =
+    !leftSlot ||
+    pose.yawDeg - leftSlot.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG ||
+    pose.noseYawRatio - leftSlot.noseYawRatio >= TURN_MIN_NOSE_RATIO * 1.8;
 
-  if (
-    pose.yawDeg < TURN_MIN_YAW_DEG ||
-    deltaYaw < TURN_MIN_DELTA_YAW_DEG ||
-    pose.noseYawRatio < TURN_MIN_NOSE_RATIO ||
-    deltaRatio < TURN_MIN_DELTA_NOSE_RATIO ||
-    !hasLeftSep
-  ) {
-    if (pose.yawDeg >= 9) {
+  const dirAgreement = pose.yawDeg >= 6 && pose.noseYawRatio >= 0.07;
+  const meetsYaw = pose.yawDeg >= TURN_MIN_YAW_DEG && deltaYaw >= TURN_MIN_DELTA_YAW_DEG;
+  const meetsRatio = pose.noseYawRatio >= TURN_MIN_NOSE_RATIO && deltaRatio >= TURN_MIN_DELTA_NOSE_RATIO;
+
+  if (!dirAgreement || (!meetsYaw && !meetsRatio) || !hasLeftSep) {
+    if (pose.yawDeg >= 6 || pose.noseYawRatio >= 0.07) {
       return {
         valid: false,
-        message: 'Quase lá, vire um pouco mais o rosto para a direita.',
+        message: 'Quase lá, vire só um pouco mais o rosto para a direita.',
         hintKind: 'adjust'
       };
     }
@@ -445,7 +451,7 @@ function evaluateStepPose(
   if (pose.sharpness < MIN_CAPTURE_SHARPNESS) {
     return {
       valid: false,
-      message: 'Fique imóvel por um instante.',
+      message: 'Segure um instante para estabilizar a imagem.',
       hintKind: 'adjust'
     };
   }
@@ -814,7 +820,18 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         const left = nextSlots.left;
         const right = nextSlots.right;
 
-        // Final safety check: all 3 valid JPEG frames & distinct angles required
+        // Final safety check: all 3 valid JPEG frames & distinct opposite angles required
+        const leftAngleOk =
+          Boolean(left) &&
+          (left.yawDeg <= -TURN_MIN_YAW_DEG || left.noseYawRatio <= -TURN_MIN_NOSE_RATIO);
+        const rightAngleOk =
+          Boolean(right) &&
+          (right.yawDeg >= TURN_MIN_YAW_DEG || right.noseYawRatio >= TURN_MIN_NOSE_RATIO);
+        const oppositeAngleOk =
+          Boolean(left && right) &&
+          (right.yawDeg - left.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG ||
+            right.noseYawRatio - left.noseYawRatio >= TURN_MIN_NOSE_RATIO * 1.8);
+
         if (
           front &&
           left &&
@@ -822,9 +839,9 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           isValidJpegDataUrl(front.src) &&
           isValidJpegDataUrl(left.src) &&
           isValidJpegDataUrl(right.src) &&
-          left.yawDeg <= -TURN_MIN_YAW_DEG &&
-          right.yawDeg >= TURN_MIN_YAW_DEG &&
-          right.yawDeg - left.yawDeg >= OPPOSITE_MIN_SEPARATION_DEG
+          leftAngleOk &&
+          rightAngleOk &&
+          oppositeAngleOk
         ) {
           const result: LivenessEvidence = {
             status: 'verified',
@@ -848,7 +865,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         const fallbackStep: GuidedStep =
           !front || !isValidJpegDataUrl(front.src)
             ? 'center'
-            : !left || !isValidJpegDataUrl(left.src) || left.yawDeg > -TURN_MIN_YAW_DEG
+            : !left || !isValidJpegDataUrl(left.src) || !leftAngleOk
             ? 'left'
             : 'right';
         const cleaned = { ...nextSlots };
@@ -902,19 +919,25 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           return;
         }
 
-        if (now - stepStartedAt > STEP_TIMEOUT_MS) {
-          cancelled = true;
-          stopCamera();
-          setErrorKind('timeout');
-          setErrorMessage(
-            activeStep === 'center'
-              ? 'Não conseguimos capturar uma foto frontal nítida. Procure um local iluminado, mantenha o celular firme e tente novamente.'
-              : activeStep === 'left'
-              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
-              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
-          );
-          setStage('error');
-          return;
+        const activeTimeoutMs = activeStep === 'center' ? STEP_TIMEOUT_MS : STEP_TIMEOUT_LATERAL_MS;
+        if (now - stepStartedAt > activeTimeoutMs) {
+          // Only trigger timeout error if no valid capture candidate is actively being held
+          if (holdAccumMs > 60 && bestCandidate) {
+            stepStartedAt = now - activeTimeoutMs + 4000;
+          } else {
+            cancelled = true;
+            stopCamera();
+            setErrorKind('timeout');
+            setErrorMessage(
+              activeStep === 'center'
+                ? 'Não conseguimos capturar uma foto frontal nítida. Procure um local iluminado, mantenha o celular firme e tente novamente.'
+                : activeStep === 'left'
+                ? 'Não detectamos o rosto virado para a esquerda dentro do tempo limite. Tente novamente em local iluminado.'
+                : 'Não detectamos o rosto virado para a direita dentro do tempo limite. Tente novamente em local iluminado.'
+            );
+            setStage('error');
+            return;
+          }
         }
 
         // Draw mirrored frame into lightweight analysis canvas so landmarks match preview & saved JPEG 1:1
@@ -967,11 +990,13 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             ? CENTER_FALLBACK_SHARPNESS
             : CENTER_MIN_CAPTURE_SHARPNESS;
 
+        const suppressWrongDir = activeStep !== 'center' && now - stepStartedAt < 1200;
         const evalRes = evaluateStepPose(
           activeStep,
           pose,
           capturedRef.current,
-          activeStep === 'center' ? centerSharpnessThreshold : undefined
+          activeStep === 'center' ? centerSharpnessThreshold : undefined,
+          suppressWrongDir
         );
         const requiredHold = HOLD_REQUIRED_MS[activeStep];
 
@@ -1033,12 +1058,20 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           updateHint('Fique imóvel por um instante para evitar foto tremida.', 'adjust', true);
         } else {
           if (evalRes.hintKind === 'eyes_closed') {
-            bestCandidate = null;
-            holdAccumMs = Math.max(0, holdAccumMs - dt * 1.8);
+            if (activeStep === 'center') {
+              bestCandidate = null;
+            }
+            const blinkDecay = activeStep === 'center' ? dt * 1.4 : dt * 0.85;
+            holdAccumMs = Math.max(0, holdAccumMs - blinkDecay);
             setStepProgress(holdAccumMs / requiredHold);
             updateHint(evalRes.message, evalRes.hintKind, true);
           } else {
-            const decay = evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error' ? dt * 1.4 : dt * 0.65;
+            const decay =
+              evalRes.hintKind === 'wrong_dir' || evalRes.hintKind === 'error'
+                ? dt * 1.0
+                : activeStep === 'center'
+                ? dt * 0.65
+                : dt * 0.4;
             holdAccumMs = Math.max(0, holdAccumMs - decay);
             if (holdAccumMs === 0) {
               bestCandidate = null;
