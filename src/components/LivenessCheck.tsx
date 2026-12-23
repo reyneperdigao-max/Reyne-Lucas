@@ -56,11 +56,11 @@ const CENTER_MAX_NOSE_RATIO = 0.14;
 const CENTER_MAX_PITCH_DEG = 16;
 const CENTER_MAX_ROLL_DEG = 16;
 
-const TURN_MIN_YAW_DEG = 18;
-const TURN_MIN_DELTA_YAW_DEG = 16;
-const TURN_MIN_NOSE_RATIO = 0.22;
-const TURN_MIN_DELTA_NOSE_RATIO = 0.17;
-const OPPOSITE_MIN_SEPARATION_DEG = 30;
+const TURN_MIN_YAW_DEG = 15;
+const TURN_MIN_DELTA_YAW_DEG = 14;
+const TURN_MIN_NOSE_RATIO = 0.19;
+const TURN_MIN_DELTA_NOSE_RATIO = 0.14;
+const OPPOSITE_MIN_SEPARATION_DEG = 26;
 const TURN_MAX_PITCH_DEG = 24;
 const TURN_MAX_ROLL_DEG = 24;
 
@@ -97,19 +97,19 @@ const STEP_META: Record<
     stepNumber: '1',
     shortLabel: 'Frente',
     title: 'Posicione o rosto no centro',
-    subtitle: 'Olhe de frente para a câmera e mantenha os olhos abertos.'
+    subtitle: 'Mantenha o rosto de frente para a câmera, com os olhos abertos.'
   },
   left: {
     stepNumber: '2',
     shortLabel: 'Esquerda',
-    title: 'Vire levemente para a esquerda',
-    subtitle: 'Gire o rosto devagar até concluir a confirmação.'
+    title: 'Vire o rosto para a esquerda',
+    subtitle: 'Vire o rosto suavemente para a esquerda, mantendo os olhos abertos.'
   },
   right: {
     stepNumber: '3',
     shortLabel: 'Direita',
-    title: 'Vire levemente para a direita',
-    subtitle: 'Gire o rosto devagar até concluir a confirmação.'
+    title: 'Vire o rosto para a direita',
+    subtitle: 'Vire o rosto suavemente para a direita, mantendo os olhos abertos.'
   }
 };
 
@@ -275,7 +275,7 @@ function evaluateStepPose(
     if (Math.abs(pose.yawDeg) > CENTER_MAX_YAW_DEG || Math.abs(pose.noseYawRatio) > CENTER_MAX_NOSE_RATIO) {
       return {
         valid: false,
-        message: 'Olhe de frente para a câmera.',
+        message: 'Mantenha o rosto de frente para a câmera.',
         hintKind: 'adjust'
       };
     }
@@ -319,7 +319,7 @@ function evaluateStepPose(
     if (pose.yawDeg > 10 || pose.noseYawRatio > 0.12) {
       return {
         valid: false,
-        message: 'Vire para o outro lado, para a esquerda.',
+        message: 'Vire o rosto para o outro lado, para a esquerda.',
         hintKind: 'wrong_dir'
       };
     }
@@ -336,16 +336,16 @@ function evaluateStepPose(
       deltaRatio > -TURN_MIN_DELTA_NOSE_RATIO ||
       !hasRightSep
     ) {
-      if (pose.yawDeg <= -10) {
+      if (pose.yawDeg <= -9) {
         return {
           valid: false,
-          message: 'Quase lá, vire um pouco mais para a esquerda.',
+          message: 'Quase lá, vire um pouco mais o rosto para a esquerda.',
           hintKind: 'adjust'
         };
       }
       return {
         valid: false,
-        message: 'Gire o rosto devagar até a confirmação.',
+        message: 'Vire o rosto suavemente para a esquerda, mantendo os olhos abertos.',
         hintKind: 'adjust'
       };
     }
@@ -353,7 +353,7 @@ function evaluateStepPose(
     if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
       return {
         valid: false,
-        message: 'Mantenha o rosto reto na altura dos olhos.',
+        message: 'Mantenha a cabeça reta ao virar o rosto.',
         hintKind: 'adjust'
       };
     }
@@ -377,7 +377,7 @@ function evaluateStepPose(
 
     return {
       valid: true,
-      message: 'Ótimo, segure um instante...',
+      message: 'Ótimo, mantenha o rosto assim por um instante...',
       hintKind: 'ok'
     };
   }
@@ -386,7 +386,7 @@ function evaluateStepPose(
   if (pose.yawDeg < -10 || pose.noseYawRatio < -0.12) {
     return {
       valid: false,
-      message: 'Vire para o outro lado, para a direita.',
+      message: 'Vire o rosto para o outro lado, para a direita.',
       hintKind: 'wrong_dir'
     };
   }
@@ -403,16 +403,16 @@ function evaluateStepPose(
     deltaRatio < TURN_MIN_DELTA_NOSE_RATIO ||
     !hasLeftSep
   ) {
-    if (pose.yawDeg >= 10) {
+    if (pose.yawDeg >= 9) {
       return {
         valid: false,
-        message: 'Quase lá, vire um pouco mais para a direita.',
+        message: 'Quase lá, vire um pouco mais o rosto para a direita.',
         hintKind: 'adjust'
       };
     }
     return {
       valid: false,
-      message: 'Gire o rosto devagar até a confirmação.',
+      message: 'Vire o rosto suavemente para a direita, mantendo os olhos abertos.',
       hintKind: 'adjust'
     };
   }
@@ -420,7 +420,7 @@ function evaluateStepPose(
   if (Math.abs(pose.pitchDeg) > TURN_MAX_PITCH_DEG || Math.abs(pose.rollDeg) > TURN_MAX_ROLL_DEG) {
     return {
       valid: false,
-      message: 'Mantenha o rosto reto na altura dos olhos.',
+      message: 'Mantenha a cabeça reta ao virar o rosto.',
       hintKind: 'adjust'
     };
   }
@@ -444,7 +444,7 @@ function evaluateStepPose(
 
   return {
     valid: true,
-    message: 'Ótimo, segure um instante...',
+    message: 'Ótimo, mantenha o rosto assim por um instante...',
     hintKind: 'ok'
   };
 }
@@ -842,8 +842,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
             activeStep === 'center'
               ? 'Não conseguimos confirmar seu rosto de frente. Procure um local iluminado e tente novamente.'
               : activeStep === 'left'
-              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto suavemente e tente novamente.'
-              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto suavemente e tente novamente.'
+              ? 'Não conseguimos confirmar o movimento para a esquerda. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
+              : 'Não conseguimos confirmar o movimento para a direita. Vire o rosto suavemente mantendo os olhos abertos e tente novamente.'
           );
           setStage('error');
           return;
@@ -1040,14 +1040,18 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
         {/* Single compact top step indicator */}
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm font-medium text-zinc-200 tabular-nums truncate">
+            <p className="text-xs sm:text-sm font-medium text-zinc-200 tabular-nums truncate inline-flex items-center">
               {stage === 'starting' ? (
                 'Preparando câmera'
               ) : (
                 <>
                   <span>Etapa {activeMeta.stepNumber} de 3</span>
                   <span className="mx-2 text-zinc-600" aria-hidden="true">·</span>
-                  <span className="text-white font-semibold">{activeMeta.shortLabel}</span>
+                  <span className="text-white font-semibold inline-flex items-center gap-1">
+                    {currentStep === 'left' && <ArrowLeft className="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />}
+                    {activeMeta.shortLabel}
+                    {currentStep === 'right' && <ArrowRight className="w-3.5 h-3.5 text-zinc-300 shrink-0" aria-hidden="true" />}
+                  </span>
                 </>
               )}
             </p>
@@ -1082,14 +1086,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
 
         {/* Dominant centered oval camera frame */}
         <div className="relative flex items-center justify-center my-1">
-          {stage === 'active' && currentStep === 'left' && (
-            <div
-              aria-hidden="true"
-              className="absolute left-1 sm:left-3 z-10 w-9 h-9 rounded-full bg-white/95 text-[#090B0F] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] pointer-events-none"
-            >
-              <ArrowLeft className="w-4.5 h-4.5" />
-            </div>
-          )}
 
           <div
             className={cn(
@@ -1165,15 +1161,6 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
               </div>
             )}
           </div>
-
-          {stage === 'active' && currentStep === 'right' && (
-            <div
-              aria-hidden="true"
-              className="absolute right-1 sm:right-3 z-10 w-9 h-9 rounded-full bg-white/95 text-[#090B0F] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.45)] pointer-events-none"
-            >
-              <ArrowRight className="w-4.5 h-4.5" />
-            </div>
-          )}
         </div>
 
         {/* Clean single guidance block — zero box clutter */}
@@ -1299,7 +1286,7 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           Confirme sua identidade
         </h2>
         <p className="text-sm text-zinc-400 leading-relaxed max-w-xs mx-auto">
-          Em local iluminado, sem óculos escuros ou boné, siga as orientações na tela.
+          Em local iluminado, sem óculos escuros ou boné, vire o rosto com naturalidade mantendo os olhos abertos.
         </p>
         <p className="text-xs text-zinc-500 pt-0.5 tabular-nums">
           {completedCount > 0 && completedCount < 3
