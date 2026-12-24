@@ -134,13 +134,24 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const [isLivenessEmbeddedOpen, setIsLivenessEmbeddedOpen] = useState(false);
   const [showDocChoices, setShowDocChoices] = useState(false);
   const [showCorrectionMenu, setShowCorrectionMenu] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const [mobileViewport, setMobileViewport] = useState<{
+    height: number;
+    offsetTop: number;
+    isKeyboardOpen: boolean;
+  } | null>(null);
 
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const awaitingDocFromChatRef = useRef(false);
   const prevDocUploadedAtRef = useRef<string | null>(documentUploadedAt);
   const hasSeededWelcomeRef = useRef(false);
   const lastShownReviewSignatureRef = useRef<string>('');
+  const baselineViewportHeightRef = useRef<number>(0);
+  const lastViewportWidthRef = useRef<number>(0);
+  const isInputFocusedRef = useRef(false);
+  const scrollTimersRef = useRef<number[]>([]);
 
   // Always inspect live form state in real time
   const inspected = useMemo(
@@ -306,9 +317,119 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     addAssistantMessage
   ]);
 
+  const clearScrollTimers = useCallback(() => {
+    for (const id of scrollTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    scrollTimersRef.current = [];
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
+
+  const scheduleScrollToBottom = useCallback(
+    (delays: number[], behavior: ScrollBehavior = 'auto') => {
+      clearScrollTimers();
+      window.requestAnimationFrame(() => scrollToBottom(behavior));
+      for (const delay of delays) {
+        const timerId = window.setTimeout(() => scrollToBottom(behavior), delay);
+        scrollTimersRef.current.push(timerId);
+      }
+    },
+    [clearScrollTimers, scrollToBottom]
+  );
+
+  useEffect(() => {
+    isInputFocusedRef.current = isInputFocused;
+  }, [isInputFocused]);
+
+  // Lock background page scroll and track mobile visualViewport so the thread and input stay above the keyboard
+  useEffect(() => {
+    if (!isOpen) {
+      clearScrollTimers();
+      setMobileViewport(null);
+      setIsInputFocused(false);
+      isInputFocusedRef.current = false;
+      return;
+    }
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+
+    const vv = window.visualViewport;
+    let lastHeight = 0;
+
+    const updateViewport = () => {
+      const width = window.innerWidth;
+      const isMobile = width < 640;
+
+      if (!isMobile) {
+        setMobileViewport(null);
+        return;
+      }
+
+      const height = Math.round(vv ? vv.height : window.innerHeight);
+      const offsetTop = Math.round(vv ? Math.max(0, vv.offsetTop) : 0);
+
+      if (
+        lastViewportWidthRef.current === 0 ||
+        Math.abs(width - lastViewportWidthRef.current) > 60
+      ) {
+        lastViewportWidthRef.current = width;
+        baselineViewportHeightRef.current = Math.max(window.innerHeight, height);
+      } else if (!isInputFocusedRef.current && height > baselineViewportHeightRef.current) {
+        baselineViewportHeightRef.current = height;
+      } else if (!isInputFocusedRef.current && Math.abs(window.innerHeight - height) < 60) {
+        baselineViewportHeightRef.current = Math.max(baselineViewportHeightRef.current, height);
+      }
+
+      const heightDiff = baselineViewportHeightRef.current - height;
+      const isKeyboardOpen =
+        heightDiff > 110 || (isInputFocusedRef.current && height < 560);
+
+      setMobileViewport((prev) => {
+        if (
+          prev &&
+          prev.height === height &&
+          prev.offsetTop === offsetTop &&
+          prev.isKeyboardOpen === isKeyboardOpen
+        ) {
+          return prev;
+        }
+        return { height, offsetTop, isKeyboardOpen };
+      });
+
+      if (lastHeight !== 0 && height !== lastHeight) {
+        scheduleScrollToBottom([80, 220], 'auto');
+      }
+      lastHeight = height;
+    };
+
+    updateViewport();
+    vv?.addEventListener('resize', updateViewport);
+    vv?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+
+    return () => {
+      clearScrollTimers();
+      vv?.removeEventListener('resize', updateViewport);
+      vv?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overscrollBehavior = prevHtmlOverscroll;
+    };
+  }, [isOpen, clearScrollTimers, scheduleScrollToBottom]);
+
   useEffect(() => {
     if (isOpen && !isLivenessEmbeddedOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      scheduleScrollToBottom([60], messages.length <= 1 ? 'auto' : 'smooth');
     }
   }, [
     isOpen,
@@ -317,7 +438,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     isLoading,
     showDocChoices,
     showCorrectionMenu,
-    isLocating
+    isLocating,
+    scheduleScrollToBottom
   ]);
 
   // Announce document upload completion and jump straight to the next pending step
@@ -1047,6 +1169,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   };
 
   const reviewSummaryItems = useMemo(() => formatFinalReviewSummary(formSnapshot), [formSnapshot]);
+  const isCompactMobile = Boolean(
+    mobileViewport && (mobileViewport.isKeyboardOpen || mobileViewport.height < 540)
+  );
 
   return (
     <>
@@ -1069,7 +1194,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       {isOpen && (
         <>
           <div
-            className="fixed inset-0 z-40 bg-black/65 backdrop-blur-[2px]"
+            className="fixed inset-0 z-40 bg-black/65 backdrop-blur-[2px] touch-none"
             onClick={() => {
               setIsLivenessEmbeddedOpen(false);
               onOpenChange(false);
@@ -1078,16 +1203,36 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
           <aside
             aria-label="Assistente de Cadastro"
+            style={
+              mobileViewport
+                ? {
+                    top: `${mobileViewport.offsetTop}px`,
+                    height: `${mobileViewport.height}px`
+                  }
+                : undefined
+            }
             className={cn(
               'fixed z-50',
-              'inset-x-2.5 bottom-2.5 top-[4dvh]',
-              'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[460px] sm:h-[min(86dvh,740px)]',
-              'rounded-3xl bg-[#F7F8FA] text-slate-900 border border-slate-200',
+              'inset-x-0 top-0 h-[100dvh] rounded-none border-0',
+              'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[460px] sm:h-[min(86dvh,740px)] sm:rounded-3xl sm:border sm:border-slate-200',
+              'bg-[#F7F8FA] text-slate-900',
               'shadow-[0_28px_80px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden'
             )}
           >
             {/* Header */}
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-white space-y-2.5 shrink-0">
+            <div
+              className={cn(
+                'px-4 sm:px-5 border-b border-slate-200 bg-white shrink-0',
+                isCompactMobile
+                  ? cn(
+                      'pb-2 space-y-0',
+                      (mobileViewport?.offsetTop ?? 0) <= 2
+                        ? 'pt-[max(0.5rem,env(safe-area-inset-top))]'
+                        : 'pt-2'
+                    )
+                  : 'pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:py-3.5 space-y-2.5'
+              )}
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {isLivenessEmbeddedOpen ? (
@@ -1100,8 +1245,13 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       <ChevronLeft className="w-5 h-5" />
                     </button>
                   ) : (
-                    <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                      <HelpCircle className="w-5 h-5" />
+                    <div
+                      className={cn(
+                        'rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0',
+                        isCompactMobile ? 'w-8 h-8' : 'w-9 h-9'
+                      )}
+                    >
+                      <HelpCircle className={isCompactMobile ? 'w-4 h-4' : 'w-5 h-5'} />
                     </div>
                   )}
                   <div className="min-w-0">
@@ -1149,7 +1299,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 </div>
               </div>
 
-              {!isLivenessEmbeddedOpen && (
+              {!isLivenessEmbeddedOpen && !isCompactMobile && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
                     <span>Progresso do cadastro</span>
@@ -1172,7 +1322,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
             {/* Embedded Real Liveness Check View */}
             {isLivenessEmbeddedOpen ? (
-              <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[#F7F8FA]">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] p-3.5 sm:p-4 space-y-3 bg-[#F7F8FA]">
                 <p className="text-xs text-slate-600 leading-relaxed px-1">
                   Fique em um local bem claro e siga as instruções na tela (frente, esquerda e direita com os olhos abertos).
                 </p>
@@ -1187,7 +1337,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             ) : (
               <>
                 {/* Scrollable Text Conversation */}
-                <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5">
+                <div
+                  ref={messagesContainerRef}
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3.5"
+                >
                   {/* Quick Context Shortcuts */}
                   <div className="flex flex-wrap gap-1.5">
                     {stageInfo.suggestions.map((suggestion) => (
@@ -1570,19 +1723,38 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 </div>
 
                 {/* Simple Text-Only Input Bar */}
-                <div className="p-3.5 sm:p-4 border-t border-slate-200 bg-white space-y-2.5 shrink-0">
+                <div
+                  className={cn(
+                    'border-t border-slate-200 bg-white shrink-0',
+                    isCompactMobile
+                      ? 'px-3 py-2'
+                      : 'px-3.5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 space-y-2.5'
+                  )}
+                >
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
                       void sendQuestion(inputValue);
+                      scheduleScrollToBottom([60, 180], 'auto');
                     }}
                     className="flex items-center gap-2"
                   >
                     <input
                       ref={inputRef}
                       type="text"
+                      enterKeyHint="send"
+                      autoComplete="off"
                       value={inputValue}
                       onChange={(e) => setInputValue(e.target.value)}
+                      onFocus={() => {
+                        setIsInputFocused(true);
+                        isInputFocusedRef.current = true;
+                        scheduleScrollToBottom([80, 220, 400], 'auto');
+                      }}
+                      onBlur={() => {
+                        setIsInputFocused(false);
+                        isInputFocusedRef.current = false;
+                      }}
                       placeholder={
                         inspected.nextPending?.key === 'pixKeyType'
                           ? 'Escolha Celular, CPF ou E-mail acima...'
@@ -1598,23 +1770,26 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       }
                       maxLength={600}
                       disabled={isLoading || inspected.nextPending?.key === 'pixKeyType'}
-                      className="flex-1 min-w-0 rounded-2xl bg-slate-100 border border-slate-200 focus:border-slate-500 focus:bg-white px-4 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="flex-1 min-w-0 rounded-2xl bg-slate-100 border border-slate-200 focus:border-slate-500 focus:bg-white px-4 py-2.5 sm:py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                     />
 
                     <button
                       type="submit"
+                      onMouseDown={(e) => e.preventDefault()}
                       disabled={isLoading || inspected.nextPending?.key === 'pixKeyType' || !inputValue.trim()}
                       aria-label="Enviar mensagem"
-                      className="p-3 rounded-2xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0"
+                      className="p-2.5 sm:p-3 rounded-2xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0"
                     >
                       <Send className="w-5 h-5" />
                     </button>
                   </form>
 
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 px-1">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-                    <span>Suas fotos ficam protegidas. O cadastro passa por análise.</span>
-                  </div>
+                  {!isCompactMobile && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 px-1">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                      <span>Suas fotos ficam protegidas. O cadastro passa por análise.</span>
+                    </div>
+                  )}
                 </div>
               </>
             )}
