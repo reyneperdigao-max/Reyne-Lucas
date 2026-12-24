@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   HelpCircle,
   X,
@@ -135,14 +136,11 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const [showDocChoices, setShowDocChoices] = useState(false);
   const [showCorrectionMenu, setShowCorrectionMenu] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
-  const [mobileViewport, setMobileViewport] = useState<{
-    height: number;
-    offsetTop: number;
-    isKeyboardOpen: boolean;
-  } | null>(null);
+  const [isCompactMobile, setIsCompactMobile] = useState(false);
 
+  const asideRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const awaitingDocFromChatRef = useRef(false);
   const prevDocUploadedAtRef = useRef<string | null>(documentUploadedAt);
@@ -151,6 +149,9 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   const baselineViewportHeightRef = useRef<number>(0);
   const lastViewportWidthRef = useRef<number>(0);
   const isInputFocusedRef = useRef(false);
+  const lastViewportChangeAtRef = useRef<number>(0);
+  const viewportRafRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const scrollTimersRef = useRef<number[]>([]);
 
   // Always inspect live form state in real time
@@ -318,58 +319,113 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   ]);
 
   const clearScrollTimers = useCallback(() => {
+    if (scrollRafRef.current !== null) {
+      window.cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
+    }
     for (const id of scrollTimersRef.current) {
       window.clearTimeout(id);
     }
     scrollTimersRef.current = [];
   }, []);
 
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'auto') => {
     const el = messagesContainerRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior });
+    if (behavior === 'auto') {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    }
   }, []);
 
   const scheduleScrollToBottom = useCallback(
-    (delays: number[], behavior: ScrollBehavior = 'auto') => {
+    (delays: number[] = [], behavior: ScrollBehavior = 'auto') => {
       clearScrollTimers();
-      window.requestAnimationFrame(() => scrollToBottom(behavior));
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        scrollToBottom(behavior);
+      });
       for (const delay of delays) {
-        const timerId = window.setTimeout(() => scrollToBottom(behavior), delay);
+        const timerId = window.setTimeout(() => scrollToBottom('auto'), delay);
         scrollTimersRef.current.push(timerId);
       }
     },
     [clearScrollTimers, scrollToBottom]
   );
 
+  const focusInputSafely = useCallback(() => {
+    const el = inputRef.current;
+    if (!el || el.disabled) return;
+    if (document.activeElement !== el) {
+      el.focus({ preventScroll: true });
+    }
+  }, []);
+
   useEffect(() => {
     isInputFocusedRef.current = isInputFocused;
   }, [isInputFocused]);
 
-  // Lock background page scroll and track mobile visualViewport so the thread and input stay above the keyboard
+  // Isolate background page scroll and sync mobile visualViewport directly via DOM ref (zero per-frame React re-renders)
   useEffect(() => {
     if (!isOpen) {
       clearScrollTimers();
-      setMobileViewport(null);
+      if (viewportRafRef.current !== null) {
+        window.cancelAnimationFrame(viewportRafRef.current);
+        viewportRafRef.current = null;
+      }
+      setIsCompactMobile(false);
       setIsInputFocused(false);
       isInputFocusedRef.current = false;
       return;
     }
 
+    const savedScrollY = window.scrollY;
+    const isInitialMobile = window.innerWidth < 640;
+
     const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyPosition = document.body.style.position;
+    const prevBodyTop = document.body.style.top;
+    const prevBodyLeft = document.body.style.left;
+    const prevBodyRight = document.body.style.right;
+    const prevBodyWidth = document.body.style.width;
     const prevHtmlOverscroll = document.documentElement.style.overscrollBehavior;
-    document.body.style.overflow = 'hidden';
+
     document.documentElement.style.overscrollBehavior = 'none';
+    document.body.style.overflow = 'hidden';
+
+    if (isInitialMobile) {
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = '0';
+      document.body.style.right = '0';
+      document.body.style.width = '100%';
+    }
 
     const vv = window.visualViewport;
-    let lastHeight = 0;
+    let lastAppliedHeight = 0;
+    let lastAppliedTop = -1;
+    let lastCompact = false;
 
-    const updateViewport = () => {
+    const applyViewportNow = () => {
+      viewportRafRef.current = null;
+      const aside = asideRef.current;
+      const header = headerRef.current;
       const width = window.innerWidth;
       const isMobile = width < 640;
 
       if (!isMobile) {
-        setMobileViewport(null);
+        if (aside) {
+          aside.style.top = '';
+          aside.style.height = '';
+        }
+        if (header) {
+          header.style.paddingTop = '';
+        }
+        if (lastCompact) {
+          lastCompact = false;
+          setIsCompactMobile(false);
+        }
         return;
       }
 
@@ -391,45 +447,76 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
       const heightDiff = baselineViewportHeightRef.current - height;
       const isKeyboardOpen =
         heightDiff > 110 || (isInputFocusedRef.current && height < 560);
+      const nextCompact = isKeyboardOpen || height < 540;
 
-      setMobileViewport((prev) => {
-        if (
-          prev &&
-          prev.height === height &&
-          prev.offsetTop === offsetTop &&
-          prev.isKeyboardOpen === isKeyboardOpen
-        ) {
-          return prev;
+      if (aside) {
+        if (offsetTop !== lastAppliedTop) {
+          aside.style.top = `${offsetTop}px`;
         }
-        return { height, offsetTop, isKeyboardOpen };
-      });
-
-      if (lastHeight !== 0 && height !== lastHeight) {
-        scheduleScrollToBottom([80, 220], 'auto');
+        if (height !== lastAppliedHeight) {
+          aside.style.height = `${height}px`;
+        }
       }
-      lastHeight = height;
+
+      if (header) {
+        header.style.paddingTop =
+          offsetTop <= 2 ? 'max(0.5rem, env(safe-area-inset-top))' : '0.5rem';
+      }
+
+      if (nextCompact !== lastCompact) {
+        lastCompact = nextCompact;
+        setIsCompactMobile(nextCompact);
+      }
+
+      if (lastAppliedHeight !== 0 && height !== lastAppliedHeight) {
+        lastViewportChangeAtRef.current = Date.now();
+        // Keep the latest message anchored smoothly above the input as the keyboard animates
+        scrollToBottom('auto');
+      }
+
+      lastAppliedHeight = height;
+      lastAppliedTop = offsetTop;
     };
 
-    updateViewport();
-    vv?.addEventListener('resize', updateViewport);
-    vv?.addEventListener('scroll', updateViewport);
-    window.addEventListener('resize', updateViewport);
-    window.addEventListener('orientationchange', updateViewport);
+    const scheduleViewportUpdate = () => {
+      if (viewportRafRef.current !== null) return;
+      viewportRafRef.current = window.requestAnimationFrame(applyViewportNow);
+    };
+
+    applyViewportNow();
+    vv?.addEventListener('resize', scheduleViewportUpdate);
+    vv?.addEventListener('scroll', scheduleViewportUpdate);
+    window.addEventListener('resize', scheduleViewportUpdate);
+    window.addEventListener('orientationchange', scheduleViewportUpdate);
 
     return () => {
       clearScrollTimers();
-      vv?.removeEventListener('resize', updateViewport);
-      vv?.removeEventListener('scroll', updateViewport);
-      window.removeEventListener('resize', updateViewport);
-      window.removeEventListener('orientationchange', updateViewport);
-      document.body.style.overflow = prevBodyOverflow;
+      if (viewportRafRef.current !== null) {
+        window.cancelAnimationFrame(viewportRafRef.current);
+        viewportRafRef.current = null;
+      }
+      vv?.removeEventListener('resize', scheduleViewportUpdate);
+      vv?.removeEventListener('scroll', scheduleViewportUpdate);
+      window.removeEventListener('resize', scheduleViewportUpdate);
+      window.removeEventListener('orientationchange', scheduleViewportUpdate);
       document.documentElement.style.overscrollBehavior = prevHtmlOverscroll;
+      document.body.style.overflow = prevBodyOverflow;
+      document.body.style.position = prevBodyPosition;
+      document.body.style.top = prevBodyTop;
+      document.body.style.left = prevBodyLeft;
+      document.body.style.right = prevBodyRight;
+      document.body.style.width = prevBodyWidth;
+      if (isInitialMobile) {
+        window.scrollTo(0, savedScrollY);
+      }
     };
-  }, [isOpen, clearScrollTimers, scheduleScrollToBottom]);
+  }, [isOpen, clearScrollTimers, scrollToBottom]);
 
   useEffect(() => {
     if (isOpen && !isLivenessEmbeddedOpen) {
-      scheduleScrollToBottom([60], messages.length <= 1 ? 'auto' : 'smooth');
+      const keyboardRecentlyMoved = Date.now() - lastViewportChangeAtRef.current < 320;
+      const shouldSnap = messages.length <= 1 || isInputFocusedRef.current || keyboardRecentlyMoved;
+      scheduleScrollToBottom([], shouldSnap ? 'auto' : 'smooth');
     }
   }, [
     isOpen,
@@ -522,7 +609,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
           isErrorNotice: true
         });
-        inputRef.current?.focus();
+        focusInputSafely();
         return;
       }
 
@@ -697,7 +784,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
         isErrorNotice: true
       });
-      setTimeout(() => inputRef.current?.focus(), 20);
+      focusInputSafely();
       return;
     }
 
@@ -741,7 +828,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           text: pixErr,
           isErrorNotice: true
         });
-        setTimeout(() => inputRef.current?.focus(), 20);
+        focusInputSafely();
         return;
       }
       setIsLoading(true);
@@ -862,7 +949,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
           isErrorNotice: true
         });
-        setTimeout(() => inputRef.current?.focus(), 20);
+        focusInputSafely();
         return;
       }
 
@@ -935,12 +1022,12 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     pushNextStepOrReview(updatedSnapshot, skippedEmail, `Certo! Chave PIX selecionada: ${type}.`, {
       isSuccessNotice: true
     });
-    setTimeout(() => inputRef.current?.focus(), 40);
+    focusInputSafely();
   };
 
   const handleSelectBank = async (bank: string) => {
     if (bank === 'Outro Banco') {
-      inputRef.current?.focus();
+      focusInputSafely();
       addAssistantMessage({
         id: `bank-other-${Date.now()}`,
         text: 'Sem problema! Digite o nome do seu banco ou instituição aqui embaixo.'
@@ -1169,8 +1256,304 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
   };
 
   const reviewSummaryItems = useMemo(() => formatFinalReviewSummary(formSnapshot), [formSnapshot]);
-  const isCompactMobile = Boolean(
-    mobileViewport && (mobileViewport.isKeyboardOpen || mobileViewport.height < 540)
+
+  const handleJumpAndClose = useCallback(
+    (stage: AssistantStage) => {
+      if (!window.matchMedia('(min-width: 640px)').matches) {
+        onOpenChange(false);
+        window.setTimeout(() => onJumpToStage(stage), 60);
+      } else {
+        onJumpToStage(stage);
+      }
+    },
+    [onJumpToStage, onOpenChange]
+  );
+
+  // Memoize rendered message list so typing in the input bar never re-renders chat history
+  const renderedMessages = useMemo(
+    () =>
+      messages.map((msg) => (
+        <div
+          key={msg.id}
+          className={cn(
+            'flex flex-col gap-2',
+            msg.role === 'user' ? 'items-end' : 'items-start'
+          )}
+        >
+          <div
+            className={cn(
+              'max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words shadow-[0_1px_4px_rgba(15,23,42,0.05)]',
+              msg.role === 'user'
+                ? 'bg-slate-900 text-white font-medium rounded-br-md'
+                : msg.isErrorNotice
+                ? 'bg-red-50 border border-red-200 text-red-900 rounded-bl-md'
+                : msg.isSuccessNotice
+                ? 'bg-emerald-50 border border-emerald-200 text-emerald-950 rounded-bl-md'
+                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
+            )}
+          >
+            {msg.isSuccessNotice && !msg.isErrorNotice && (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 inline-block mr-1.5 -mt-0.5" />
+            )}
+            <span>{msg.text}</span>
+          </div>
+
+          {/* Quick Loan Amount Picker */}
+          {msg.showAmountQuickChips && inspected.nextPending?.key === 'requestedAmount' && (
+            <div className="w-[95%] flex flex-wrap gap-1.5 pt-0.5">
+              {[500, 1000, 1500, 2000, 3000, 5000].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => void handleSelectQuickAmount(val)}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 shadow-xs transition-colors font-mono tabular-nums disabled:opacity-50"
+                >
+                  {formatBRL(val)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Loan Payment Rules Card */}
+          {msg.showPaymentRulesCard && (msg.paymentRulesAmount || formSnapshot.requestedAmount) > 0 && (() => {
+            const sim = formatPaymentRulesSummary(
+              msg.paymentRulesAmount || formSnapshot.requestedAmount
+            );
+            return (
+              <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5 shadow-sm">
+                <p className="text-xs font-bold text-slate-900">
+                  Formas de pagamento (10% ao mês)
+                </p>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                    <span className="text-[10px] text-slate-500 block">Valor</span>
+                    <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
+                      {formatBRL(sim.amount)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                    <span className="text-[10px] text-slate-500 block">Juros 10%</span>
+                    <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
+                      {formatBRL(sim.interest)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-slate-900 text-white p-2">
+                    <span className="text-[10px] text-slate-300 block">Em 30 dias</span>
+                    <span className="text-xs font-bold font-mono tabular-nums">
+                      {formatBRL(sim.total30Days)}
+                    </span>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-700 space-y-1 leading-relaxed border-t border-slate-100 pt-2">
+                  <p>
+                    · <strong>Quitação total:</strong> pague {formatBRL(sim.total30Days)} em 30 dias.
+                  </p>
+                  <p>
+                    · <strong>Renovação mensal:</strong> pague apenas {formatBRL(sim.interest)} de juros por mais 30 dias.
+                  </p>
+                  <p className="text-[11px] text-slate-500 pt-0.5">
+                    O envio serve para análise e não garante aprovação.
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Explicit PIX Key Type Selector */}
+          {msg.showPixTypeSelector && (
+            <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+              <span className="text-xs font-bold text-slate-900 block">
+                Selecione o tipo da sua chave PIX:
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(['Celular', 'CPF', 'E-mail'] as const).map((typeOption) => {
+                  const isSelected =
+                    formSnapshot.pixKeyTypeSelected &&
+                    formSnapshot.pixKeyType === typeOption;
+                  return (
+                    <button
+                      key={typeOption}
+                      type="button"
+                      onClick={() => handleSelectPixType(typeOption)}
+                      className={cn(
+                        'py-2.5 px-2.5 rounded-xl border text-xs font-bold transition-all text-center',
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
+                      )}
+                    >
+                      {typeOption}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSelectPixType('Aleatória')}
+                className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
+              >
+                Usar chave aleatória
+              </button>
+            </div>
+          )}
+
+          {/* Bank / Institution Selector (invited, never marked mandatory) */}
+          {msg.showBankSelector && inspected.nextPending?.key === 'bankName' && (
+            <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+              <span className="text-xs font-bold text-slate-900 block">
+                Banco / Instituição
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {POPULAR_BANKS.filter((b) => b !== 'Outro Banco').map((bank) => {
+                  const isSelected = formSnapshot.bankName === bank;
+                  return (
+                    <button
+                      key={bank}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => void handleSelectBank(bank)}
+                      className={cn(
+                        'py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all text-center truncate disabled:opacity-50',
+                        isSelected
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
+                      )}
+                    >
+                      {bank}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleSelectBank('Outro Banco')}
+                  className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline underline-offset-2"
+                >
+                  Outro banco (digitar)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSkipBank}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
+                >
+                  Continuar sem informar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Autofill Confirmation Card */}
+          {msg.filledItems && msg.filledItems.length > 0 && (
+            <div className="w-[95%] rounded-2xl bg-white border border-emerald-200 p-4 space-y-2.5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  Preenchido no formulário
+                </span>
+                {msg.targetStage && (
+                  <button
+                    type="button"
+                    onClick={() => handleJumpAndClose(msg.targetStage!)}
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700 hover:text-slate-950 whitespace-nowrap"
+                  >
+                    Conferir
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
+                {msg.filledItems.map((item) => (
+                  <div
+                    key={`${item.label}-${item.value}`}
+                    className="flex items-baseline justify-between gap-3 text-xs"
+                  >
+                    <span className="text-slate-500 shrink-0">{item.label}</span>
+                    <span className="text-slate-900 font-semibold text-right break-words">
+                      {item.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Final Review Summary Card */}
+          {msg.isReviewCard && inspected.isReadyToSubmit && (
+            <div className="w-full rounded-2xl bg-white border border-emerald-200 p-4 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  Resumo do seu cadastro
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  Pronto para envio
+                </span>
+              </div>
+
+              <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
+                {reviewSummaryItems.map((item) => (
+                  <div
+                    key={item.label}
+                    className="flex items-baseline justify-between gap-3 text-xs"
+                  >
+                    <span className="text-slate-500 shrink-0">{item.label}</span>
+                    <span className="text-slate-900 font-semibold text-right break-words">
+                      {item.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowCorrectionMenu((prev) => !prev)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 transition-colors"
+                >
+                  <PencilLine className="w-3.5 h-3.5 shrink-0" />
+                  Corrigir algum dado
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleFinalSubmitFromChat()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-xs font-bold text-white shadow-sm transition-colors disabled:opacity-60"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  {isSubmitting ? 'Enviando...' : 'Confirmar e enviar cadastro'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Inline Action Button */}
+          {msg.action && <div className="pt-0.5">{renderActionButton(msg.action)}</div>}
+        </div>
+      )),
+    [
+      messages,
+      inspected.nextPending?.key,
+      inspected.isReadyToSubmit,
+      formSnapshot.requestedAmount,
+      formSnapshot.pixKeyTypeSelected,
+      formSnapshot.pixKeyType,
+      formSnapshot.bankName,
+      formSnapshot.paymentRulesAccepted,
+      formSnapshot.livenessDone,
+      formSnapshot.confirmSameHolder,
+      formSnapshot.confirmTerms,
+      reviewSummaryItems,
+      isSubmitting,
+      isLoading,
+      isLocating,
+      handleJumpAndClose
+    ]
   );
 
   return (
@@ -1190,49 +1573,46 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         </div>
       )}
 
-      {/* Large, Welcoming, High-Contrast Light Modal */}
-      {isOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-40 bg-black/65 backdrop-blur-[2px] touch-none"
-            onClick={() => {
-              setIsLivenessEmbeddedOpen(false);
-              onOpenChange(false);
-            }}
-          />
-
-          <aside
-            aria-label="Assistente de Cadastro"
-            style={
-              mobileViewport
-                ? {
-                    top: `${mobileViewport.offsetTop}px`,
-                    height: `${mobileViewport.height}px`
-                  }
-                : undefined
-            }
-            className={cn(
-              'fixed z-50',
-              'inset-x-0 top-0 h-[100dvh] rounded-none border-0',
-              'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[460px] sm:h-[min(86dvh,740px)] sm:rounded-3xl sm:border sm:border-slate-200',
-              'bg-[#F7F8FA] text-slate-900',
-              'shadow-[0_28px_80px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden'
-            )}
-          >
-            {/* Header */}
+      {/* Large, Welcoming, Fully Opaque Isolated Modal (portaled outside form DOM) */}
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            {/* Solid opaque mobile shield prevents the manual form behind from ever showing during keyboard animations or rubber-banding */}
             <div
+              className="fixed inset-0 z-[58] bg-[#F7F8FA] sm:hidden touch-none"
+              aria-hidden="true"
+            />
+            {/* Desktop backdrop */}
+            <div
+              className="hidden sm:block fixed inset-0 z-[58] bg-black/65 backdrop-blur-[2px]"
+              onClick={() => {
+                setIsLivenessEmbeddedOpen(false);
+                onOpenChange(false);
+              }}
+            />
+
+            <aside
+              ref={asideRef}
+              aria-label="Assistente de Cadastro"
               className={cn(
-                'px-4 sm:px-5 border-b border-slate-200 bg-white shrink-0',
-                isCompactMobile
-                  ? cn(
-                      'pb-2 space-y-0',
-                      (mobileViewport?.offsetTop ?? 0) <= 2
-                        ? 'pt-[max(0.5rem,env(safe-area-inset-top))]'
-                        : 'pt-2'
-                    )
-                  : 'pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:py-3.5 space-y-2.5'
+                'fixed z-[60]',
+                'inset-x-0 top-0 h-[100dvh] rounded-none border-0',
+                'sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[460px] sm:h-[min(86dvh,740px)] sm:rounded-3xl sm:border sm:border-slate-200',
+                'bg-[#F7F8FA] text-slate-900',
+                'sm:shadow-[0_28px_80px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden'
               )}
             >
+              {/* Header */}
+              <div
+                ref={headerRef}
+                className={cn(
+                  'px-4 sm:px-5 border-b border-slate-200 bg-white shrink-0',
+                  isCompactMobile
+                    ? 'pt-2 pb-2 space-y-0'
+                    : 'pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:py-3.5 space-y-2.5'
+                )}
+              >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {isLivenessEmbeddedOpen ? (
@@ -1339,7 +1719,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 {/* Scrollable Text Conversation */}
                 <div
                   ref={messagesContainerRef}
-                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3.5"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] [contain:layout_paint] bg-[#F7F8FA] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3.5"
                 >
                   {/* Quick Context Shortcuts */}
                   <div className="flex flex-wrap gap-1.5">
@@ -1356,276 +1736,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     ))}
                   </div>
 
-                  {/* Conversation Messages */}
-                  {messages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={cn(
-                        'flex flex-col gap-2',
-                        msg.role === 'user' ? 'items-end' : 'items-start'
-                      )}
-                    >
-                      <div
-                        className={cn(
-                          'max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line break-words shadow-[0_1px_4px_rgba(15,23,42,0.05)]',
-                          msg.role === 'user'
-                            ? 'bg-slate-900 text-white font-medium rounded-br-md'
-                            : msg.isErrorNotice
-                            ? 'bg-red-50 border border-red-200 text-red-900 rounded-bl-md'
-                            : msg.isSuccessNotice
-                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-950 rounded-bl-md'
-                            : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md'
-                        )}
-                      >
-                        {msg.isSuccessNotice && !msg.isErrorNotice && (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 inline-block mr-1.5 -mt-0.5" />
-                        )}
-                        <span>{msg.text}</span>
-                      </div>
-
-                      {/* Quick Loan Amount Picker */}
-                      {msg.showAmountQuickChips && inspected.nextPending?.key === 'requestedAmount' && (
-                        <div className="w-[95%] flex flex-wrap gap-1.5 pt-0.5">
-                          {[500, 1000, 1500, 2000, 3000, 5000].map((val) => (
-                            <button
-                              key={val}
-                              type="button"
-                              disabled={isLoading}
-                              onClick={() => void handleSelectQuickAmount(val)}
-                              className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 shadow-xs transition-colors font-mono tabular-nums disabled:opacity-50"
-                            >
-                              {formatBRL(val)}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Loan Payment Rules Card */}
-                      {msg.showPaymentRulesCard && (msg.paymentRulesAmount || formSnapshot.requestedAmount) > 0 && (() => {
-                        const sim = formatPaymentRulesSummary(
-                          msg.paymentRulesAmount || formSnapshot.requestedAmount
-                        );
-                        return (
-                          <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5 shadow-sm">
-                            <p className="text-xs font-bold text-slate-900">
-                              Formas de pagamento (10% ao mês)
-                            </p>
-                            <div className="grid grid-cols-3 gap-2 text-center">
-                              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
-                                <span className="text-[10px] text-slate-500 block">Valor</span>
-                                <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
-                                  {formatBRL(sim.amount)}
-                                </span>
-                              </div>
-                              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2">
-                                <span className="text-[10px] text-slate-500 block">Juros 10%</span>
-                                <span className="text-xs font-bold text-slate-900 font-mono tabular-nums">
-                                  {formatBRL(sim.interest)}
-                                </span>
-                              </div>
-                              <div className="rounded-xl bg-slate-900 text-white p-2">
-                                <span className="text-[10px] text-slate-300 block">Em 30 dias</span>
-                                <span className="text-xs font-bold font-mono tabular-nums">
-                                  {formatBRL(sim.total30Days)}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="text-xs text-slate-700 space-y-1 leading-relaxed border-t border-slate-100 pt-2">
-                              <p>
-                                · <strong>Quitação total:</strong> pague {formatBRL(sim.total30Days)} em 30 dias.
-                              </p>
-                              <p>
-                                · <strong>Renovação mensal:</strong> pague apenas {formatBRL(sim.interest)} de juros por mais 30 dias.
-                              </p>
-                              <p className="text-[11px] text-slate-500 pt-0.5">
-                                O envio serve para análise e não garante aprovação.
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* Explicit PIX Key Type Selector */}
-                      {msg.showPixTypeSelector && (
-                        <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
-                          <span className="text-xs font-bold text-slate-900 block">
-                            Selecione o tipo da sua chave PIX:
-                          </span>
-                          <div className="grid grid-cols-3 gap-2">
-                            {(['Celular', 'CPF', 'E-mail'] as const).map((typeOption) => {
-                              const isSelected =
-                                formSnapshot.pixKeyTypeSelected &&
-                                formSnapshot.pixKeyType === typeOption;
-                              return (
-                                <button
-                                  key={typeOption}
-                                  type="button"
-                                  onClick={() => handleSelectPixType(typeOption)}
-                                  className={cn(
-                                    'py-2.5 px-2.5 rounded-xl border text-xs font-bold transition-all text-center',
-                                    isSelected
-                                      ? 'bg-slate-900 text-white border-slate-900'
-                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
-                                  )}
-                                >
-                                  {typeOption}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectPixType('Aleatória')}
-                            className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
-                          >
-                            Usar chave aleatória
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Bank / Institution Selector (invited, never marked mandatory) */}
-                      {msg.showBankSelector && inspected.nextPending?.key === 'bankName' && (
-                        <div className="w-[95%] rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
-                          <span className="text-xs font-bold text-slate-900 block">
-                            Banco / Instituição
-                          </span>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                            {POPULAR_BANKS.filter((b) => b !== 'Outro Banco').map((bank) => {
-                              const isSelected = formSnapshot.bankName === bank;
-                              return (
-                                <button
-                                  key={bank}
-                                  type="button"
-                                  disabled={isLoading}
-                                  onClick={() => void handleSelectBank(bank)}
-                                  className={cn(
-                                    'py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all text-center truncate disabled:opacity-50',
-                                    isSelected
-                                      ? 'bg-slate-900 text-white border-slate-900'
-                                      : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-900'
-                                  )}
-                                >
-                                  {bank}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => void handleSelectBank('Outro Banco')}
-                              className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline underline-offset-2"
-                            >
-                              Outro banco (digitar)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleSkipBank}
-                              className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline underline-offset-2"
-                            >
-                              Continuar sem informar
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Autofill Confirmation Card */}
-                      {msg.filledItems && msg.filledItems.length > 0 && (
-                        <div className="w-[95%] rounded-2xl bg-white border border-emerald-200 p-4 space-y-2.5 shadow-sm">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                              Preenchido no formulário
-                            </span>
-                            {msg.targetStage && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onJumpToStage(msg.targetStage!);
-                                  if (!window.matchMedia('(min-width: 640px)').matches) {
-                                    onOpenChange(false);
-                                  }
-                                }}
-                                className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-700 hover:text-slate-950 whitespace-nowrap"
-                              >
-                                Conferir
-                                <ArrowUpRight className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                          <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
-                            {msg.filledItems.map((item) => (
-                              <div
-                                key={`${item.label}-${item.value}`}
-                                className="flex items-baseline justify-between gap-3 text-xs"
-                              >
-                                <span className="text-slate-500 shrink-0">{item.label}</span>
-                                <span className="text-slate-900 font-semibold text-right break-words">
-                                  {item.value}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Final Review Summary Card */}
-                      {msg.isReviewCard && inspected.isReadyToSubmit && (
-                        <div className="w-full rounded-2xl bg-white border border-emerald-200 p-4 space-y-3 shadow-sm">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                              Resumo do seu cadastro
-                            </span>
-                            <span className="text-[11px] font-semibold text-emerald-700">
-                              Pronto para envio
-                            </span>
-                          </div>
-
-                          <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
-                            {reviewSummaryItems.map((item) => (
-                              <div
-                                key={item.label}
-                                className="flex items-baseline justify-between gap-3 text-xs"
-                              >
-                                <span className="text-slate-500 shrink-0">{item.label}</span>
-                                <span className="text-slate-900 font-semibold text-right break-words">
-                                  {item.value}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={() => setShowCorrectionMenu((prev) => !prev)}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 transition-colors"
-                            >
-                              <PencilLine className="w-3.5 h-3.5 shrink-0" />
-                              Corrigir algum dado
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSubmitting}
-                              onClick={() => void handleFinalSubmitFromChat()}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-xs font-bold text-white shadow-sm transition-colors disabled:opacity-60"
-                            >
-                              {isSubmitting ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                              ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              {isSubmitting ? 'Enviando...' : 'Confirmar e enviar cadastro'}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Inline Action Button */}
-                      {msg.action && <div className="pt-0.5">{renderActionButton(msg.action)}</div>}
-                    </div>
-                  ))}
+                  {/* Memoized Conversation Messages */}
+                  {renderedMessages}
 
                   {/* Quick Correction Section Picker */}
                   {showCorrectionMenu && (
@@ -1652,10 +1764,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                             type="button"
                             onClick={() => {
                               setShowCorrectionMenu(false);
-                              onJumpToStage(item.stage);
-                              if (!window.matchMedia('(min-width: 640px)').matches) {
-                                onOpenChange(false);
-                              }
+                              handleJumpAndClose(item.stage);
                             }}
                             className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-800 transition-colors"
                           >
@@ -1719,7 +1828,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     </div>
                   )}
 
-                  <div ref={messagesEndRef} />
                 </div>
 
                 {/* Simple Text-Only Input Bar */}
@@ -1735,7 +1843,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     onSubmit={(e) => {
                       e.preventDefault();
                       void sendQuestion(inputValue);
-                      scheduleScrollToBottom([60, 180], 'auto');
                     }}
                     className="flex items-center gap-2"
                   >
@@ -1749,7 +1856,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       onFocus={() => {
                         setIsInputFocused(true);
                         isInputFocusedRef.current = true;
-                        scheduleScrollToBottom([80, 220, 400], 'auto');
+                        scheduleScrollToBottom([140, 320], 'auto');
                       }}
                       onBlur={() => {
                         setIsInputFocused(false);
@@ -1769,7 +1876,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                           : 'Digite aqui...'
                       }
                       maxLength={600}
-                      disabled={isLoading || inspected.nextPending?.key === 'pixKeyType'}
+                      disabled={inspected.nextPending?.key === 'pixKeyType'}
                       className="flex-1 min-w-0 rounded-2xl bg-slate-100 border border-slate-200 focus:border-slate-500 focus:bg-white px-4 py-2.5 sm:py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-500 outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                     />
 
@@ -1793,9 +1900,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                 </div>
               </>
             )}
-          </aside>
-        </>
-      )}
+            </aside>
+          </>,
+          document.body
+        )}
     </>
   );
 };
