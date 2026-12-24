@@ -2693,7 +2693,7 @@ export default function App() {
     setIsAuthenticatingFaceID(true);
     setShowFaceIDModal(true);
     setFaceIDModalState('scanning');
-    setFaceIDModalMsg(`Solicitando Face ID de ${savedAccount?.displayName || targetEmail.split('@')[0]}...`);
+    setFaceIDModalMsg('Solicitando Face ID...');
 
     try {
       let verified = false;
@@ -7070,6 +7070,20 @@ export default function App() {
   );
 
   if (!user) {
+    const isSavedAccountView = Boolean(savedAccount && !useDifferentAccount);
+    const shortSavedName = savedAccount
+      ? (() => {
+          const clean = (savedAccount.displayName || savedAccount.email || '').trim();
+          if (!clean) return 'Usuário';
+          const base = clean.includes('@') ? clean.split('@')[0] : clean;
+          const firstToken = base.split(/[\s._-]+/).filter(Boolean)[0] || base;
+          if (firstToken === firstToken.toUpperCase() || firstToken === firstToken.toLowerCase()) {
+            return firstToken.charAt(0).toUpperCase() + firstToken.slice(1).toLowerCase();
+          }
+          return firstToken;
+        })()
+      : '';
+
     return (
       <div 
         className="relative flex min-h-dvh overflow-y-auto overflow-x-clip transition-all duration-700 bg-[#04040a] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
@@ -7173,27 +7187,33 @@ export default function App() {
               <h3 className="text-base font-black tracking-tight text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
                 Nexus Private
               </h3>
-              <p className="text-[8px] font-black text-[#E5E5E5] uppercase tracking-[0.3em] mt-0.5">
-                Crédito e Gestão
-              </p>
-              
-              {/* Slogan for mobile */}
-              <div className="mt-3 px-3.5 py-1.5 rounded-xl bg-black/40 border border-white/20 backdrop-blur-md">
-                <p className="text-[9px] font-extrabold italic text-[#F5F5F7] tracking-wider">
-                  "Sem dinheiro, sem graça"
-                </p>
-              </div>
+              {!isSavedAccountView && (
+                <>
+                  <p className="text-[8px] font-black text-[#E5E5E5] uppercase tracking-[0.3em] mt-0.5">
+                    Crédito e Gestão
+                  </p>
+                  
+                  {/* Slogan for mobile */}
+                  <div className="mt-3 px-3.5 py-1.5 rounded-xl bg-black/40 border border-white/20 backdrop-blur-md">
+                    <p className="text-[9px] font-extrabold italic text-[#F5F5F7] tracking-wider">
+                      "Sem dinheiro, sem graça"
+                    </p>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Desktop Header Text */}
-            <div className="hidden lg:block mb-8">
-              <h3 className="text-2xl font-black tracking-tight mb-2 text-white">
-                Acessar Portal
-              </h3>
-              <p className="text-[10px] font-black text-[#E5E5E5] uppercase tracking-[0.3em]">
-                Nexus Private Ledger
-              </p>
-            </div>
+            {!isSavedAccountView && (
+              <div className="hidden lg:block mb-8">
+                <h3 className="text-2xl font-black tracking-tight mb-2 text-white">
+                  Acessar Portal
+                </h3>
+                <p className="text-[10px] font-black text-[#E5E5E5] uppercase tracking-[0.3em]">
+                  Nexus Private Ledger
+                </p>
+              </div>
+            )}
 
             {error && (
               <motion.div
@@ -7209,7 +7229,7 @@ export default function App() {
             )}
 
             {savedAccount && !useDifferentAccount ? (
-              /* BANCO INTER STYLE SAVED USER CARD */
+              /* SAVED USER CARD */
               <div className="space-y-6">
                 <div className="flex flex-col items-center text-center p-6 rounded-3xl bg-white/[0.03] border border-white/25 shadow-[0_10px_30px_rgba(0,0,0,0.5)] relative overflow-hidden group">
                   <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,_rgba(255,255,255,0.12)_0%,_transparent_75%)] pointer-events-none" />
@@ -7219,10 +7239,10 @@ export default function App() {
                     <div className="w-20 h-20 rounded-full p-1 bg-gradient-to-tr from-white via-[#E5E5E5] to-[#71717A] shadow-[0_0_25px_rgba(255,255,255,0.22)]">
                       <div className="w-full h-full rounded-full bg-[#121318] flex items-center justify-center overflow-hidden border-2 border-black">
                         {savedAccount.profilePicture ? (
-                          <img src={savedAccount.profilePicture} alt={savedAccount.displayName} className="w-full h-full object-cover" />
+                          <img src={savedAccount.profilePicture} alt={shortSavedName} className="w-full h-full object-cover" />
                         ) : (
                           <span className="text-2xl font-black text-[#F5F5F7] uppercase">
-                            {savedAccount.displayName.charAt(0)}
+                            {shortSavedName.charAt(0)}
                           </span>
                         )}
                       </div>
@@ -7234,17 +7254,9 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-black uppercase tracking-[0.25em] text-[#E5E5E5]">
-                      Conta Salva
-                    </span>
-                    <h3 className="text-xl font-black text-white tracking-tight">
-                      Olá, {savedAccount.displayName}
-                    </h3>
-                    <p className="text-[11px] font-semibold text-slate-400">
-                      {savedAccount.email}
-                    </p>
-                  </div>
+                  <h3 className="text-xl font-black text-white tracking-tight truncate max-w-full">
+                    Olá, {shortSavedName}
+                  </h3>
 
                   {/* Primary Action: Face ID on Mobile, Direct Password Form on Desktop */}
                   <div className="w-full mt-6 space-y-3">
@@ -7256,16 +7268,11 @@ export default function App() {
                         className="w-full relative group/btn"
                       >
                         <div className="absolute -inset-1 bg-gradient-to-r from-white to-[#D4D4D8] rounded-[22px] blur opacity-30 group-hover/btn:opacity-60 transition duration-500" />
-                        <div className="relative w-full bg-gradient-to-br from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black uppercase tracking-[0.15em] py-4 px-5 rounded-[20px] shadow-2xl flex items-center justify-center gap-3.5 transition-transform active:scale-[0.98]">
-                          <ScanFace className="w-6 h-6 text-black shrink-0" />
-                          <div className="text-left">
-                            <span className="text-xs sm:text-sm font-black tracking-wider text-black block leading-none">
-                              Entrar com Face ID
-                            </span>
-                            <span className="text-[8px] font-extrabold uppercase tracking-widest text-black/80 block mt-0.5">
-                              Biometria do Dispositivo
-                            </span>
-                          </div>
+                        <div className="relative w-full bg-gradient-to-br from-white via-[#E5E5E5] to-[#D4D4D8] text-black font-black uppercase tracking-[0.15em] py-4 px-5 rounded-[20px] shadow-2xl flex items-center justify-center gap-3 transition-transform active:scale-[0.98]">
+                          <ScanFace className="w-5 h-5 text-black shrink-0" />
+                          <span className="text-xs sm:text-sm font-black tracking-wider text-black leading-none">
+                            Entrar com Face ID
+                          </span>
                         </div>
                       </button>
                     )}
@@ -7274,7 +7281,7 @@ export default function App() {
                       <form onSubmit={handleEmailLogin} className="space-y-3 pt-2 text-left animate-in fade-in duration-300">
                         <div className="space-y-1">
                           <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">
-                            Senha de {savedAccount.displayName}
+                            Senha
                           </label>
                           <div className="relative group">
                             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 group-focus-within:text-[#F5F5F7]" />
@@ -7297,7 +7304,7 @@ export default function App() {
                           {isSubmitting ? (
                             <div className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                           ) : (
-                            "Acessar Conta"
+                            "Entrar"
                           )}
                         </button>
                       </form>
@@ -7325,7 +7332,7 @@ export default function App() {
                     className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white transition-colors py-2 px-4 rounded-xl hover:bg-white/5"
                   >
                     <UserPlus className="w-3.5 h-3.5 text-[#F5F5F7]" />
-                    Trocar de conta / Entrar com outro e-mail
+                    Trocar de conta
                   </button>
                 </div>
               </div>
@@ -7342,7 +7349,7 @@ export default function App() {
                     className="mb-5 inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[#F5F5F7] hover:underline bg-white/10 border border-white/25 px-3.5 py-2 rounded-xl transition-all"
                   >
                     <UserIcon className="w-3.5 h-3.5" />
-                    Voltar para conta de {savedAccount.displayName}
+                    Voltar para {shortSavedName}
                   </button>
                 )}
 
