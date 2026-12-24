@@ -834,7 +834,6 @@ export default function App() {
     return clientRegistrations.filter(r => r.status === 'pending').length;
   }, [clientRegistrations]);
   const [activeReportTab, setActiveReportTab] = useState<'mensal' | 'fechamentos'>('mensal');
-  const [previousTab, setPreviousTab] = useState<typeof activeTab>('Principal');
   const mainScrollRef = useRef<HTMLElement | null>(null);
   const [systemSettings, setSystemSettings] = useState<SystemSettings>(() => {
     const savedSort = localStorage.getItem('nexus_default_list_sort');
@@ -844,10 +843,44 @@ export default function App() {
   const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
   const [visibleTransactionsCount, setVisibleTransactionsCount] = useState(50);
 
+  const PARENT_TAB_MAP: Record<typeof activeTab, typeof activeTab> = {
+    'Principal': 'Principal',
+    'Empréstimos': 'Principal',
+    'Clientes': 'Principal',
+    'Transações': 'Principal',
+    'Quitados': 'Empréstimos',
+    'Agendados': 'Empréstimos',
+    'Pagamento': 'Empréstimos',
+    'Cadastro Online': 'Clientes',
+    'Notificações': 'Principal',
+    'Relatórios': 'Principal',
+    'Reverter Ações': 'Principal',
+    'Configurações': 'Principal',
+    'Suporte': 'Principal',
+  };
+
+  const BOTTOM_NAV_TAB_MAP: Record<typeof activeTab, 'Principal' | 'Empréstimos' | 'Clientes' | 'Transações'> = {
+    'Principal': 'Principal',
+    'Notificações': 'Principal',
+    'Relatórios': 'Principal',
+    'Reverter Ações': 'Principal',
+    'Configurações': 'Principal',
+    'Suporte': 'Principal',
+    'Empréstimos': 'Empréstimos',
+    'Quitados': 'Empréstimos',
+    'Agendados': 'Empréstimos',
+    'Pagamento': 'Empréstimos',
+    'Clientes': 'Clientes',
+    'Cadastro Online': 'Clientes',
+    'Transações': 'Transações',
+  };
+
   const changeTab = (newTab: typeof activeTab) => {
     if (newTab !== activeTab) {
-      setPreviousTab(activeTab);
       setActiveTab(newTab);
+      if (newTab === 'Configurações') {
+        setActiveSettingsSection('menu');
+      }
       setCommand('');
       setFilterDate('');
       setShowOnlyOverdue(false);
@@ -862,6 +895,23 @@ export default function App() {
       setVisibleTransactionsCount(50);
       setViewingReport(false);
     }
+  };
+
+  const handleGoBack = () => {
+    if (activeTab === 'Configurações' && activeSettingsSection !== 'menu') {
+      setActiveSettingsSection('menu');
+      return;
+    }
+    if (activeTab === 'Relatórios' && viewingReport) {
+      setViewingReport(false);
+      return;
+    }
+    if (activeTab === 'Clientes' && viewingClientLoans) {
+      setViewingClientLoans(null);
+      return;
+    }
+    const parentTab = PARENT_TAB_MAP[activeTab] || 'Principal';
+    changeTab(parentTab);
   };
   const [reportMonth, setReportMonth] = useState(new Date().getMonth());
   const [reportYear, setReportYear] = useState(new Date().getFullYear());
@@ -8249,18 +8299,14 @@ export default function App() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 no-print pb-1">
               <div className="flex items-center gap-3 flex-1 min-w-0">
                 <button 
-                  onClick={() => {
-                    if (activeTab === 'Configurações' && activeSettingsSection !== 'menu') {
-                      setActiveSettingsSection('menu');
-                    } else {
-                      setActiveTab(previousTab);
-                    }
-                  }}
+                  type="button"
+                  onClick={handleGoBack}
                   className={cn(
                     "w-9 h-9 rounded-full flex items-center justify-center transition-colors active:scale-95 shrink-0 border",
                     isDark ? "bg-black hover:border-[#71717A] border-[#3F3F46] text-[#D4D4D8] hover:text-white" : "bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700"
                   )}
                   title="Voltar"
+                  aria-label="Voltar"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -15489,77 +15535,99 @@ export default function App() {
         </>
       )}
 
-      {/* Bottom Navigation - Floating Glass Pill (Mobile only) */}
-      <nav
-        aria-label="Navegação principal"
-        className={cn(
-          "fixed bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem))] inset-x-3 mx-auto max-w-[400px] lg:hidden z-[90] rounded-full p-[1px] select-none",
-          isDark
-            ? "nexus-pill-nav-border"
-            : "bg-gradient-to-b from-slate-300/90 via-slate-200/80 to-slate-300/70 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.18)]"
-        )}
-      >
-        <div
-          className={cn(
-            "grid grid-cols-4 gap-0.5 items-center h-[58px] p-[5px] rounded-full transition-colors",
-            isDark
-              ? "nexus-pill-nav-glass"
-              : "bg-white/78 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
-          )}
-        >
-          {[
-            { id: 'Principal' as const, label: 'Início', icon: BarChart3 },
-            { id: 'Empréstimos' as const, label: 'Empréstimos', icon: DollarSign },
-            { id: 'Clientes' as const, label: 'Clientes', icon: Users },
-            { id: 'Transações' as const, label: 'Transações', icon: Wallet },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={`bottom-nav-${item.id}`}
-                type="button"
-                onClick={() => changeTab(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={cn(
-                  "relative flex flex-col items-center justify-center gap-[3px] min-w-0 w-full h-full rounded-full px-1 py-1 transition-all duration-200 active:scale-[0.96] focus:outline-none touch-manipulation",
-                  isActive
-                    ? isDark
-                      ? "nexus-pill-nav-active text-white"
-                      : "bg-slate-900/90 text-white shadow-sm"
-                    : isDark
-                      ? "bg-transparent text-[#A1A1AA] hover:text-zinc-200"
-                      : "bg-transparent text-slate-500 hover:text-slate-800"
-                )}
-              >
-                <Icon
-                  strokeWidth={isActive ? 2.2 : 1.75}
+      {/* Bottom Navigation - Floating Glass Pill with Smooth Sliding Capsule (Mobile only) */}
+      {(() => {
+        const bottomNavItems = [
+          { id: 'Principal' as const, label: 'Início', icon: BarChart3 },
+          { id: 'Empréstimos' as const, label: 'Empréstimos', icon: DollarSign },
+          { id: 'Clientes' as const, label: 'Clientes', icon: Users },
+          { id: 'Transações' as const, label: 'Transações', icon: Wallet },
+        ];
+        const syncedBottomNavTab = BOTTOM_NAV_TAB_MAP[activeTab] || 'Principal';
+        const activeNavIndex = Math.max(
+          0,
+          bottomNavItems.findIndex((item) => item.id === syncedBottomNavTab)
+        );
+        return (
+          <nav
+            aria-label="Navegação principal"
+            className={cn(
+              "fixed bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)+0.25rem))] inset-x-3 mx-auto max-w-[400px] lg:hidden z-[90] rounded-full p-[1px] select-none",
+              isDark
+                ? "nexus-pill-nav-border"
+                : "bg-gradient-to-b from-slate-300/90 via-slate-200/80 to-slate-300/70 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.18)]"
+            )}
+          >
+            <div
+              className={cn(
+                "h-[58px] p-[5px] rounded-full transition-colors",
+                isDark
+                  ? "nexus-pill-nav-glass"
+                  : "bg-white/78 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+              )}
+            >
+              <div className="relative grid grid-cols-4 items-center w-full h-full">
+                {/* Sliding Active Capsule */}
+                <div
+                  aria-hidden="true"
                   className={cn(
-                    "w-[18px] h-[18px] shrink-0 transition-colors duration-200",
-                    isActive
-                      ? "text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.35)]"
-                      : isDark
-                        ? "text-[#A1A1AA]"
-                        : "text-slate-500"
+                    "pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full will-change-transform transition-transform duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    isDark
+                      ? "nexus-pill-nav-active"
+                      : "bg-slate-900/92 shadow-sm"
                   )}
+                  style={{ transform: `translate3d(${activeNavIndex * 100}%, 0, 0)` }}
                 />
-                <span
-                  className={cn(
-                    "text-[9.5px] leading-none tracking-[-0.01em] w-full text-center truncate transition-colors duration-200",
-                    isActive
-                      ? "font-semibold text-white"
-                      : isDark
-                        ? "font-medium text-[#A1A1AA]"
-                        : "font-medium text-slate-500"
-                  )}
-                >
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+
+                {bottomNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = syncedBottomNavTab === item.id;
+                  return (
+                    <button
+                      key={`bottom-nav-${item.id}`}
+                      type="button"
+                      onClick={() => changeTab(item.id)}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={cn(
+                        "relative z-10 flex flex-col items-center justify-center gap-[3px] min-w-0 w-full h-full rounded-full px-1 py-1 bg-transparent transition-colors duration-[200ms] ease-out active:scale-[0.96] focus:outline-none touch-manipulation",
+                        isActive
+                          ? "text-white"
+                          : isDark
+                            ? "text-[#9CA3AF] hover:text-zinc-200"
+                            : "text-slate-500 hover:text-slate-800"
+                      )}
+                    >
+                      <Icon
+                        strokeWidth={isActive ? 2.2 : 1.75}
+                        className={cn(
+                          "w-[18px] h-[18px] shrink-0 transition-[color,filter,transform] duration-[200ms] ease-out",
+                          isActive
+                            ? "text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.45)] scale-[1.03]"
+                            : isDark
+                              ? "text-[#9CA3AF]"
+                              : "text-slate-500"
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "text-[9.5px] leading-none tracking-[-0.01em] w-full text-center truncate transition-colors duration-[200ms] ease-out",
+                          isActive
+                            ? "font-semibold text-white"
+                            : isDark
+                              ? "font-medium text-[#9CA3AF]"
+                              : "font-medium text-slate-500"
+                        )}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </nav>
+        );
+      })()}
     </div>
   );
 }
