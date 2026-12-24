@@ -362,6 +362,17 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     }
   }, []);
 
+  const blurInput = useCallback(() => {
+    const el = inputRef.current;
+    if (el && document.activeElement === el) {
+      el.blur();
+    } else if (document.activeElement instanceof HTMLElement && document.activeElement === el) {
+      document.activeElement.blur();
+    }
+    isInputFocusedRef.current = false;
+    setIsInputFocused(false);
+  }, []);
+
   useEffect(() => {
     isInputFocusedRef.current = isInputFocused;
   }, [isInputFocused]);
@@ -609,7 +620,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
           isErrorNotice: true
         });
-        focusInputSafely();
         return;
       }
 
@@ -762,6 +772,8 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     const question = rawText.trim();
     if (!question || isLoading) return;
 
+    // Immediately dismiss virtual keyboard on mobile for unobstructed reading
+    blurInput();
     setInputValue('');
     setShowDocChoices(false);
     setShowCorrectionMenu(false);
@@ -784,7 +796,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
         text: 'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
         isErrorNotice: true
       });
-      focusInputSafely();
       return;
     }
 
@@ -828,7 +839,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
           text: pixErr,
           isErrorNotice: true
         });
-        focusInputSafely();
         return;
       }
       setIsLoading(true);
@@ -949,7 +959,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
             'Esse CPF parece inválido. Confira os números e digite novamente, por favor.',
           isErrorNotice: true
         });
-        focusInputSafely();
         return;
       }
 
@@ -1861,6 +1870,10 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                       onBlur={() => {
                         setIsInputFocused(false);
                         isInputFocusedRef.current = false;
+                        // Realign scroll cleanly once the virtual keyboard finishes retracting
+                        if (window.innerWidth < 640) {
+                          scheduleScrollToBottom([180, 360], 'auto');
+                        }
                       }}
                       placeholder={
                         inspected.nextPending?.key === 'pixKeyType'
@@ -1882,7 +1895,6 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
 
                     <button
                       type="submit"
-                      onMouseDown={(e) => e.preventDefault()}
                       disabled={isLoading || inspected.nextPending?.key === 'pixKeyType' || !inputValue.trim()}
                       aria-label="Enviar mensagem"
                       className="p-2.5 sm:p-3 rounded-2xl bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-40 transition-colors shrink-0"
