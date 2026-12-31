@@ -2773,29 +2773,6 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               </span>
             </label>
 
-            {/* Compact Verification Status Checklist */}
-            {(!liveDocumentDone || !liveLivenessDone) && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 space-y-1.5">
-                <p className="text-[11px] font-semibold text-slate-500">
-                  Etapas obrigatórias para liberar o envio:
-                </p>
-                <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
-                  <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
-                    {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-                    Frente ({idDocumentType})
-                  </span>
-                  <span className={cn('flex items-center gap-1.5', idDocumentBack ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
-                    {idDocumentBack ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-                    Verso ({idDocumentType})
-                  </span>
-                  <span className={cn('flex items-center gap-1.5', liveLivenessDone ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
-                    {liveLivenessDone ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-                    Verificação facial
-                  </span>
-                </div>
-              </div>
-            )}
-
             <button
               type="submit"
               disabled={isSubmitting || isProcessingDoc || isProcessingDocBack}
