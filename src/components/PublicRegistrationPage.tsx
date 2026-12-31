@@ -71,8 +71,14 @@ import {
 import {
   compressDocumentImage,
   formatBytesCompact,
+  isValidJpegDataUrl,
+  recompressJpegDataUrl,
   validateImageFile
 } from '../utils/imageCompression';
+import {
+  classifyRegistrationSubmitError,
+  reportRegistrationEvent
+} from '../utils/registrationLogger';
 import {
   clearRegistrationDraft,
   hasMeaningfulDraft,
@@ -155,6 +161,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitPhase, setSubmitPhase] = useState<'idle' | 'compressing' | 'sending'>('idle');
   const [submittedProtocol, setSubmittedProtocol] = useState<string | null>(null);
   const [submittedSummary, setSubmittedSummary] = useState<{
     name: string;
@@ -408,7 +415,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         setLinkStatus('valid');
         draftHydratedRef.current = true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
         console.error('Erro ao validar link de cadastro:', err);
+        reportRegistrationEvent({
+          event: 'link_load_failed',
+          step: 'link_load',
+          level: 'error',
+          linkId,
+          errorCode: (err as { code?: string })?.code || 'link_load_error',
+          errorMessage: msg
+        });
         setLinkStatus('invalid');
       }
     };
@@ -795,8 +811,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
     setBusy(true);
     try {
-      // Compress each side to <= 260 KB data URL so front + back + 3 liveness frames stay well under Firestore 1 MiB limit
-      const compressed = await compressDocumentImage(file, 1024, 260000);
+      // Compress each side to <= 240 KB data URL so front + back + 3 liveness frames stay comfortably under Firestore 1 MiB limit
+      const compressed = await compressDocumentImage(file, 1024, 240000);
       const uploadedAt = new Date().toISOString();
       if (side === 'front') {
         setIdDocumentFront(compressed.dataUrl);
@@ -816,6 +832,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           ? err.message
           : 'Não foi possível processar a imagem do documento. Tente novamente.';
       setErr(msg);
+      reportRegistrationEvent({
+        event: 'compression_failed',
+        step: 'image_compression',
+        level: 'warn',
+        linkId: linkData?.linkId,
+        errorCode: 'doc_compress_error',
+        errorMessage: `${side}: ${msg}`
+      });
     } finally {
       setBusy(false);
     }
@@ -1260,169 +1284,406 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   };
 
   const submitRegistration = async (): Promise<boolean> => {
+    if (isSubmitting) return false;
     setErrorMsg(null);
 
-    if (!linkData) {
-      setErrorMsg('Link de cadastro inválido ou expirado.');
+    const failValidation = (
+      message: string,
+      scrollRef?: React.RefObject<HTMLElement | null>,
+      reasonCode = 'validation_missing_field'
+    ): false => {
+      setErrorMsg(message);
+      if (scrollRef?.current) {
+        scrollRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      reportRegistrationEvent({
+        event: 'submit_failed',
+        step: 'validation',
+        level: 'warn',
+        linkId: linkData?.linkId,
+        errorCode: reasonCode,
+        errorMessage: message
+      });
       return false;
+    };
+
+    if (!linkData) {
+      return failValidation(
+        'Link de cadastro inválido ou expirado. Solicite um novo link ao seu consultor.',
+        undefined,
+        'missing_link_data'
+      );
     }
 
-    const cleanName = fullName.trim();
+    const cleanName = fullName.trim().replace(/\s+/g, ' ');
     if (cleanName.length < 5 || !cleanName.includes(' ')) {
-      setErrorMsg('Por favor, informe seu nome completo (nome e sobrenome).');
-      return false;
+      return failValidation(
+        'Por favor, informe seu nome completo (nome e sobrenome).',
+        personalSectionRef,
+        'invalid_full_name'
+      );
     }
 
     if (!isValidCPF(cpf)) {
-      setErrorMsg('CPF inválido. Verifique os 11 dígitos informados.');
-      return false;
+      return failValidation(
+        'CPF inválido. Verifique os 11 dígitos informados.',
+        personalSectionRef,
+        'invalid_cpf'
+      );
     }
 
     const phoneDigits = phone.replace(/\D/g, '');
     if (phoneDigits.length < 10) {
-      setErrorMsg('Informe um número de telefone/WhatsApp válido com DDD.');
-      return false;
+      return failValidation(
+        'Informe um número de telefone/WhatsApp válido com DDD.',
+        personalSectionRef,
+        'invalid_phone'
+      );
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      return failValidation(
+        'O e-mail informado não parece válido. Corrija o endereço ou deixe em branco.',
+        personalSectionRef,
+        'invalid_email'
+      );
     }
 
     if (!structuredAddress.street.trim()) {
-      setErrorMsg('Informe a rua / logradouro do seu endereço.');
-      return false;
+      return failValidation(
+        'Informe a rua / logradouro do seu endereço.',
+        addressSectionRef,
+        'missing_street'
+      );
     }
 
     if (!structuredAddress.number.trim()) {
-      setErrorMsg('Informe o número do endereço (ou S/N).');
-      return false;
+      return failValidation(
+        'Informe o número do endereço (ou S/N).',
+        addressSectionRef,
+        'missing_number'
+      );
     }
 
     if (!structuredAddress.neighborhood.trim()) {
-      setErrorMsg('Informe o bairro do seu endereço.');
-      return false;
+      return failValidation(
+        'Informe o bairro do seu endereço.',
+        addressSectionRef,
+        'missing_neighborhood'
+      );
     }
 
     if (!structuredAddress.city.trim() || structuredAddress.state.trim().length < 2) {
-      setErrorMsg('Informe a cidade e o estado (UF), ou pesquise pelo CEP.');
-      return false;
+      return failValidation(
+        'Informe a cidade e o estado (UF), ou pesquise pelo CEP.',
+        addressSectionRef,
+        'missing_city_state'
+      );
     }
 
-    const formattedAddress = formatStructuredAddress(structuredAddress);
+    const formattedAddress = formatStructuredAddress(structuredAddress).slice(0, 300);
     if (formattedAddress.length < 5) {
-      setErrorMsg('Informe seu endereço completo (Rua, número, bairro e cidade).');
-      return false;
+      return failValidation(
+        'Informe seu endereço completo (Rua, número, bairro e cidade).',
+        addressSectionRef,
+        'invalid_address'
+      );
     }
 
     const finalProfession =
       profession === 'Outra Profissão' ? customProfession.trim() : profession.trim();
-    if (!finalProfession) {
-      setErrorMsg('Selecione ou informe sua profissão.');
-      return false;
+    if (!finalProfession || finalProfession.length < 2) {
+      return failValidation(
+        'Selecione ou informe sua profissão.',
+        professionSectionRef,
+        'missing_profession'
+      );
     }
 
     const monthlyIncome = parseCurrencyBRL(monthlyIncomeStr);
-    if (monthlyIncome <= 0) {
-      setErrorMsg('Informe sua renda mensal aproximada.');
-      return false;
+    if (!Number.isFinite(monthlyIncome) || monthlyIncome <= 0) {
+      return failValidation(
+        'Informe sua renda mensal aproximada.',
+        incomeFieldRef,
+        'missing_income'
+      );
     }
 
     const requestedAmount = parseCurrencyBRL(requestedAmountStr);
-    if (requestedAmount <= 0) {
-      setErrorMsg('Informe o valor do empréstimo desejado.');
-      return false;
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+      return failValidation(
+        'Informe o valor do empréstimo desejado.',
+        amountSectionRef,
+        'missing_requested_amount'
+      );
     }
 
     const holder = (accountHolder.trim() || cleanName).slice(0, 120);
     const pixErr = getPixKeyValidationError(pixKeyType, pixKey);
     if (pixErr) {
-      setErrorMsg(pixErr);
-      receivingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
+      return failValidation(pixErr, receivingSectionRef, 'invalid_pix_key');
     }
-    const formattedPixKey = formatPixKeyByType(pixKeyType, pixKey);
-    const receivingDetails = `PIX (${pixKeyType}): ${formattedPixKey}${bankName.trim() ? ` | Banco: ${bankName.trim()}` : ''} | Titular: ${holder}`;
+    const formattedPixKey = formatPixKeyByType(pixKeyType, pixKey).slice(0, 200);
+    const receivingDetails = `PIX (${pixKeyType}): ${formattedPixKey}${bankName.trim() ? ` | Banco: ${bankName.trim()}` : ''} | Titular: ${holder}`.slice(0, 500);
 
     if (!confirmSameHolder) {
-      setErrorMsg('Confirme que a Chave PIX informada é de titularidade do próprio solicitante do empréstimo.');
-      return false;
+      return failValidation(
+        'Confirme que a Chave PIX informada é de titularidade do próprio solicitante do empréstimo.',
+        receivingSectionRef,
+        'missing_same_holder'
+      );
     }
 
     if (!idDocumentFront || !idDocumentUploadedAt) {
       setDocErrorMsg(`Anexe ou fotografe a frente do seu ${idDocumentType} para continuar.`);
-      setErrorMsg(`Envie a foto da frente do seu ${idDocumentType} antes de finalizar.`);
-      docSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
+      return failValidation(
+        `Envie a foto da frente do seu ${idDocumentType} antes de finalizar.`,
+        docSectionRef,
+        'missing_doc_front'
+      );
     }
 
     if (!idDocumentBack || !idDocumentBackUploadedAt) {
       setDocBackErrorMsg(`Anexe ou fotografe o verso do seu ${idDocumentType} para continuar.`);
-      setErrorMsg(`Envie a foto do verso do seu ${idDocumentType} antes de finalizar.`);
-      docBackStepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
+      return failValidation(
+        `Envie a foto do verso do seu ${idDocumentType} antes de finalizar.`,
+        docBackStepRef,
+        'missing_doc_back'
+      );
     }
 
     if (!liveLivenessDone || !livenessEvidence) {
-      setErrorMsg('Conclua a prova de vida validando os 3 ângulos (frente, esquerda e direita) antes de finalizar.');
-      livenessSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
+      return failValidation(
+        'Conclua a verificação facial (frente, esquerda e direita) antes de finalizar.',
+        livenessSectionRef,
+        'missing_liveness'
+      );
     }
 
     if (!confirmTerms) {
-      setErrorMsg('Marque a caixa no final do formulário confirmando que concorda com os juros de 10% ao mês e demais condições.');
+      return failValidation(
+        'Marque a caixa acima confirmando que concorda com os termos da simulação antes de enviar.',
+        termsSectionRef,
+        'missing_terms'
+      );
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setErrorMsg(
+        'Você parece estar sem conexão com a internet. Seus dados e fotos continuam salvos — reconecte e toque em enviar novamente.'
+      );
+      reportRegistrationEvent({
+        event: 'submit_failed',
+        step: 'network_offline',
+        level: 'warn',
+        linkId: linkData.linkId,
+        errorCode: 'navigator_offline',
+        errorMessage: 'Client reported offline before Firestore write'
+      });
       return false;
     }
 
+    const regId = `reg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     setIsSubmitting(true);
+    setSubmitPhase('compressing');
+
+    let safeDocFront = idDocumentFront;
+    let safeDocBack = idDocumentBack;
+    let safeLiveFront = livenessEvidence.frontSnapshot;
+    let safeLiveLeft = livenessEvidence.leftSnapshot;
+    let safeLiveRight = livenessEvidence.rightSnapshot;
+
     try {
-      const regId = `reg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const payload: Record<string, unknown> = {
-        uid: linkData.uid,
+      // Automatically re-compress any image exceeding strict Firestore rule limits (covers old restored drafts too)
+      const [reFront, reBack, reLiveFront, reLiveLeft, reLiveRight] = await Promise.all([
+        recompressJpegDataUrl(idDocumentFront, 1024, 240000),
+        recompressJpegDataUrl(idDocumentBack, 1024, 240000),
+        recompressJpegDataUrl(livenessEvidence.frontSnapshot, 480, 82000),
+        recompressJpegDataUrl(livenessEvidence.leftSnapshot, 440, 80000),
+        recompressJpegDataUrl(livenessEvidence.rightSnapshot, 440, 80000)
+      ]);
+
+      safeDocFront = reFront;
+      safeDocBack = reBack;
+      safeLiveFront = reLiveFront;
+      safeLiveLeft = reLiveLeft;
+      safeLiveRight = reLiveRight;
+
+      // Persist lighter versions in state so subsequent retries skip re-compression
+      if (reFront !== idDocumentFront) setIdDocumentFront(reFront);
+      if (reBack !== idDocumentBack) setIdDocumentBack(reBack);
+      if (
+        reLiveFront !== livenessEvidence.frontSnapshot ||
+        reLiveLeft !== livenessEvidence.leftSnapshot ||
+        reLiveRight !== livenessEvidence.rightSnapshot
+      ) {
+        setLivenessEvidence({
+          ...livenessEvidence,
+          frontSnapshot: reLiveFront,
+          leftSnapshot: reLiveLeft,
+          rightSnapshot: reLiveRight
+        });
+      }
+    } catch (compressErr) {
+      const msg =
+        compressErr instanceof Error
+          ? compressErr.message
+          : 'Não foi possível otimizar as fotos para envio. Tire novas fotos mais simples e tente novamente.';
+      console.error('[registration-submit][image_compression]', compressErr);
+      setErrorMsg(
+        `${msg} Seus demais dados continuam preenchidos na tela.`
+      );
+      reportRegistrationEvent({
+        event: 'compression_failed',
+        step: 'image_compression',
+        level: 'error',
         linkId: linkData.linkId,
-        fullName: cleanName.slice(0, 120),
-        cpf: formatCPF(cpf),
-        phone: formatBrPhone(phone),
-        address: formattedAddress,
-        profession: finalProfession.slice(0, 100),
-        monthlyIncome,
-        requestedAmount,
-        receivingType,
-        accountHolder: holder,
-        receivingDetails: receivingDetails.slice(0, 500),
-        status: 'pending',
-        submittedAt: new Date().toISOString(),
-        idDocumentType,
-        idDocumentFront,
-        idDocumentFileName: (idDocumentFileName || `${idDocumentType.toLowerCase()}_frente.jpg`).slice(0, 150),
-        idDocumentUploadedAt,
-        idDocumentBack,
-        idDocumentBackFileName: (idDocumentBackFileName || `${idDocumentType.toLowerCase()}_verso.jpg`).slice(0, 150),
-        idDocumentBackUploadedAt,
-        livenessStatus: livenessEvidence.status,
-        livenessCompletedAt: livenessEvidence.completedAt,
-        livenessMethod: livenessEvidence.method,
-        livenessSteps: livenessEvidence.steps,
-        livenessFrontSnapshot: livenessEvidence.frontSnapshot,
-        livenessLeftSnapshot: livenessEvidence.leftSnapshot,
-        livenessRightSnapshot: livenessEvidence.rightSnapshot
-      };
+        regId,
+        errorCode: 'pre_submit_compression_failed',
+        errorMessage: msg,
+        imageSizes: {
+          frontLen: idDocumentFront.length,
+          backLen: idDocumentBack.length,
+          livenessFrontLen: livenessEvidence.frontSnapshot.length,
+          livenessLeftLen: livenessEvidence.leftSnapshot.length,
+          livenessRightLen: livenessEvidence.rightSnapshot.length
+        }
+      });
+      setIsSubmitting(false);
+      setSubmitPhase('idle');
+      return false;
+    }
 
-      if (email.trim()) {
-        payload.email = email.trim().toLowerCase().slice(0, 256);
+    const imageSizes = {
+      frontLen: safeDocFront.length,
+      backLen: safeDocBack.length,
+      livenessFrontLen: safeLiveFront.length,
+      livenessLeftLen: safeLiveLeft.length,
+      livenessRightLen: safeLiveRight.length
+    };
+
+    const imagesValid =
+      isValidJpegDataUrl(safeDocFront, 100, 320000) &&
+      isValidJpegDataUrl(safeDocBack, 100, 320000) &&
+      isValidJpegDataUrl(safeLiveFront, 100, 90000) &&
+      isValidJpegDataUrl(safeLiveLeft, 100, 90000) &&
+      isValidJpegDataUrl(safeLiveRight, 100, 90000);
+
+    if (!imagesValid) {
+      const msg =
+        'Uma das fotos não ficou no formato ou tamanho aceito. Refaça a captura da imagem e tente enviar novamente — seus dados de texto foram mantidos.';
+      setErrorMsg(msg);
+      reportRegistrationEvent({
+        event: 'submit_failed',
+        step: 'payload_check',
+        level: 'error',
+        linkId: linkData.linkId,
+        regId,
+        errorCode: 'invalid_image_bounds',
+        errorMessage: 'Image JPEG header or byte limit check failed before write',
+        imageSizes
+      });
+      setIsSubmitting(false);
+      setSubmitPhase('idle');
+      return false;
+    }
+
+    const submittedAtIso = new Date().toISOString();
+    const safeFrontName = (idDocumentFileName.trim() || `${idDocumentType.toLowerCase()}_frente.jpg`).slice(0, 150);
+    const safeBackName = (idDocumentBackFileName.trim() || `${idDocumentType.toLowerCase()}_verso.jpg`).slice(0, 150);
+
+    const payload: Record<string, unknown> = {
+      uid: linkData.uid,
+      linkId: linkData.linkId,
+      fullName: cleanName.slice(0, 120),
+      cpf: formatCPF(cpf).slice(0, 20),
+      phone: formatBrPhone(phone).slice(0, 30),
+      address: formattedAddress,
+      profession: finalProfession.slice(0, 100),
+      monthlyIncome,
+      requestedAmount,
+      receivingType,
+      accountHolder: holder,
+      receivingDetails,
+      status: 'pending',
+      submittedAt: submittedAtIso,
+      idDocumentType,
+      idDocumentFront: safeDocFront,
+      idDocumentFileName: safeFrontName,
+      idDocumentUploadedAt: idDocumentUploadedAt.slice(0, 50),
+      idDocumentBack: safeDocBack,
+      idDocumentBackFileName: safeBackName,
+      idDocumentBackUploadedAt: idDocumentBackUploadedAt.slice(0, 50),
+      livenessStatus: 'verified',
+      livenessCompletedAt: (livenessEvidence.completedAt || submittedAtIso).slice(0, 50),
+      livenessMethod:
+        livenessEvidence.method === 'motion_guided' ? 'motion_guided' : 'face_detector_guided',
+      livenessSteps: ['center', 'left', 'right'],
+      livenessFrontSnapshot: safeLiveFront,
+      livenessLeftSnapshot: safeLiveLeft,
+      livenessRightSnapshot: safeLiveRight,
+      pixKeyType,
+      pixKey: formattedPixKey
+    };
+
+    if (trimmedEmail) {
+      payload.email = trimmedEmail.slice(0, 256);
+    }
+
+    if (bankName.trim()) {
+      payload.bankName = bankName.trim().slice(0, 100);
+    }
+
+    if (notes.trim()) {
+      payload.notes = notes.trim().slice(0, 500);
+    }
+
+    const payloadBytes = JSON.stringify(payload).length;
+    if (payloadBytes > 950000) {
+      setErrorMsg(
+        'O tamanho total das fotos ultrapassou o limite do servidor. Tire novas fotos mais próximas do documento e tente novamente — seus dados continuam salvos.'
+      );
+      reportRegistrationEvent({
+        event: 'submit_failed',
+        step: 'payload_check',
+        level: 'error',
+        linkId: linkData.linkId,
+        regId,
+        errorCode: 'payload_over_budget',
+        errorMessage: `Serialized payload ${payloadBytes} bytes exceeds 950000 safety limit`,
+        payloadBytes,
+        imageSizes
+      });
+      setIsSubmitting(false);
+      setSubmitPhase('idle');
+      return false;
+    }
+
+    setSubmitPhase('sending');
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    try {
+      // Wait for real Firestore server commit with a hard timeout so the button can never hang silently
+      await Promise.race([
+        setDoc(doc(db, 'client_registrations', regId), payload),
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(Object.assign(new Error('submit_timeout'), { code: 'submit_timeout' }));
+          }, 25000);
+        })
+      ]);
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
       }
 
-      payload.pixKeyType = pixKeyType;
-      payload.pixKey = formattedPixKey.slice(0, 200);
-      if (bankName.trim()) payload.bankName = bankName.trim().slice(0, 100);
-
-      if (notes.trim()) {
-        payload.notes = notes.trim().slice(0, 500);
-      }
-
-      const submittedAtIso = payload.submittedAt as string;
-      await setDoc(doc(db, 'client_registrations', regId), payload);
       hasSubmittedRef.current = true;
       pendingDraftPayloadRef.current = null;
       pendingProgressPayloadRef.current = null;
       clearRegistrationDraft(linkData.linkId);
       setHasRestoredDraft(false);
 
+      // Non-blocking progress update (main registration record is already safely committed on the server)
       updateDoc(doc(db, 'registration_links', linkData.linkId), {
         progress: {
           currentStep: 'submitted',
@@ -1439,7 +1700,29 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           updatedAt: submittedAtIso,
           clientLabel: cleanName.slice(0, 40)
         }
-      }).catch(() => {});
+      }).catch((progressErr: unknown) => {
+        const msg = progressErr instanceof Error ? progressErr.message : String(progressErr);
+        console.warn('[registration-submit][link_progress_update]', msg);
+        reportRegistrationEvent({
+          event: 'submit_failed',
+          step: 'link_progress_update',
+          level: 'warn',
+          linkId: linkData.linkId,
+          regId,
+          errorCode: 'progress_update_failed',
+          errorMessage: msg
+        });
+      });
+
+      reportRegistrationEvent({
+        event: 'submit_succeeded',
+        step: 'database_write',
+        level: 'info',
+        linkId: linkData.linkId,
+        regId,
+        payloadBytes,
+        imageSizes
+      });
 
       setSubmittedSummary({
         name: cleanName,
@@ -1451,11 +1734,42 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return true;
     } catch (err) {
-      console.error('Erro ao enviar cadastro:', err);
-      setErrorMsg('Não foi possível enviar sua solicitação no momento. Tente novamente.');
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+      const classified = classifyRegistrationSubmitError(err);
+      console.error(
+        '[registration-submit] Firestore Error:',
+        JSON.stringify({
+          operationType: 'create',
+          path: `client_registrations/${regId}`,
+          linkId: linkData.linkId,
+          step: classified.step,
+          code: classified.code,
+          error: classified.rawMessage,
+          payloadBytes,
+          imageSizes
+        })
+      );
+      reportRegistrationEvent({
+        event: 'submit_failed',
+        step: classified.step,
+        level: 'error',
+        linkId: linkData.linkId,
+        regId,
+        errorCode: classified.code,
+        errorMessage: classified.rawMessage,
+        payloadBytes,
+        imageSizes
+      });
+      setErrorMsg(classified.userMessage);
       return false;
     } finally {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
       setIsSubmitting(false);
+      setSubmitPhase('idle');
     }
   };
 
@@ -1650,6 +1964,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         {/* Registration Form — distinct card per section */}
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="space-y-4 sm:space-y-5"
         >
           {errorMsg && (
@@ -1776,16 +2091,15 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
               <div className="sm:col-span-2 space-y-1.5">
                 <label className="text-xs font-semibold text-slate-700 block">
-                  E-mail *
+                  E-mail
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
-                    required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="seuemail@exemplo.com"
+                    placeholder="seuemail@exemplo.com (opcional)"
                     className="w-full rounded-xl bg-slate-50/80 border border-slate-300/90 focus:border-slate-900 focus:bg-white pl-10 pr-3.5 py-3 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors"
                   />
                 </div>
@@ -2773,6 +3087,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               </span>
             </label>
 
+            {errorMsg && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span className="leading-relaxed">{errorMsg}</span>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={isSubmitting || isProcessingDoc || isProcessingDocBack}
@@ -2781,7 +3105,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               {isSubmitting ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Enviando Cadastro...</span>
+                  <span>
+                    {submitPhase === 'compressing'
+                      ? 'Otimizando fotos...'
+                      : 'Enviando Cadastro...'}
+                  </span>
                 </>
               ) : (
                 <>

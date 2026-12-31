@@ -1031,8 +1031,8 @@ export const LivenessCheck: React.FC<LivenessCheckProps> = ({
           ) {
             const jpeg =
               activeStep === 'center'
-                ? captureVideoFrameAsJpeg(video, 640, 0.82, true, 160000)
-                : captureVideoFrameAsJpeg(video, 480, 0.74, true, 95000);
+                ? captureVideoFrameAsJpeg(video, 480, 0.72, true, 82000)
+                : captureVideoFrameAsJpeg(video, 420, 0.68, true, 78000);
             if (isValidJpegDataUrl(jpeg)) {
               bestCandidate = {
                 src: jpeg,

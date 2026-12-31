@@ -17,13 +17,13 @@ interface DocumentCameraModalProps {
   onClose: () => void;
 }
 
-const MAX_DATA_URL_LENGTH = 260000;
-const MAX_OUTPUT_DIMENSION = 1120;
+const MAX_DATA_URL_LENGTH = 240000;
+const MAX_OUTPUT_DIMENSION = 1080;
 const FRAME_PADDING_RATIO = 0.05;
 
 function compressCanvasToJpeg(canvas: HTMLCanvasElement, maxLength: number): string {
-  const qualities = [0.84, 0.76, 0.68, 0.6, 0.52, 0.44, 0.36];
-  let best = canvas.toDataURL('image/jpeg', 0.84);
+  const qualities = [0.82, 0.74, 0.66, 0.58, 0.5, 0.42, 0.34];
+  let best = canvas.toDataURL('image/jpeg', 0.82);
   if (best.length <= maxLength) {
     return best;
   }
@@ -36,18 +36,18 @@ function compressCanvasToJpeg(canvas: HTMLCanvasElement, maxLength: number): str
     }
   }
 
-  // Fallback downscale pass if scene has very high visual detail
-  let scale = 0.85;
-  while (scale >= 0.5 && best.length > maxLength) {
+  // Fallback downscale passes if scene has very high visual detail
+  let scale = 0.82;
+  while (scale >= 0.32 && best.length > maxLength) {
     const scaled = document.createElement('canvas');
-    scaled.width = Math.max(320, Math.round(canvas.width * scale));
-    scaled.height = Math.max(200, Math.round(canvas.height * scale));
+    scaled.width = Math.max(240, Math.round(canvas.width * scale));
+    scaled.height = Math.max(150, Math.round(canvas.height * scale));
     const sctx = scaled.getContext('2d');
     if (!sctx) break;
     sctx.fillStyle = '#0f172a';
     sctx.fillRect(0, 0, scaled.width, scaled.height);
     sctx.drawImage(canvas, 0, 0, scaled.width, scaled.height);
-    const attempt = scaled.toDataURL('image/jpeg', 0.62);
+    const attempt = scaled.toDataURL('image/jpeg', Math.max(0.32, Math.min(0.58, scale * 0.7)));
     best = attempt;
     scale -= 0.12;
   }

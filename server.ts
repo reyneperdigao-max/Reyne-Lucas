@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import registrationAssistantHandler from './api/registration-assistant';
 import reverseGeocodeHandler from './api/reverse-geocode';
 import lookupCepByAddressHandler from './api/lookup-cep-by-address';
+import logRegistrationEventHandler from './api/log-registration-event';
 
 dotenv.config();
 
@@ -57,6 +58,7 @@ async function startServer() {
   app.post('/api/registration-assistant', withRateLimit(registrationAssistantHandler));
   app.post('/api/reverse-geocode', withRateLimit(reverseGeocodeHandler));
   app.post('/api/lookup-cep-by-address', withRateLimit(lookupCepByAddressHandler));
+  app.post('/api/log-registration-event', withRateLimit(logRegistrationEventHandler));
 
   app.use(
     '/api',

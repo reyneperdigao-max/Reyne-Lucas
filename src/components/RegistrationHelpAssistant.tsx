@@ -1151,7 +1151,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
     } else {
       addAssistantMessage({
         id: `sub-chk-${Date.now()}`,
-        text: 'Antes de enviar, confira se todos os campos obrigatórios do formulário estão preenchidos corretamente.'
+        text: 'Não conseguimos concluir o envio agora, mas todos os seus dados e fotos continuam salvos. Feche esta janela para ver o aviso detalhado no formulário e tentar novamente.'
       });
     }
   };
