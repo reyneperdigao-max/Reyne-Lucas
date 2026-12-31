@@ -1789,7 +1789,7 @@ export const RegistrationHelpAssistant: React.FC<RegistrationHelpAssistantProps>
                     <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 shadow-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-900">
-                          Como prefere enviar a frente do RG ou CNH?
+                          Como prefere enviar a frente e o verso do RG ou CNH?
                         </span>
                         <button
                           type="button"

@@ -40,6 +40,7 @@ export const IdentityEvidenceModal: React.FC<IdentityEvidenceModalProps> = ({
   onClose
 }) => {
   const [activeView, setActiveView] = useState<'document' | 'liveness'>('document');
+  const [docSide, setDocSide] = useState<'front' | 'back'>('front');
   const [zoom, setZoom] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeFrameIdx, setActiveFrameIdx] = useState(0);
@@ -59,7 +60,9 @@ export const IdentityEvidenceModal: React.FC<IdentityEvidenceModalProps> = ({
     return frames;
   }, [record]);
 
-  const hasDocument = Boolean(record?.idDocumentFront);
+  const hasFrontDoc = Boolean(record?.idDocumentFront);
+  const hasBackDoc = Boolean(record?.idDocumentBack);
+  const hasDocument = hasFrontDoc || hasBackDoc;
   const hasLiveness = livenessFrames.length > 0 || record?.livenessStatus === 'verified';
 
   // Reset view when opening a new record
@@ -68,12 +71,13 @@ export const IdentityEvidenceModal: React.FC<IdentityEvidenceModalProps> = ({
     setZoom(1);
     setIsPlaying(false);
     setActiveFrameIdx(0);
-    if (record.idDocumentFront) {
+    setDocSide(record.idDocumentFront ? 'front' : 'back');
+    if (record.idDocumentFront || record.idDocumentBack) {
       setActiveView('document');
     } else if (livenessFrames.length > 0) {
       setActiveView('liveness');
     }
-  }, [record?.id, record?.idDocumentFront, livenessFrames.length]);
+  }, [record?.id, record?.idDocumentFront, record?.idDocumentBack, livenessFrames.length]);
 
   // Sequence replay loop for guided liveness captures
   useEffect(() => {
@@ -190,79 +194,123 @@ export const IdentityEvidenceModal: React.FC<IdentityEvidenceModalProps> = ({
                 </div>
               )}
 
-              {/* ID Document View with Zoom */}
-              {activeView === 'document' && hasDocument && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-zinc-300 flex-wrap">
-                      <span className="font-semibold text-white">
-                        Frente · {record.idDocumentType || 'RG/CNH'}
-                      </span>
-                      {record.idDocumentUploadedAt && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 tabular-nums">
-                          <Clock className="w-3 h-3" />
-                          {formatDateTimePt(record.idDocumentUploadedAt)}
-                        </span>
-                      )}
-                    </div>
+              {/* ID Document View with Front/Back Switch & Zoom */}
+              {activeView === 'document' && hasDocument && (() => {
+                const showingBack = docSide === 'back' && hasBackDoc;
+                const activeDocSrc = showingBack ? record.idDocumentBack : record.idDocumentFront;
+                const activeDocTimestamp = showingBack
+                  ? record.idDocumentBackUploadedAt
+                  : record.idDocumentUploadedAt;
+                const activeSideLabel = showingBack ? 'Verso' : 'Frente';
 
-                    <div className="flex items-center gap-1 bg-white/[0.05] border border-white/[0.12] rounded-xl p-1">
-                      <button
-                        type="button"
-                        onClick={handleZoomOut}
-                        disabled={zoom <= 1}
-                        aria-label="Reduzir zoom"
-                        className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
-                      >
-                        <ZoomOut className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-[11px] font-mono text-zinc-200 px-1.5 tabular-nums min-w-[42px] text-center">
-                        {Math.round(zoom * 100)}%
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleZoomIn}
-                        disabled={zoom >= 2.5}
-                        aria-label="Aumentar zoom"
-                        className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
-                      >
-                        <ZoomIn className="w-3.5 h-3.5" />
-                      </button>
-                      {zoom > 1 && (
+                return (
+                  <div className="space-y-3">
+                    {hasFrontDoc && hasBackDoc && (
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-white/[0.12] bg-black/40 max-w-xs">
                         <button
                           type="button"
-                          onClick={handleZoomReset}
-                          aria-label="Ajustar à tela"
-                          className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                          onClick={() => {
+                            setDocSide('front');
+                            setZoom(1);
+                          }}
+                          className={cn(
+                            'py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap',
+                            !showingBack
+                              ? 'bg-white/[0.14] text-white border border-white/[0.22]'
+                              : 'text-zinc-400 hover:text-white border border-transparent'
+                          )}
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
+                          Frente
                         </button>
-                      )}
-                    </div>
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDocSide('back');
+                            setZoom(1);
+                          }}
+                          className={cn(
+                            'py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap',
+                            showingBack
+                              ? 'bg-white/[0.14] text-white border border-white/[0.22]'
+                              : 'text-zinc-400 hover:text-white border border-transparent'
+                          )}
+                        >
+                          Verso
+                        </button>
+                      </div>
+                    )}
 
-                  <div className="rounded-2xl border border-white/[0.14] bg-[#050608] overflow-auto max-h-[56dvh] custom-scrollbar">
-                    <div
-                      className="min-h-[260px] flex items-center justify-center p-2"
-                      style={zoom > 1 ? { width: `${Math.round(zoom * 100)}%` } : undefined}
-                    >
-                      <img
-                        src={record.idDocumentFront}
-                        alt={`Frente do documento de ${record.clientName}`}
-                        onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
-                        className={cn(
-                          'w-full h-auto max-h-[52dvh] object-contain rounded-xl transition-transform select-none',
-                          zoom > 1 ? 'max-h-none cursor-zoom-out' : 'cursor-zoom-in'
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs text-zinc-300 flex-wrap">
+                        <span className="font-semibold text-white">
+                          {activeSideLabel} · {record.idDocumentType || 'RG/CNH'}
+                        </span>
+                        {activeDocTimestamp && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 tabular-nums">
+                            <Clock className="w-3 h-3" />
+                            {formatDateTimePt(activeDocTimestamp)}
+                          </span>
                         )}
-                      />
-                    </div>
-                  </div>
+                      </div>
 
-                  <p className="text-[11px] text-zinc-500 text-center">
-                    Toque na imagem ou use os botões acima para ampliar e conferir os dados.
-                  </p>
-                </div>
-              )}
+                      <div className="flex items-center gap-1 bg-white/[0.05] border border-white/[0.12] rounded-xl p-1">
+                        <button
+                          type="button"
+                          onClick={handleZoomOut}
+                          disabled={zoom <= 1}
+                          aria-label="Reduzir zoom"
+                          className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="text-[11px] font-mono text-zinc-200 px-1.5 tabular-nums min-w-[42px] text-center">
+                          {Math.round(zoom * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleZoomIn}
+                          disabled={zoom >= 2.5}
+                          aria-label="Aumentar zoom"
+                          className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                        {zoom > 1 && (
+                          <button
+                            type="button"
+                            onClick={handleZoomReset}
+                            aria-label="Ajustar à tela"
+                            className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-white/[0.14] bg-[#050608] overflow-auto max-h-[56dvh] custom-scrollbar">
+                      <div
+                        className="min-h-[260px] flex items-center justify-center p-2"
+                        style={zoom > 1 ? { width: `${Math.round(zoom * 100)}%` } : undefined}
+                      >
+                        <img
+                          src={activeDocSrc}
+                          alt={`${activeSideLabel} do documento de ${record.clientName}`}
+                          onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}
+                          className={cn(
+                            'w-full h-auto max-h-[52dvh] object-contain rounded-xl transition-transform select-none',
+                            zoom > 1 ? 'max-h-none cursor-zoom-out' : 'cursor-zoom-in'
+                          )}
+                        />
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-zinc-500 text-center">
+                      Toque na imagem ou use os botões acima para ampliar e conferir os dados.
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Liveness Replay View */}
               {activeView === 'liveness' && hasLiveness && (

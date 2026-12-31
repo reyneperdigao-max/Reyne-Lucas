@@ -976,7 +976,9 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                   return reg.submittedAt;
                 }
               })();
-              const hasIdentity = Boolean(reg.idDocumentFront || reg.livenessStatus === 'verified');
+              const hasIdentity = Boolean(
+                reg.idDocumentFront || reg.idDocumentBack || reg.livenessStatus === 'verified'
+              );
               const primaryAmount =
                 reg.status === 'approved' && reg.approvedAmount
                   ? reg.approvedAmount
@@ -1102,7 +1104,7 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                           <ShieldCheck
                             className={cn(
                               'w-3.5 h-3.5 shrink-0',
-                              reg.idDocumentFront && reg.livenessStatus === 'verified'
+                              (reg.idDocumentFront || reg.idDocumentBack) && reg.livenessStatus === 'verified'
                                 ? 'text-emerald-400'
                                 : 'text-zinc-400'
                             )}
@@ -1420,6 +1422,9 @@ export const OnlineRegistrationTab: React.FC<OnlineRegistrationTabProps> = ({
                 idDocumentFront: viewingEvidenceReg.idDocumentFront,
                 idDocumentFileName: viewingEvidenceReg.idDocumentFileName,
                 idDocumentUploadedAt: viewingEvidenceReg.idDocumentUploadedAt,
+                idDocumentBack: viewingEvidenceReg.idDocumentBack,
+                idDocumentBackFileName: viewingEvidenceReg.idDocumentBackFileName,
+                idDocumentBackUploadedAt: viewingEvidenceReg.idDocumentBackUploadedAt,
                 livenessStatus: viewingEvidenceReg.livenessStatus,
                 livenessCompletedAt: viewingEvidenceReg.livenessCompletedAt,
                 livenessMethod: viewingEvidenceReg.livenessMethod,

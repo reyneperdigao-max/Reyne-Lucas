@@ -45,6 +45,7 @@ import {
   formatStructuredAddress
 } from '../utils/brFormatters';
 import { AddressFieldsInput } from './AddressFieldsInput';
+import { DocumentCameraCaptureResult, DocumentCameraModal } from './DocumentCameraModal';
 import { LivenessCheck } from './LivenessCheck';
 import {
   AssistantStage,
@@ -135,7 +136,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   const [confirmTerms, setConfirmTerms] = useState(false);
   const [notes, setNotes] = useState('');
 
-  // Identity verification states (mandatory)
+  // Identity verification states (mandatory: front + back)
   const [idDocumentType, setIdDocumentType] = useState<'RG' | 'CNH'>('RG');
   const [idDocumentFront, setIdDocumentFront] = useState<string | null>(null);
   const [idDocumentFileName, setIdDocumentFileName] = useState<string>('');
@@ -143,6 +144,13 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
   const [idDocumentUploadedAt, setIdDocumentUploadedAt] = useState<string | null>(null);
   const [isProcessingDoc, setIsProcessingDoc] = useState(false);
   const [docErrorMsg, setDocErrorMsg] = useState<string | null>(null);
+  const [idDocumentBack, setIdDocumentBack] = useState<string | null>(null);
+  const [idDocumentBackFileName, setIdDocumentBackFileName] = useState<string>('');
+  const [idDocumentBackApproxBytes, setIdDocumentBackApproxBytes] = useState<number>(0);
+  const [idDocumentBackUploadedAt, setIdDocumentBackUploadedAt] = useState<string | null>(null);
+  const [isProcessingDocBack, setIsProcessingDocBack] = useState(false);
+  const [docBackErrorMsg, setDocBackErrorMsg] = useState<string | null>(null);
+  const [docCameraSide, setDocCameraSide] = useState<'front' | 'back' | null>(null);
   const [livenessEvidence, setLivenessEvidence] = useState<LivenessEvidence | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -170,7 +178,8 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const professionDropdownRef = useRef<HTMLDivElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
-  const docCameraInputRef = useRef<HTMLInputElement>(null);
+  const docBackFileInputRef = useRef<HTMLInputElement>(null);
+  const docBackStepRef = useRef<HTMLDivElement>(null);
   const personalSectionRef = useRef<HTMLDivElement>(null);
   const addressSectionRef = useRef<HTMLDivElement>(null);
   const professionSectionRef = useRef<HTMLDivElement>(null);
@@ -263,7 +272,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         const savedDraft = loadRegistrationDraft(data.linkId);
         const savedMedia = loadRegistrationMedia(data.linkId);
         const restoredText = hasMeaningfulDraft(savedDraft);
-        const restoredMedia = Boolean(savedMedia?.idDocumentFront || savedMedia?.livenessEvidence);
+        const restoredMedia = Boolean(
+          savedMedia?.idDocumentFront || savedMedia?.idDocumentBack || savedMedia?.livenessEvidence
+        );
 
         if (savedDraft) {
           if (typeof savedDraft.fullName === 'string') setFullName(savedDraft.fullName);
@@ -321,9 +332,23 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             setIdDocumentApproxBytes(Number(savedDraft.idDocumentApproxBytes) || 0);
             setIdDocumentUploadedAt(savedDraft.idDocumentUploadedAt || new Date().toISOString());
           }
-        } else if (savedMedia?.idDocumentFront) {
-          setIdDocumentFront(savedMedia.idDocumentFront);
-          setIdDocumentUploadedAt(new Date().toISOString());
+          if (savedMedia?.idDocumentBack) {
+            setIdDocumentBack(savedMedia.idDocumentBack);
+            setIdDocumentBackFileName(savedDraft.idDocumentBackFileName || '');
+            setIdDocumentBackApproxBytes(Number(savedDraft.idDocumentBackApproxBytes) || 0);
+            setIdDocumentBackUploadedAt(
+              savedDraft.idDocumentBackUploadedAt || new Date().toISOString()
+            );
+          }
+        } else {
+          if (savedMedia?.idDocumentFront) {
+            setIdDocumentFront(savedMedia.idDocumentFront);
+            setIdDocumentUploadedAt(new Date().toISOString());
+          }
+          if (savedMedia?.idDocumentBack) {
+            setIdDocumentBack(savedMedia.idDocumentBack);
+            setIdDocumentBackUploadedAt(new Date().toISOString());
+          }
         }
 
         if (savedMedia?.livenessEvidence) {
@@ -428,7 +453,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
   const liveTermsAccepted = Boolean(confirmTerms);
 
-  const liveDocumentDone = Boolean(idDocumentFront && idDocumentUploadedAt);
+  const liveDocumentDone = Boolean(
+    idDocumentFront && idDocumentUploadedAt && idDocumentBack && idDocumentBackUploadedAt
+  );
   const liveLivenessDone = Boolean(
     livenessEvidence &&
       livenessEvidence.status === 'verified' &&
@@ -536,6 +563,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
       idDocumentFileName,
       idDocumentApproxBytes,
       idDocumentUploadedAt,
+      idDocumentBackFileName,
+      idDocumentBackApproxBytes,
+      idDocumentBackUploadedAt,
       updatedAt: new Date().toISOString()
     };
 
@@ -570,6 +600,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     idDocumentFileName,
     idDocumentApproxBytes,
     idDocumentUploadedAt,
+    idDocumentBackFileName,
+    idDocumentBackApproxBytes,
+    idDocumentBackUploadedAt,
     flushPendingDraft
   ]);
 
@@ -580,9 +613,10 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     }
     saveRegistrationMedia(linkData.linkId, {
       idDocumentFront,
+      idDocumentBack,
       livenessEvidence
     });
-  }, [linkStatus, linkData, idDocumentFront, livenessEvidence]);
+  }, [linkStatus, linkData, idDocumentFront, idDocumentBack, livenessEvidence]);
 
   useEffect(() => {
     if (!draftHydratedRef.current || linkStatus !== 'valid' || !linkData || hasSubmittedRef.current) {
@@ -730,45 +764,101 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     [simulatedAmount, simulatedInterest]
   );
 
-  const handleDocumentFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const scrollToBackStepIfMissing = useCallback(() => {
+    if (!idDocumentBack) {
+      window.setTimeout(() => {
+        docBackStepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 160);
+    }
+  }, [idDocumentBack]);
+
+  const handleDocumentFileChange = async (
+    side: 'front' | 'back',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     // Reset input so selecting the same file again still triggers onChange
     e.target.value = '';
     if (!file) return;
 
-    setDocErrorMsg(null);
+    const setErr = side === 'front' ? setDocErrorMsg : setDocBackErrorMsg;
+    const setBusy = side === 'front' ? setIsProcessingDoc : setIsProcessingDocBack;
+
+    setErr(null);
     setErrorMsg(null);
 
     const validationError = validateImageFile(file);
     if (validationError) {
-      setDocErrorMsg(validationError);
+      setErr(validationError);
       return;
     }
 
-    setIsProcessingDoc(true);
+    setBusy(true);
     try {
-      const compressed = await compressDocumentImage(file, 1024, 280000);
-      setIdDocumentFront(compressed.dataUrl);
-      setIdDocumentFileName(compressed.fileName);
-      setIdDocumentApproxBytes(compressed.approxBytes);
-      setIdDocumentUploadedAt(new Date().toISOString());
+      // Compress each side to <= 260 KB data URL so front + back + 3 liveness frames stay well under Firestore 1 MiB limit
+      const compressed = await compressDocumentImage(file, 1024, 260000);
+      const uploadedAt = new Date().toISOString();
+      if (side === 'front') {
+        setIdDocumentFront(compressed.dataUrl);
+        setIdDocumentFileName(compressed.fileName);
+        setIdDocumentApproxBytes(compressed.approxBytes);
+        setIdDocumentUploadedAt(uploadedAt);
+        scrollToBackStepIfMissing();
+      } else {
+        setIdDocumentBack(compressed.dataUrl);
+        setIdDocumentBackFileName(compressed.fileName);
+        setIdDocumentBackApproxBytes(compressed.approxBytes);
+        setIdDocumentBackUploadedAt(uploadedAt);
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error
           ? err.message
           : 'Não foi possível processar a imagem do documento. Tente novamente.';
-      setDocErrorMsg(msg);
+      setErr(msg);
     } finally {
-      setIsProcessingDoc(false);
+      setBusy(false);
     }
   };
 
-  const handleClearDocument = () => {
-    setIdDocumentFront(null);
-    setIdDocumentFileName('');
-    setIdDocumentApproxBytes(0);
-    setIdDocumentUploadedAt(null);
-    setDocErrorMsg(null);
+  const handleDocumentCameraCapture = (result: DocumentCameraCaptureResult) => {
+    const activeSide = docCameraSide;
+    setDocCameraSide(null);
+    if (!activeSide) return;
+
+    const uploadedAt = new Date().toISOString();
+    setErrorMsg(null);
+
+    if (activeSide === 'front') {
+      setDocErrorMsg(null);
+      setIdDocumentFront(result.dataUrl);
+      setIdDocumentFileName(result.fileName);
+      setIdDocumentApproxBytes(result.approxBytes);
+      setIdDocumentUploadedAt(uploadedAt);
+      scrollToBackStepIfMissing();
+    } else {
+      setDocBackErrorMsg(null);
+      setIdDocumentBack(result.dataUrl);
+      setIdDocumentBackFileName(result.fileName);
+      setIdDocumentBackApproxBytes(result.approxBytes);
+      setIdDocumentBackUploadedAt(uploadedAt);
+    }
+  };
+
+  const handleClearDocument = (side: 'front' | 'back') => {
+    if (side === 'front') {
+      setIdDocumentFront(null);
+      setIdDocumentFileName('');
+      setIdDocumentApproxBytes(0);
+      setIdDocumentUploadedAt(null);
+      setDocErrorMsg(null);
+    } else {
+      setIdDocumentBack(null);
+      setIdDocumentBackFileName('');
+      setIdDocumentBackApproxBytes(0);
+      setIdDocumentBackUploadedAt(null);
+      setDocBackErrorMsg(null);
+    }
   };
 
   const handleResetLocalDraft = () => {
@@ -799,8 +889,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     setIdDocumentFileName('');
     setIdDocumentApproxBytes(0);
     setIdDocumentUploadedAt(null);
+    setIdDocumentBack(null);
+    setIdDocumentBackFileName('');
+    setIdDocumentBackApproxBytes(0);
+    setIdDocumentBackUploadedAt(null);
+    setDocCameraSide(null);
     setLivenessEvidence(null);
     setDocErrorMsg(null);
+    setDocBackErrorMsg(null);
     setErrorMsg(null);
     setHasRestoredDraft(false);
   };
@@ -1249,9 +1345,16 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
     }
 
     if (!idDocumentFront || !idDocumentUploadedAt) {
-      setDocErrorMsg('Anexe ou fotografe a frente do seu RG ou CNH para continuar.');
-      setErrorMsg('Envie a foto da frente do seu documento de identidade (RG ou CNH) antes de finalizar.');
+      setDocErrorMsg(`Anexe ou fotografe a frente do seu ${idDocumentType} para continuar.`);
+      setErrorMsg(`Envie a foto da frente do seu ${idDocumentType} antes de finalizar.`);
       docSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return false;
+    }
+
+    if (!idDocumentBack || !idDocumentBackUploadedAt) {
+      setDocBackErrorMsg(`Anexe ou fotografe o verso do seu ${idDocumentType} para continuar.`);
+      setErrorMsg(`Envie a foto do verso do seu ${idDocumentType} antes de finalizar.`);
+      docBackStepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
 
@@ -1288,6 +1391,9 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
         idDocumentFront,
         idDocumentFileName: (idDocumentFileName || `${idDocumentType.toLowerCase()}_frente.jpg`).slice(0, 150),
         idDocumentUploadedAt,
+        idDocumentBack,
+        idDocumentBackFileName: (idDocumentBackFileName || `${idDocumentType.toLowerCase()}_verso.jpg`).slice(0, 150),
+        idDocumentBackUploadedAt,
         livenessStatus: livenessEvidence.status,
         livenessCompletedAt: livenessEvidence.completedAt,
         livenessMethod: livenessEvidence.method,
@@ -1479,7 +1585,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
               <div className="pt-3 border-t border-slate-200 grid grid-cols-2 gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Frente {submittedSummary.documentType}</span>
+                  <span>Frente e verso {submittedSummary.documentType}</span>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -2254,7 +2360,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </div>
           </div>
 
-          {/* Section 5: Documento de Identidade (Frente RG/CNH) */}
+          {/* Section 5: Documento de Identidade (Frente e Verso RG/CNH) */}
           <div
             ref={docSectionRef}
             className="bg-white border border-slate-200/95 rounded-2xl shadow-[0_6px_24px_rgba(15,23,42,0.05)] scroll-mt-4"
@@ -2269,17 +2375,21 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                     5. Documento de Identidade *
                   </h2>
                   <p className="text-[11px] sm:text-xs text-slate-500">
-                    Foto nítida da frente do seu RG ou CNH
+                    Envie frente e verso do seu {idDocumentType}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                {idDocumentFront && (
+                {liveDocumentDone ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Anexado
+                    2/2 anexados
                   </span>
-                )}
+                ) : (idDocumentFront || idDocumentBack) ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0 whitespace-nowrap">
+                    1/2 anexado
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setIsHelpOpen(true)}
@@ -2294,145 +2404,282 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             <div className="p-4 sm:p-6 space-y-4">
               {/* Document type selector */}
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/90">
-              {(['RG', 'CNH'] as const).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setIdDocumentType(type)}
-                  className={cn(
-                    'py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap',
-                    idDocumentType === type
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                {(['RG', 'CNH'] as const).map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setIdDocumentType(type)}
+                    className={cn(
+                      'py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap',
+                      idDocumentType === type
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    )}
+                  >
+                    <IdCard className="w-3.5 h-3.5 shrink-0" />
+                    {type === 'RG' ? 'RG (Identidade)' : 'CNH (Motorista)'}
+                  </button>
+                ))}
+              </div>
+
+              {/* Hidden file inputs for gallery upload */}
+              <input
+                ref={docFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleDocumentFileChange('front', e)}
+                className="hidden"
+              />
+              <input
+                ref={docBackFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleDocumentFileChange('back', e)}
+                className="hidden"
+              />
+
+              {/* Step 1: Frente do Documento */}
+              <div className="rounded-xl border border-slate-200/95 bg-slate-50/75 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        'w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0',
+                        idDocumentFront
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-900 text-white'
+                      )}
+                    >
+                      {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5" /> : '1'}
+                    </span>
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      Frente do {idDocumentType} *
+                    </p>
+                  </div>
+                  {idDocumentFront && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
+                      Concluído
+                    </span>
                   )}
-                >
-                  <IdCard className="w-3.5 h-3.5 shrink-0" />
-                  {type === 'RG' ? 'RG (Identidade)' : 'CNH (Motorista)'}
-                </button>
-              ))}
-            </div>
+                </div>
 
-            {/* Hidden inputs for gallery upload and mobile camera */}
-            <input
-              ref={docFileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handleDocumentFileChange}
-              className="hidden"
-            />
-            <input
-              ref={docCameraInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              onChange={handleDocumentFileChange}
-              className="hidden"
-            />
+                {docErrorMsg && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                    <span>{docErrorMsg}</span>
+                  </div>
+                )}
 
-            {docErrorMsg && (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-                <span>{docErrorMsg}</span>
-              </div>
-            )}
-
-            {isProcessingDoc ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-7 flex flex-col items-center justify-center gap-3 text-center">
-                <div className="w-7 h-7 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
-                <p className="text-xs font-medium text-slate-600">
-                  Otimizando e validando imagem do documento...
-                </p>
-              </div>
-            ) : idDocumentFront ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-800 shrink-0 shadow-xs">
-                      <IdCard className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-xs sm:text-sm font-semibold text-slate-900">
-                          Documento recebido
+                {isProcessingDoc ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col items-center justify-center gap-2.5 text-center">
+                    <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
+                    <p className="text-xs font-medium text-slate-600">
+                      Processando frente do {idDocumentType}...
+                    </p>
+                  </div>
+                ) : idDocumentFront ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={idDocumentFront}
+                        alt={`Frente do ${idDocumentType}`}
+                        className="w-20 h-14 rounded-lg object-cover border border-slate-200 bg-slate-100 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900">
+                          Frente recebida
                         </p>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          Concluído
-                        </span>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {idDocumentFileName || `${idDocumentType}_frente.jpg`}
+                          {idDocumentApproxBytes > 0 ? ` · ${formatBytesCompact(idDocumentApproxBytes)}` : ''}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                        Frente · {idDocumentType} · {idDocumentFileName || `${idDocumentType}_frente.jpg`}
-                        {idDocumentApproxBytes > 0 ? ` · ${formatBytesCompact(idDocumentApproxBytes)}` : ''}
-                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setDocCameraSide('front')}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Refazer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => docFileInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Trocar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleClearDocument('front')}
+                        aria-label={`Remover frente do ${idDocumentType}`}
+                        className="p-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-300 hover:border-red-300 text-slate-500 hover:text-red-600 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => docCameraInputRef.current?.click()}
-                    className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Refazer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => docFileInputRef.current?.click()}
-                    className="px-3 py-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Trocar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClearDocument}
-                    aria-label="Remover foto do documento"
-                    className="p-2 rounded-lg bg-white hover:bg-red-50 border border-slate-300 hover:border-red-300 text-slate-500 hover:text-red-600 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 space-y-4">
-                <div className="flex flex-col items-center text-center space-y-1.5">
-                  <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-700 shadow-xs">
-                    <IdCard className="w-5 h-5" />
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+                      Retire do plástico, evite reflexos e deixe os dados nítidos.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setDocCameraSide('front')}
+                        className="py-3 px-4 rounded-xl bg-slate-900 text-white hover:bg-black active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm"
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        Fotografar Frente
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => docFileInputRef.current?.click()}
+                        className="py-3 px-4 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                      >
+                        <Upload className="w-4 h-4 shrink-0" />
+                        Escolher Arquivo
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">
-                    Envie a frente do seu {idDocumentType}
-                  </p>
-                  <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed max-w-sm">
-                    Retire do plástico, evite reflexos e deixe foto, nome e CPF legíveis.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => docCameraInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-slate-900 text-white hover:bg-black active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shadow-sm"
-                  >
-                    <Camera className="w-4 h-4 shrink-0" />
-                    Fotografar Frente
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => docFileInputRef.current?.click()}
-                    className="py-3 px-4 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-                  >
-                    <Upload className="w-4 h-4 shrink-0" />
-                    Escolher Arquivo
-                  </button>
-                </div>
-
-                <p className="text-center text-[11px] text-slate-500">
-                  JPG, PNG ou WEBP · Máximo 10 MB
-                </p>
+                )}
               </div>
-            )}
+
+              {/* Step 2: Verso do Documento (mandatory — highlights automatically once front is confirmed) */}
+              <div
+                ref={docBackStepRef}
+                className={cn(
+                  'rounded-xl border p-4 space-y-3 scroll-mt-4 transition-colors',
+                  idDocumentFront && !idDocumentBack
+                    ? 'border-slate-400 bg-white shadow-[0_4px_16px_rgba(15,23,42,0.06)]'
+                    : 'border-slate-200/95 bg-slate-50/75'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        'w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0',
+                        idDocumentBack
+                          ? 'bg-emerald-600 text-white'
+                          : idDocumentFront
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                      )}
+                    >
+                      {idDocumentBack ? <CheckCircle2 className="w-3.5 h-3.5" /> : '2'}
+                    </span>
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      Verso do {idDocumentType} *
+                    </p>
+                  </div>
+                  {idDocumentBack && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 shrink-0 whitespace-nowrap">
+                      Concluído
+                    </span>
+                  )}
+                </div>
+
+                {docBackErrorMsg && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                    <span>{docBackErrorMsg}</span>
+                  </div>
+                )}
+
+                {isProcessingDocBack ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-6 flex flex-col items-center justify-center gap-2.5 text-center">
+                    <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin" />
+                    <p className="text-xs font-medium text-slate-600">
+                      Processando verso do {idDocumentType}...
+                    </p>
+                  </div>
+                ) : idDocumentBack ? (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={idDocumentBack}
+                        alt={`Verso do ${idDocumentType}`}
+                        className="w-20 h-14 rounded-lg object-cover border border-slate-200 bg-slate-100 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-900">
+                          Verso recebido
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {idDocumentBackFileName || `${idDocumentType}_verso.jpg`}
+                          {idDocumentBackApproxBytes > 0 ? ` · ${formatBytesCompact(idDocumentBackApproxBytes)}` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setDocCameraSide('back')}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Refazer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => docBackFileInputRef.current?.click()}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        Trocar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleClearDocument('back')}
+                        aria-label={`Remover verso do ${idDocumentType}`}
+                        className="p-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-300 hover:border-red-300 text-slate-500 hover:text-red-600 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+                      Agora vire o documento e fotografe o verso com todos os dados legíveis.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setDocCameraSide('back')}
+                        className={cn(
+                          'py-3 px-4 rounded-xl active:scale-[0.99] text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap',
+                          idDocumentFront
+                            ? 'bg-slate-900 text-white hover:bg-black shadow-sm'
+                            : 'bg-slate-200 text-slate-800 hover:bg-slate-300'
+                        )}
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        Fotografar Verso
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => docBackFileInputRef.current?.click()}
+                        className="py-3 px-4 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 active:scale-[0.99] text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                      >
+                        <Upload className="w-4 h-4 shrink-0" />
+                        Escolher Arquivo
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-center text-[11px] text-slate-500">
+                JPG, PNG ou WEBP · Máximo 10 MB por foto
+              </p>
             </div>
           </div>
 
@@ -2527,7 +2774,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
             </label>
 
             {/* Compact Verification Status Checklist */}
-            {(!idDocumentFront || !liveLivenessDone) && (
+            {(!liveDocumentDone || !liveLivenessDone) && (
               <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 space-y-1.5">
                 <p className="text-[11px] font-semibold text-slate-500">
                   Etapas obrigatórias para liberar o envio:
@@ -2535,7 +2782,11 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
                 <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
                   <span className={cn('flex items-center gap-1.5', idDocumentFront ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
                     {idDocumentFront ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-                    Foto frente ({idDocumentType})
+                    Frente ({idDocumentType})
+                  </span>
+                  <span className={cn('flex items-center gap-1.5', idDocumentBack ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
+                    {idDocumentBack ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                    Verso ({idDocumentType})
                   </span>
                   <span className={cn('flex items-center gap-1.5', liveLivenessDone ? 'text-emerald-700 font-semibold' : 'text-slate-600')}>
                     {liveLivenessDone ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
@@ -2547,7 +2798,7 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
 
             <button
               type="submit"
-              disabled={isSubmitting || isProcessingDoc}
+              disabled={isSubmitting || isProcessingDoc || isProcessingDocBack}
               className="w-full py-4 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm uppercase tracking-[0.14em] shadow-[0_12px_28px_rgba(15,23,42,0.2)] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-60"
             >
               {isSubmitting ? (
@@ -2615,10 +2866,22 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           document.body
         )}
 
+      <DocumentCameraModal
+        isOpen={docCameraSide !== null}
+        side={docCameraSide ?? 'front'}
+        documentType={idDocumentType}
+        onCapture={handleDocumentCameraCapture}
+        onFallbackFile={() => {
+          const targetRef = docCameraSide === 'back' ? docBackFileInputRef : docFileInputRef;
+          targetRef.current?.click();
+        }}
+        onClose={() => setDocCameraSide(null)}
+      />
+
       <RegistrationHelpAssistant
         formSnapshot={liveFormSnapshot}
         livenessEvidence={livenessEvidence}
-        documentUploadedAt={idDocumentUploadedAt}
+        documentUploadedAt={liveDocumentDone ? idDocumentBackUploadedAt || idDocumentUploadedAt : null}
         isOpen={isHelpOpen}
         isSubmitting={isSubmitting}
         onOpenChange={setIsHelpOpen}
@@ -2649,8 +2912,14 @@ export const PublicRegistrationPage: React.FC<PublicRegistrationPageProps> = ({ 
           setErrorMsg(null);
         }}
         onLivenessReset={() => setLivenessEvidence(null)}
-        onTriggerDocumentCamera={() => docCameraInputRef.current?.click()}
-        onTriggerDocumentFile={() => docFileInputRef.current?.click()}
+        onTriggerDocumentCamera={() => setDocCameraSide(!idDocumentFront ? 'front' : 'back')}
+        onTriggerDocumentFile={() => {
+          if (!idDocumentFront) {
+            docFileInputRef.current?.click();
+          } else {
+            docBackFileInputRef.current?.click();
+          }
+        }}
         onSubmitRegistration={submitRegistration}
       />
     </div>

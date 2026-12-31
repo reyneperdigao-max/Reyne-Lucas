@@ -28,11 +28,15 @@ export interface RegistrationDraftData {
   idDocumentFileName: string;
   idDocumentApproxBytes: number;
   idDocumentUploadedAt: string | null;
+  idDocumentBackFileName?: string;
+  idDocumentBackApproxBytes?: number;
+  idDocumentBackUploadedAt?: string | null;
   updatedAt: string;
 }
 
 export interface RegistrationDraftMedia {
   idDocumentFront: string | null;
+  idDocumentBack: string | null;
   livenessEvidence: LivenessEvidence | null;
 }
 
@@ -74,7 +78,7 @@ export function hasMeaningfulDraft(draft: Partial<RegistrationDraftData> | null 
   if (draft.pixKey?.trim() || draft.bankName?.trim() || draft.bankAccount?.trim()) return true;
   if (draft.notes?.trim()) return true;
   if (draft.confirmTerms || draft.confirmSameHolder) return true;
-  if (draft.idDocumentUploadedAt) return true;
+  if (draft.idDocumentUploadedAt || draft.idDocumentBackUploadedAt) return true;
   return false;
 }
 
@@ -107,7 +111,7 @@ export function saveRegistrationMedia(linkId: string, media: RegistrationDraftMe
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     const key = getMediaStorageKey(linkId);
-    if (!media.idDocumentFront && !media.livenessEvidence) {
+    if (!media.idDocumentFront && !media.idDocumentBack && !media.livenessEvidence) {
       window.localStorage.removeItem(key);
       return;
     }
@@ -130,6 +134,11 @@ export function loadRegistrationMedia(linkId: string): RegistrationDraftMedia | 
         typeof parsed.idDocumentFront === 'string' &&
         parsed.idDocumentFront.startsWith('data:image/')
           ? parsed.idDocumentFront
+          : null,
+      idDocumentBack:
+        typeof parsed.idDocumentBack === 'string' &&
+        parsed.idDocumentBack.startsWith('data:image/')
+          ? parsed.idDocumentBack
           : null,
       livenessEvidence:
         parsed.livenessEvidence &&

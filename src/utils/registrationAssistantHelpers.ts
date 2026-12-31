@@ -840,7 +840,7 @@ export function inspectRegistrationProgress(
       label: 'Documentação',
       stage: 'document',
       prompt:
-        'Agora precisamos apenas da foto da frente do seu RG ou CNH, fora do plástico e em local bem iluminado.',
+        'Agora precisamos da foto da frente e do verso do seu RG ou CNH, fora do plástico e em local bem iluminado.',
       action: 'upload_document'
     };
   } else if (!livenessDone) {

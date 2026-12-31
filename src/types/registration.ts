@@ -73,6 +73,9 @@ export interface ClientRegistration {
   idDocumentFront?: string;
   idDocumentFileName?: string;
   idDocumentUploadedAt?: string;
+  idDocumentBack?: string;
+  idDocumentBackFileName?: string;
+  idDocumentBackUploadedAt?: string;
   livenessStatus?: 'verified';
   livenessCompletedAt?: string;
   livenessMethod?: 'face_detector_guided' | 'motion_guided';
@@ -93,6 +96,9 @@ export interface IdentityVerificationRecord {
   idDocumentFront?: string;
   idDocumentFileName?: string;
   idDocumentUploadedAt?: string;
+  idDocumentBack?: string;
+  idDocumentBackFileName?: string;
+  idDocumentBackUploadedAt?: string;
   livenessStatus?: 'verified';
   livenessCompletedAt?: string;
   livenessMethod?: 'face_detector_guided' | 'motion_guided';

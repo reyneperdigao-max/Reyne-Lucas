@@ -3926,6 +3926,7 @@ export default function App() {
 
       const hasVerificationEvidence = Boolean(
         isValidJpegStr(reg.idDocumentFront, 320000) ||
+        isValidJpegStr(reg.idDocumentBack, 320000) ||
         reg.livenessStatus === 'verified' ||
         isValidJpegStr(reg.livenessFrontSnapshot, 90000) ||
         isValidJpegStr(reg.livenessLeftSnapshot, 90000) ||
@@ -3963,6 +3964,7 @@ export default function App() {
       if (hasVerificationEvidence) {
         const trimmedCpf = (reg.cpf || '').trim().slice(0, 20);
         const trimmedFileName = (reg.idDocumentFileName || '').trim().slice(0, 150);
+        const trimmedBackFileName = (reg.idDocumentBackFileName || '').trim().slice(0, 150);
         const allowedSteps = ['center', 'left', 'right'];
         const sanitizedSteps = Array.isArray(reg.livenessSteps)
           ? reg.livenessSteps.filter((s): s is string => typeof s === 'string' && allowedSteps.includes(s)).slice(0, 5)
@@ -3978,6 +3980,9 @@ export default function App() {
           ...(isValidJpegStr(reg.idDocumentFront, 320000) ? { idDocumentFront: reg.idDocumentFront } : {}),
           ...(trimmedFileName ? { idDocumentFileName: trimmedFileName } : {}),
           ...(reg.idDocumentUploadedAt ? { idDocumentUploadedAt: reg.idDocumentUploadedAt.slice(0, 50) } : {}),
+          ...(isValidJpegStr(reg.idDocumentBack, 320000) ? { idDocumentBack: reg.idDocumentBack } : {}),
+          ...(trimmedBackFileName ? { idDocumentBackFileName: trimmedBackFileName } : {}),
+          ...(reg.idDocumentBackUploadedAt ? { idDocumentBackUploadedAt: reg.idDocumentBackUploadedAt.slice(0, 50) } : {}),
           ...(reg.livenessStatus === 'verified' ? { livenessStatus: 'verified' } : {}),
           ...(reg.livenessCompletedAt ? { livenessCompletedAt: reg.livenessCompletedAt.slice(0, 50) } : {}),
           ...(reg.livenessMethod === 'face_detector_guided' || reg.livenessMethod === 'motion_guided' ? { livenessMethod: reg.livenessMethod } : {}),
@@ -4105,6 +4110,9 @@ export default function App() {
       idDocumentFront: reg.idDocumentFront,
       idDocumentFileName: reg.idDocumentFileName,
       idDocumentUploadedAt: reg.idDocumentUploadedAt,
+      idDocumentBack: reg.idDocumentBack,
+      idDocumentBackFileName: reg.idDocumentBackFileName,
+      idDocumentBackUploadedAt: reg.idDocumentBackUploadedAt,
       livenessStatus: reg.livenessStatus,
       livenessCompletedAt: reg.livenessCompletedAt,
       livenessMethod: reg.livenessMethod,
@@ -4133,13 +4141,13 @@ export default function App() {
         }
       }
 
-      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.livenessStatus === 'verified')) {
+      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.idDocumentBack || matchedReg.livenessStatus === 'verified')) {
         setClientEvidenceRecord(buildFallbackRecord(matchedReg));
       } else {
         setClientEvidenceError('Nenhuma evidência de verificação encontrada para este cliente.');
       }
     } catch {
-      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.livenessStatus === 'verified')) {
+      if (matchedReg && (matchedReg.idDocumentFront || matchedReg.idDocumentBack || matchedReg.livenessStatus === 'verified')) {
         setClientEvidenceRecord(buildFallbackRecord(matchedReg));
       } else {
         setClientEvidenceError('Não foi possível carregar as evidências agora. Tente novamente.');
@@ -14264,7 +14272,7 @@ export default function App() {
         );
         const hasLinkedEvidence = Boolean(
           linkedLoanVerificationId ||
-          (matchedEvidenceReg && (matchedEvidenceReg.idDocumentFront || matchedEvidenceReg.livenessStatus === 'verified'))
+          (matchedEvidenceReg && (matchedEvidenceReg.idDocumentFront || matchedEvidenceReg.idDocumentBack || matchedEvidenceReg.livenessStatus === 'verified'))
         );
 
         return (
@@ -14634,7 +14642,11 @@ export default function App() {
                               Evidências de Verificação
                             </p>
                             <p className="text-[11px] text-zinc-400 truncate">
-                              {matchedEvidenceReg?.idDocumentType ? `Frente ${matchedEvidenceReg.idDocumentType}` : 'Documento'} · Prova de vida
+                              {matchedEvidenceReg?.idDocumentType
+                                ? matchedEvidenceReg.idDocumentBack
+                                  ? `Frente e verso ${matchedEvidenceReg.idDocumentType}`
+                                  : `Frente ${matchedEvidenceReg.idDocumentType}`
+                                : 'Documento'} · Prova de vida
                             </p>
                           </div>
                         </div>

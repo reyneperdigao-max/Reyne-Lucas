@@ -88,7 +88,7 @@ export const RegistrationDetailModal: React.FC<RegistrationDetailModalProps> = (
     ? `#${registration.linkId.slice(-6).toUpperCase()}`
     : `#${registration.id.slice(-6).toUpperCase()}`;
 
-  const hasDocument = Boolean(registration.idDocumentFront);
+  const hasDocument = Boolean(registration.idDocumentFront || registration.idDocumentBack);
   const hasLiveness =
     registration.livenessStatus === 'verified' ||
     Boolean(
@@ -430,7 +430,11 @@ export const RegistrationDetailModal: React.FC<RegistrationDetailModalProps> = (
                     {hasDocument && (
                       <span className="inline-flex items-center gap-1.5">
                         <IdCard className="w-3.5 h-3.5 text-zinc-300" />
-                        Frente {registration.idDocumentType || 'RG/CNH'}
+                        {registration.idDocumentFront && registration.idDocumentBack
+                          ? `Frente e verso ${registration.idDocumentType || 'RG/CNH'}`
+                          : registration.idDocumentBack
+                          ? `Verso ${registration.idDocumentType || 'RG/CNH'}`
+                          : `Frente ${registration.idDocumentType || 'RG/CNH'}`}
                       </span>
                     )}
                     {hasLiveness && (

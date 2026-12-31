@@ -275,6 +275,7 @@ service cloud.firestore {
     function hasRequiredIdentityVerification(data) {
       return data.keys().hasAll([
                'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+               'idDocumentBack', 'idDocumentBackFileName', 'idDocumentBackUploadedAt',
                'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
                'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot'
              ]) &&
@@ -296,6 +297,7 @@ service cloud.firestore {
         'receivingDetails', 'notes', 'status', 'submittedAt', 'approvedAt',
         'approvedAmount', 'loanId',
         'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+        'idDocumentBack', 'idDocumentBackFileName', 'idDocumentBackUploadedAt',
         'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
         'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot'
       ];
@@ -329,6 +331,9 @@ service cloud.firestore {
              (!('idDocumentFront' in data) || isValidJpegDataUrl(data.idDocumentFront, 100, 320000)) &&
              (!('idDocumentFileName' in data) || (data.idDocumentFileName is string && data.idDocumentFileName.size() > 0 && data.idDocumentFileName.size() <= 150)) &&
              (!('idDocumentUploadedAt' in data) || (data.idDocumentUploadedAt is string && data.idDocumentUploadedAt.size() <= 50)) &&
+             (!('idDocumentBack' in data) || isValidJpegDataUrl(data.idDocumentBack, 100, 320000)) &&
+             (!('idDocumentBackFileName' in data) || (data.idDocumentBackFileName is string && data.idDocumentBackFileName.size() > 0 && data.idDocumentBackFileName.size() <= 150)) &&
+             (!('idDocumentBackUploadedAt' in data) || (data.idDocumentBackUploadedAt is string && data.idDocumentBackUploadedAt.size() <= 50)) &&
              (!('livenessStatus' in data) || data.livenessStatus in ['verified']) &&
              (!('livenessCompletedAt' in data) || (data.livenessCompletedAt is string && data.livenessCompletedAt.size() <= 50)) &&
              (!('livenessMethod' in data) || data.livenessMethod in ['face_detector_guided', 'motion_guided']) &&
@@ -343,6 +348,7 @@ service cloud.firestore {
       let allowedFields = [
         'uid', 'registrationId', 'loanId', 'clientName', 'clientCpf',
         'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+        'idDocumentBack', 'idDocumentBackFileName', 'idDocumentBackUploadedAt',
         'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
         'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot',
         'savedAt'
@@ -359,6 +365,9 @@ service cloud.firestore {
              (!('idDocumentFront' in data) || isValidJpegDataUrl(data.idDocumentFront, 100, 320000)) &&
              (!('idDocumentFileName' in data) || (data.idDocumentFileName is string && data.idDocumentFileName.size() > 0 && data.idDocumentFileName.size() <= 150)) &&
              (!('idDocumentUploadedAt' in data) || (data.idDocumentUploadedAt is string && data.idDocumentUploadedAt.size() <= 50)) &&
+             (!('idDocumentBack' in data) || isValidJpegDataUrl(data.idDocumentBack, 100, 320000)) &&
+             (!('idDocumentBackFileName' in data) || (data.idDocumentBackFileName is string && data.idDocumentBackFileName.size() > 0 && data.idDocumentBackFileName.size() <= 150)) &&
+             (!('idDocumentBackUploadedAt' in data) || (data.idDocumentBackUploadedAt is string && data.idDocumentBackUploadedAt.size() <= 50)) &&
              (!('livenessStatus' in data) || data.livenessStatus in ['verified']) &&
              (!('livenessCompletedAt' in data) || (data.livenessCompletedAt is string && data.livenessCompletedAt.size() <= 50)) &&
              (!('livenessMethod' in data) || data.livenessMethod in ['face_detector_guided', 'motion_guided']) &&
