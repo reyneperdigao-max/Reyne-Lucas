@@ -348,6 +348,48 @@
         "savedAt": { "type": "string", "format": "date-time", "maxLength": 50 }
       },
       "required": ["uid", "clientName", "savedAt"]
+    },
+    "registration_draft": {
+      "title": "Registration Draft",
+      "description": "Progressive server-side draft saved while a client fills an active registration link so the lender can pull stuck registrations.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "linkId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "cpf": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 256 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 300 },
+        "profession": { "type": "string", "maxLength": 100 },
+        "monthlyIncome": { "type": "number" },
+        "requestedAmount": { "type": "number" },
+        "receivingType": { "type": "string", "enum": ["PIX", "CONTA_BANCARIA"] },
+        "pixKeyType": { "type": "string", "maxLength": 30 },
+        "pixKey": { "type": "string", "maxLength": 200 },
+        "bankName": { "type": "string", "maxLength": 100 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "receivingDetails": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "confirmSameHolder": { "type": "boolean" },
+        "confirmTerms": { "type": "boolean" },
+        "idDocumentType": { "type": "string", "enum": ["RG", "CNH"] },
+        "idDocumentFront": { "type": "string", "maxLength": 320000 },
+        "idDocumentFileName": { "type": "string", "maxLength": 150 },
+        "idDocumentUploadedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "idDocumentBack": { "type": "string", "maxLength": 320000 },
+        "idDocumentBackFileName": { "type": "string", "maxLength": 150 },
+        "idDocumentBackUploadedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessStatus": { "type": "string", "enum": ["verified"] },
+        "livenessCompletedAt": { "type": "string", "format": "date-time", "maxLength": 50 },
+        "livenessMethod": { "type": "string", "enum": ["face_detector_guided", "motion_guided"] },
+        "livenessSteps": { "type": "array" },
+        "livenessFrontSnapshot": { "type": "string", "maxLength": 90000 },
+        "livenessLeftSnapshot": { "type": "string", "maxLength": 90000 },
+        "livenessRightSnapshot": { "type": "string", "maxLength": 90000 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 50 }
+      },
+      "required": ["uid", "linkId", "updatedAt"]
     }
   },
   "firestore": {
@@ -386,6 +428,10 @@
     "/identity_verifications/{verificationId}": {
       "schema": "identity_verification",
       "description": "Durable identity verification evidence owned by the lender."
+    },
+    "/registration_drafts/{linkId}": {
+      "schema": "registration_draft",
+      "description": "Progressive cloud draft for an active registration link (write-only for public link holder, read/delete strictly for owning lender)."
     }
   }
 }

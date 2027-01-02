@@ -108,3 +108,40 @@ export interface IdentityVerificationRecord {
   livenessRightSnapshot?: string;
   savedAt?: string;
 }
+
+export interface RegistrationCloudDraft {
+  uid: string;
+  linkId: string;
+  fullName?: string;
+  cpf?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  profession?: string;
+  monthlyIncome?: number;
+  requestedAmount?: number;
+  receivingType?: 'PIX' | 'CONTA_BANCARIA';
+  pixKeyType?: string;
+  pixKey?: string;
+  bankName?: string;
+  accountHolder?: string;
+  receivingDetails?: string;
+  notes?: string;
+  confirmSameHolder?: boolean;
+  confirmTerms?: boolean;
+  idDocumentType?: 'RG' | 'CNH';
+  idDocumentFront?: string;
+  idDocumentFileName?: string;
+  idDocumentUploadedAt?: string;
+  idDocumentBack?: string;
+  idDocumentBackFileName?: string;
+  idDocumentBackUploadedAt?: string;
+  livenessStatus?: 'verified';
+  livenessCompletedAt?: string;
+  livenessMethod?: 'face_detector_guided' | 'motion_guided';
+  livenessSteps?: string[];
+  livenessFrontSnapshot?: string;
+  livenessLeftSnapshot?: string;
+  livenessRightSnapshot?: string;
+  updatedAt: string;
+}

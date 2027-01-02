@@ -4859,10 +4859,8 @@ export default function App() {
     const cleanAddress = transferForm.clientAddress.trim().slice(0, 300);
     const cleanReason = transferForm.reason.trim().slice(0, 300);
 
-    // Todo o valor devido atual (capital + juros acumulados) passa a compor Capital para o responsável
-    const addedCapital = Math.round(
-      (transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital) * 100
-    ) / 100;
+    // Apenas o saldo de capital principal em aberto é transferido (juros do contrato de origem nunca entram no capital)
+    const fallbackPrincipal = Math.max(0, Math.round((Number(transferringLoan.capital) || 0) * 100) / 100);
     const rawRatePercent = parseLocaleNumber(transferForm.interestRate);
     const safeRatePercent = !isNaN(rawRatePercent) && rawRatePercent >= 0 ? Math.min(rawRatePercent, 1000) : 0;
     const nextInterestRate = Math.round((safeRatePercent / 100) * 10000) / 10000;
@@ -4884,6 +4882,10 @@ export default function App() {
       } catch {
         // Use in-memory loan data if network is slow
       }
+      const addedCapital = Math.max(
+        0,
+        Math.round((Number(sourceRaw.capital ?? fallbackPrincipal) || 0) * 100) / 100
+      );
       const transferTimestamp = new Date().toISOString();
       const actionRef = doc(collection(db, 'actions'));
 
@@ -4931,7 +4933,7 @@ export default function App() {
         } catch {
           // Use in-memory target loan data if network is slow
         }
-        const prevTargetCapital = Number(targetRaw.capital ?? selectedTargetLoan.capital) || 0;
+        const prevTargetCapital = Math.max(0, Math.round((Number(targetRaw.capital ?? selectedTargetLoan.capital) || 0) * 100) / 100);
         const prevTargetRate = Number(targetRaw.interestRate ?? selectedTargetLoan.interestRate) || 0;
         const prevTargetTotal = Number(targetRaw.totalBruto ?? Math.round(prevTargetCapital * (1 + prevTargetRate) * 100) / 100) || 0;
         const keptDueDate = String(targetRaw.dueDate || selectedTargetLoan.dueDate).slice(0, 20);
@@ -5060,7 +5062,7 @@ export default function App() {
         setTransferReceiptLoan(updatedLoanSnapshot);
         setViewingReceipt({ id: actionRef.id, ...actionPayload } as SystemAction);
       } else {
-        // Responsável ainda não possui contrato ativo: reatribui contrato convertendo saldo total em Capital
+        // Responsável ainda não possui contrato ativo: reatribui apenas o capital em aberto e recalcula os juros
         const finalDueDate = (transferForm.dueDate || transferringLoan.dueDate).slice(0, 20);
         const nextTotalBruto = Math.round(addedCapital * (1 + nextInterestRate) * 100) / 100;
         const transferIssueDate = format(new Date(), 'yyyy-MM-dd');
@@ -12988,7 +12990,7 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500 block">Total Devido</span>
-                    <span className="text-xs font-bold text-amber-400 tabular-nums">
+                    <span className={cn("text-xs font-bold tabular-nums", isDark ? "text-zinc-300" : "text-slate-700")}>
                       {formatCurrency(transferringLoan.totalBruto)}
                     </span>
                   </div>
@@ -13001,11 +13003,11 @@ export default function App() {
                 </div>
                 <div className={cn(
                   "pt-2 border-t text-[11px] font-medium flex flex-wrap items-center justify-between gap-1",
-                  isDark ? "border-white/[0.06] text-emerald-400" : "border-slate-200 text-emerald-700"
+                  isDark ? "border-white/[0.06] text-zinc-200" : "border-slate-200 text-slate-800"
                 )}>
-                  <span>Novo Capital Consolidado:</span>
-                  <span className="font-bold tabular-nums">
-                    {formatCurrency(transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital)}
+                  <span>Capital a Transferir (sem juros):</span>
+                  <span className={cn("font-bold tabular-nums", isDark ? "text-white" : "text-slate-900")}>
+                    {formatCurrency(Math.max(0, Math.round((Number(transferringLoan.capital) || 0) * 100) / 100))}
                   </span>
                 </div>
               </div>
@@ -13214,18 +13216,18 @@ export default function App() {
                 {selectedTargetLoan && (
                   <div className={cn(
                     "p-3.5 rounded-2xl border space-y-2.5",
-                    isDark ? "bg-emerald-500/[0.07] border-emerald-500/25" : "bg-emerald-50 border-emerald-200"
+                    isDark ? "bg-white/[0.04] border-white/[0.14]" : "bg-slate-100 border-slate-300"
                   )}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
+                      <span className={cn("text-[10px] font-black uppercase tracking-wider", isDark ? "text-zinc-100" : "text-slate-900")}>
                         Unificação em Contrato Único
                       </span>
-                      <span className="text-[10px] font-bold text-slate-400">
+                      <span className={cn("text-[10px] font-bold", isDark ? "text-zinc-400" : "text-slate-600")}>
                         Vencimento mantido: {safeFormatDate(selectedTargetLoan.dueDate, 'dd/MM/yyyy')}
                       </span>
                     </div>
-                    <p className={cn("text-[11px] leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
-                      O responsável já possui empréstimo ativo. Todo o saldo transferido será somado ao capital desse contrato e o contrato anterior será encerrado, ficando apenas 1 contrato.
+                    <p className={cn("text-[11px] leading-snug", isDark ? "text-zinc-300" : "text-slate-700")}>
+                      O responsável já possui empréstimo ativo. Apenas o capital em aberto será somado ao capital desse contrato e o contrato anterior será encerrado, ficando apenas 1 contrato.
                     </p>
                     {transferRecipientActiveLoans.length > 1 && (
                       <div className="space-y-1.5 pt-1">
@@ -13241,7 +13243,9 @@ export default function App() {
                               className={cn(
                                 "p-2.5 rounded-xl border text-left transition-all text-[11px]",
                                 selectedTargetLoan.id === candLoan.id
-                                  ? "border-emerald-400 bg-emerald-500/15 text-white"
+                                  ? isDark
+                                    ? "border-white/70 bg-white/[0.12] text-white"
+                                    : "border-slate-900 bg-slate-900 text-white"
                                   : isDark ? "border-white/10 bg-black/30 text-slate-400" : "border-slate-200 bg-white text-slate-700"
                               )}
                             >
@@ -13300,10 +13304,13 @@ export default function App() {
                 </div>
 
                 {(() => {
-                  const addedCap = Math.round(
-                    (transferringLoan.totalBruto > 0 ? transferringLoan.totalBruto : transferringLoan.capital) * 100
-                  ) / 100;
-                  const existingCap = selectedTargetLoan ? selectedTargetLoan.capital : 0;
+                  const addedCap = Math.max(
+                    0,
+                    Math.round((Number(transferringLoan.capital) || 0) * 100) / 100
+                  );
+                  const existingCap = selectedTargetLoan
+                    ? Math.max(0, Math.round((Number(selectedTargetLoan.capital) || 0) * 100) / 100)
+                    : 0;
                   const previewCapital = Math.round((existingCap + addedCap) * 100) / 100;
                   const parsedPct = parseLocaleNumber(transferForm.interestRate);
                   const safePct = !isNaN(parsedPct) && parsedPct >= 0 ? Math.min(parsedPct, 1000) : 0;
@@ -13312,28 +13319,42 @@ export default function App() {
                   return (
                     <div className={cn(
                       "p-3.5 rounded-xl border space-y-2.5 text-xs",
-                      isDark ? "bg-amber-500/[0.06] border-amber-500/20" : "bg-amber-50 border-amber-200"
+                      isDark ? "bg-white/[0.04] border-white/[0.14]" : "bg-slate-100 border-slate-300"
                     )}>
                       {transferForm.clientName.trim() && (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 pb-2 border-b border-amber-500/15">
-                          <span className={cn("font-medium break-words leading-snug", isDark ? "text-slate-300" : "text-slate-700")}>
+                        <div className={cn(
+                          "flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 pb-2 border-b",
+                          isDark ? "border-white/[0.1]" : "border-slate-300/80"
+                        )}>
+                          <span className={cn("font-medium break-words leading-snug", isDark ? "text-zinc-300" : "text-slate-700")}>
                             {transferringLoan.clientName}
                           </span>
-                          <ArrowLeftRight className="w-4 h-4 text-amber-400 shrink-0 self-center" />
+                          <ArrowLeftRight className={cn("w-4 h-4 shrink-0 self-center", isDark ? "text-zinc-300" : "text-slate-600")} />
                           <span className={cn("font-bold break-words leading-snug sm:text-right", isDark ? "text-white" : "text-slate-900")}>
                             {transferForm.clientName}
                           </span>
                         </div>
                       )}
-                      {selectedTargetLoan && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pb-1">
-                          <span>Existente ({formatCurrency(existingCap)}) + Transferido ({formatCurrency(addedCap)})</span>
-                          <span className="font-bold text-amber-400">Venc.: {safeFormatDate(previewDueDate, 'dd/MM/yyyy')}</span>
-                        </div>
-                      )}
+                      <div className={cn(
+                        "flex flex-wrap items-center justify-between gap-2 text-[11px] pb-1",
+                        isDark ? "text-zinc-300" : "text-slate-700"
+                      )}>
+                        {selectedTargetLoan ? (
+                          <span>
+                            Existente ({formatCurrency(existingCap)}) + Capital Transferido ({formatCurrency(addedCap)})
+                          </span>
+                        ) : (
+                          <span>
+                            Capital Transferido (sem juros): <strong className={cn("tabular-nums", isDark ? "text-white" : "text-slate-900")}>{formatCurrency(addedCap)}</strong>
+                          </span>
+                        )}
+                        <span className={cn("font-bold tabular-nums", isDark ? "text-zinc-200" : "text-slate-800")}>
+                          Venc.: {safeFormatDate(previewDueDate, 'dd/MM/yyyy')}
+                        </span>
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
+                          <span className={cn("text-[9px] font-bold uppercase tracking-wider block", isDark ? "text-zinc-400" : "text-slate-500")}>
                             {selectedTargetLoan ? 'Capital Único Final' : 'Capital do Responsável'}
                           </span>
                           <span className={cn("text-sm font-black tabular-nums", isDark ? "text-white" : "text-slate-900")}>
@@ -13341,10 +13362,10 @@ export default function App() {
                           </span>
                         </div>
                         <div className="text-right">
-                          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block">
-                            Total ({safePct.toLocaleString('pt-BR')}% juros)
+                          <span className={cn("text-[9px] font-bold uppercase tracking-wider block", isDark ? "text-zinc-400" : "text-slate-500")}>
+                            Total com Juros ({safePct.toLocaleString('pt-BR')}%)
                           </span>
-                          <span className="text-sm font-black text-emerald-400 tabular-nums">
+                          <span className={cn("text-sm font-black tabular-nums", isDark ? "text-white" : "text-slate-900")}>
                             {formatCurrency(previewTotal)}
                           </span>
                         </div>
@@ -15072,8 +15093,8 @@ export default function App() {
                           ? `Motivo registrado: ${transferLoanData.transferReason}. `
                           : ''}
                         {transferLoanData?.transferSnapshot?.mode === 'merged' && typeof transferLoanData.transferSnapshot.targetPrevCapital === 'number'
-                          ? `Fica formalizada a transferência e unificação da dívida de ${transferPreviousOwner} (${formatCurrency(transferLoanData.transferSnapshot.addedCapital)}) ao contrato vigente de ${viewingReceipt?.clientName || transferLoanData?.clientName} (capital anterior de ${formatCurrency(transferLoanData.transferSnapshot.targetPrevCapital)}), consolidando contrato único com capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''}, mantendo o vencimento em ${transferDueDate}.`
-                          : `Fica formalizada a transferência integral da dívida de ${transferPreviousOwner} para ${viewingReceipt?.clientName || transferLoanData?.clientName}, consolidando todo o valor em um novo capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''} com vencimento em ${transferDueDate}.`}
+                          ? `Fica formalizada a transferência e unificação do capital em aberto de ${transferPreviousOwner} (${formatCurrency(transferLoanData.transferSnapshot.addedCapital)}) ao contrato vigente de ${viewingReceipt?.clientName || transferLoanData?.clientName} (capital anterior de ${formatCurrency(transferLoanData.transferSnapshot.targetPrevCapital)}), consolidando contrato único com capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''}, mantendo o vencimento em ${transferDueDate}.`
+                          : `Fica formalizada a transferência do capital principal em aberto de ${transferPreviousOwner} para ${viewingReceipt?.clientName || transferLoanData?.clientName}, definindo capital principal de ${formatCurrency(transferCapital)} e total de ${formatCurrency(transferTotal)}${transferInterest > 0 ? ` (incluindo ${formatCurrency(transferInterest)} de juros do ciclo)` : ''} com vencimento em ${transferDueDate}.`}
                       </p>
                     </div>
                   </div>

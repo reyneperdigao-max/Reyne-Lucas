@@ -343,6 +343,57 @@ service cloud.firestore {
              (!('livenessRightSnapshot' in data) || isValidJpegDataUrl(data.livenessRightSnapshot, 100, 90000));
     }
 
+    function isValidRegistrationDraft(data) {
+      let requiredFields = ['uid', 'linkId', 'updatedAt'];
+      let allowedFields = [
+        'uid', 'linkId', 'fullName', 'cpf', 'email', 'phone', 'address', 'profession',
+        'monthlyIncome', 'requestedAmount', 'receivingType', 'pixKeyType',
+        'pixKey', 'bankName', 'accountHolder', 'receivingDetails', 'notes',
+        'confirmSameHolder', 'confirmTerms',
+        'idDocumentType', 'idDocumentFront', 'idDocumentFileName', 'idDocumentUploadedAt',
+        'idDocumentBack', 'idDocumentBackFileName', 'idDocumentBackUploadedAt',
+        'livenessStatus', 'livenessCompletedAt', 'livenessMethod', 'livenessSteps',
+        'livenessFrontSnapshot', 'livenessLeftSnapshot', 'livenessRightSnapshot',
+        'updatedAt'
+      ];
+      return data.keys().hasAll(requiredFields) &&
+             data.keys().hasOnly(allowedFields) &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+             isValidId(data.linkId) &&
+             data.updatedAt is string && data.updatedAt.size() <= 50 &&
+             (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120)) &&
+             (!('cpf' in data) || (data.cpf is string && data.cpf.size() <= 20)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 256)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 300)) &&
+             (!('profession' in data) || (data.profession is string && data.profession.size() <= 100)) &&
+             (!('monthlyIncome' in data) || (data.monthlyIncome is number && data.monthlyIncome >= 0)) &&
+             (!('requestedAmount' in data) || (data.requestedAmount is number && data.requestedAmount >= 0)) &&
+             (!('receivingType' in data) || data.receivingType in ['PIX', 'CONTA_BANCARIA']) &&
+             (!('pixKeyType' in data) || (data.pixKeyType is string && data.pixKeyType.size() <= 30)) &&
+             (!('pixKey' in data) || (data.pixKey is string && data.pixKey.size() <= 200)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 100)) &&
+             (!('accountHolder' in data) || (data.accountHolder is string && data.accountHolder.size() <= 120)) &&
+             (!('receivingDetails' in data) || (data.receivingDetails is string && data.receivingDetails.size() <= 500)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('confirmSameHolder' in data) || data.confirmSameHolder is bool) &&
+             (!('confirmTerms' in data) || data.confirmTerms is bool) &&
+             (!('idDocumentType' in data) || data.idDocumentType in ['RG', 'CNH']) &&
+             (!('idDocumentFront' in data) || isValidJpegDataUrl(data.idDocumentFront, 100, 320000)) &&
+             (!('idDocumentFileName' in data) || (data.idDocumentFileName is string && data.idDocumentFileName.size() > 0 && data.idDocumentFileName.size() <= 150)) &&
+             (!('idDocumentUploadedAt' in data) || (data.idDocumentUploadedAt is string && data.idDocumentUploadedAt.size() <= 50)) &&
+             (!('idDocumentBack' in data) || isValidJpegDataUrl(data.idDocumentBack, 100, 320000)) &&
+             (!('idDocumentBackFileName' in data) || (data.idDocumentBackFileName is string && data.idDocumentBackFileName.size() > 0 && data.idDocumentBackFileName.size() <= 150)) &&
+             (!('idDocumentBackUploadedAt' in data) || (data.idDocumentBackUploadedAt is string && data.idDocumentBackUploadedAt.size() <= 50)) &&
+             (!('livenessStatus' in data) || data.livenessStatus in ['verified']) &&
+             (!('livenessCompletedAt' in data) || (data.livenessCompletedAt is string && data.livenessCompletedAt.size() <= 50)) &&
+             (!('livenessMethod' in data) || data.livenessMethod in ['face_detector_guided', 'motion_guided']) &&
+             (!('livenessSteps' in data) || (data.livenessSteps is list && data.livenessSteps.size() >= 1 && data.livenessSteps.size() <= 5 && data.livenessSteps[0] is string && data.livenessSteps.hasOnly(['center', 'left', 'right']))) &&
+             (!('livenessFrontSnapshot' in data) || isValidJpegDataUrl(data.livenessFrontSnapshot, 100, 90000)) &&
+             (!('livenessLeftSnapshot' in data) || isValidJpegDataUrl(data.livenessLeftSnapshot, 100, 90000)) &&
+             (!('livenessRightSnapshot' in data) || isValidJpegDataUrl(data.livenessRightSnapshot, 100, 90000));
+    }
+
     function isValidIdentityVerification(data) {
       let requiredFields = ['uid', 'clientName', 'savedAt'];
       let allowedFields = [
@@ -528,6 +579,34 @@ service cloud.firestore {
       allow create: if isVerifiedUser() && isValidId(verificationId) && isValidIdentityVerification(incoming());
       allow update: if isVerifiedUser() && isValidId(verificationId) && (isAdmin() || (isDocOwner() && isValidIdentityVerification(incoming()) && incoming().uid == existing().uid));
       allow delete: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(verificationId);
+    }
+
+    match /registration_drafts/{linkId} {
+      // Strictly PII-isolated: only the owning lender or admin can read or delete saved drafts
+      allow get: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(linkId);
+      allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(linkId) &&
+                    isValidRegistrationDraft(incoming()) &&
+                    incoming().linkId == linkId &&
+                    exists(/databases/$(database)/documents/registration_links/$(linkId)) &&
+                    get(/databases/$(database)/documents/registration_links/$(linkId)).data.active == true &&
+                    get(/databases/$(database)/documents/registration_links/$(linkId)).data.uid == incoming().uid &&
+                    (
+                      !('progress' in get(/databases/$(database)/documents/registration_links/$(linkId)).data) ||
+                      !('submittedAt' in get(/databases/$(database)/documents/registration_links/$(linkId)).data.progress)
+                    );
+      allow update: if isValidId(linkId) &&
+                    isValidRegistrationDraft(incoming()) &&
+                    incoming().uid == existing().uid &&
+                    incoming().linkId == existing().linkId &&
+                    exists(/databases/$(database)/documents/registration_links/$(linkId)) &&
+                    get(/databases/$(database)/documents/registration_links/$(linkId)).data.active == true &&
+                    get(/databases/$(database)/documents/registration_links/$(linkId)).data.uid == incoming().uid &&
+                    (
+                      !('progress' in get(/databases/$(database)/documents/registration_links/$(linkId)).data) ||
+                      !('submittedAt' in get(/databases/$(database)/documents/registration_links/$(linkId)).data.progress)
+                    );
+      allow delete: if isVerifiedUser() && (isDocOwner() || isAdmin()) && isValidId(linkId);
     }
   }
 }
